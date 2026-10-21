@@ -1,1 +1,2 @@
 - [Pipeyard math-only rule](pipeyard-math-only.md) — inventory totals must remain deterministic arithmetic, not estimates.
+- [ZIP stream integrity](zip-stream-integrity.md) — checking decoded bytes and CRC may not prove a compressed member reached its stream end.

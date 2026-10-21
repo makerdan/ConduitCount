@@ -10,6 +10,7 @@ import re
 import stat
 import sys
 import zipfile
+import zlib
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -148,7 +149,13 @@ def verify_package(
             try:
                 with archive.open(manifest_info) as embedded_file:
                     embedded_bytes = embedded_file.read(MAX_MANIFEST_BYTES + 1)
-            except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+            except (
+                OSError,
+                EOFError,
+                zipfile.BadZipFile,
+                RuntimeError,
+                zlib.error,
+            ) as error:
                 raise PackageValidationError(
                     f"cannot read embedded manifest: {error}"
                 ) from error
@@ -207,7 +214,21 @@ def verify_package(
                                     f"byte count mismatch for {name}"
                                 )
                             digest.update(chunk)
-                except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+                        decompressor = getattr(payload, "_decompressor", None)
+                        if (
+                            getattr(payload, "_compress_left", 0) != 0
+                            or getattr(decompressor, "eof", True) is False
+                        ):
+                            raise PackageValidationError(
+                                f"truncated compressed payload for {name}"
+                            )
+                except (
+                    OSError,
+                    EOFError,
+                    zipfile.BadZipFile,
+                    RuntimeError,
+                    zlib.error,
+                ) as error:
                     raise PackageValidationError(
                         f"cannot read archive file {name}: {error}"
                     ) from error
