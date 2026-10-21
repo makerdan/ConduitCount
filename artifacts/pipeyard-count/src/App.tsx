@@ -79,14 +79,14 @@ function Brand() {
 }
 
 function SignInPage() {
-  return <div className="yard-grid flex min-h-[100dvh] items-center justify-center bg-[#eae9e1] px-4 py-10">
+  return <div className="yard-grid viewport-fill flex items-center justify-center bg-[#eae9e1] px-4 py-10">
     <div className="w-full max-w-[470px]"><div className="mb-6 flex justify-center"><div className="rounded-xl bg-[#21302d] px-5 py-3"><Brand/></div></div>
       <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`}/>
     </div>
   </div>;
 }
 function SignUpPage() {
-  return <div className="yard-grid flex min-h-[100dvh] items-center justify-center bg-[#eae9e1] px-4 py-10">
+  return <div className="yard-grid viewport-fill flex items-center justify-center bg-[#eae9e1] px-4 py-10">
     <div className="w-full max-w-[470px]"><div className="mb-6 flex justify-center"><div className="rounded-xl bg-[#21302d] px-5 py-3"><Brand/></div></div>
       <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`}/>
     </div>
@@ -130,7 +130,7 @@ function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
 function ProtectedSession() { return <Protect><SessionPage/></Protect>; }
 
 function Welcome() {
-  return <div className="min-h-[100dvh] bg-[#f1f0e9] text-[#26332f]">
+  return <div className="viewport-fill bg-[#f1f0e9] text-[#26332f]">
     <header className="flex items-center justify-between bg-[#202f2d] px-5 py-4 sm:px-10">
       <Brand/><div className="flex items-center gap-2"><Link href="/sign-in" className="rounded-lg px-4 py-2 text-sm font-semibold text-[#dce2dc] hover:bg-white/10" data-testid="link-sign-in">Sign in</Link><Link href="/sign-up" className="rounded-lg bg-[#e1ad56] px-4 py-2 text-sm font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-sign-up">Create account</Link></div>
     </header>
@@ -163,7 +163,7 @@ function Welcome() {
 }
 
 function LoadingScreen({ label }: { label: string }) {
-  return <div className="flex min-h-[100dvh] items-center justify-center bg-[#f1f0e9] p-6"><div className="w-full max-w-sm rounded-2xl border border-[#dfddd3] bg-[#fbfaf6] p-6"><div className="mb-4 h-3 w-24 animate-pulse rounded bg-[#deddd3]"/><div className="h-8 w-2/3 animate-pulse rounded bg-[#e8e6dd]"/><div className="mt-3 h-4 w-full animate-pulse rounded bg-[#e8e6dd]"/><p className="mt-6 text-sm text-[#68726c]" role="status">{label}</p></div></div>;
+  return <div className="viewport-fill flex items-center justify-center bg-[#f1f0e9] p-6"><div className="w-full max-w-sm rounded-2xl border border-[#dfddd3] bg-[#fbfaf6] p-6"><div className="mb-4 h-3 w-24 animate-pulse rounded bg-[#deddd3]"/><div className="h-8 w-2/3 animate-pulse rounded bg-[#e8e6dd]"/><div className="mt-3 h-4 w-full animate-pulse rounded bg-[#e8e6dd]"/><p className="mt-6 text-sm text-[#68726c]" role="status">{label}</p></div></div>;
 }
 
 function Shell({ children, title, eyebrow, actions }: { children: ReactNode; title: string; eyebrow: string; actions?: ReactNode }) {
@@ -175,7 +175,7 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
     <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count sessions</Link>
     <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item catalog</Link>
   </nav>;
-  return <div className="min-h-[100dvh] bg-[#f0efe8] text-[#26332f]">
+  return <div className="viewport-fill bg-[#f0efe8] text-[#26332f]">
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col bg-[#202f2d] p-5 md:flex">
       <div className="mb-10"><Brand/></div>{nav}
       <div className="mt-auto border-t border-white/10 pt-5">
@@ -185,7 +185,7 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
     </aside>
     {mobileNav && <div className="fixed inset-0 z-40 bg-[#15201f]/60 md:hidden" onClick={() => setMobileNav(false)}><aside className="h-full w-[280px] bg-[#202f2d] p-5" onClick={e => e.stopPropagation()}><div className="mb-8 flex items-center justify-between"><Brand/><button onClick={() => setMobileNav(false)} aria-label="Close navigation"><X/></button></div>{nav}<button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="mt-8 flex items-center gap-3 px-3 py-3 text-sm text-[#d0d8d1]" data-testid="button-mobile-sign-out"><LogOut size={16}/>Sign out</button></aside></div>}
     <div className="md:pl-[248px]">
-      <header className="sticky top-0 z-20 border-b border-[#dcd9ce] bg-[#f8f7f1]/95 backdrop-blur">
+      <header className="shell-header-glass sticky top-0 z-20 border-b border-[#dcd9ce]">
         <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 sm:px-7">
           <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div></div><div className="flex items-center gap-2">{actions}</div>
         </div>
@@ -539,7 +539,10 @@ function ExportMenu({ rows, title }: { rows: Array<Array<string | number>>; titl
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  anchor.href = url; anchor.download = filename; anchor.click();
+  anchor.href = url; anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 function xmlEscape(value: string) {
