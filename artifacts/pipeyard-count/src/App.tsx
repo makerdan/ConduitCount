@@ -74,7 +74,7 @@ function CacheInvalidator() {
 function Brand() {
   return <Link href="/" className="inline-flex items-center gap-3 no-underline" data-testid="link-brand-home">
     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d9a247] text-[#21302d]"><HardHat size={22} strokeWidth={2.4}/></span>
-    <span className="leading-tight"><span className="brand block text-[19px] font-bold text-[#f7f2e7]">pipeyard<span className="text-[#e4ae58]">.</span></span><span className="mono block text-[9px] uppercase tracking-[.17em] text-[#a6b2aa]">counting made certain</span></span>
+    <span className="leading-tight"><span className="brand block text-[19px] font-bold text-[#f7f2e7]">ConduitCount</span><span className="mono block text-[9px] uppercase tracking-[.17em] text-[#a6b2aa]">counting made certain</span></span>
   </Link>;
 }
 
@@ -157,7 +157,7 @@ function Welcome() {
           {[['01','Count the way it’s stacked','Singles, 5- and 10-piece bundles, or full vendor lifts.'],['02','Know the exact total','Pieces and linear feet calculate from the item length.'],['03','Pick up where you left off','Sessions are saved to your account and ready to resume.']].map(([n,t,d])=><article key={n} className="border-t-2 border-[#b9b5a9] pt-4"><span className="mono text-xs text-[#9b6d29]">{n}</span><h3 className="mt-4 font-bold">{t}</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">{d}</p></article>)}
         </div>
       </section>
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d9d6cc] px-6 py-6 text-xs text-[#6b746e] sm:px-10"><span>Pipeyard Count · Keep the count clean.</span><span>Built for working inventory, not paperwork.</span></footer>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d9d6cc] px-6 py-6 text-xs text-[#6b746e] sm:px-10"><span>ConduitCount · Keep the count clean.</span><span>Built for working inventory, not paperwork.</span></footer>
     </main>
   </div>;
 }
