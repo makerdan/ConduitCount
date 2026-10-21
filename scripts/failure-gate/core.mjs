@@ -1,0 +1,861 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  mkdir,
+  open,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import path from "node:path";
+
+export const TIERS = [
+  "test-fast",
+  "test-standard",
+  "test-standard-plus",
+  "test-heavy",
+];
+
+export const canonicalSkillPath = ".agents/skills/failure-gate-unified/SKILL.md";
+export const pinPath =
+  ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json";
+export const tiersPath = "docs/validation/tiers.json";
+export const baselinePath = "docs/validation/failure-baseline.json";
+export const stateRoot = "docs/validation/failure-gate";
+
+export class GateError extends Error {
+  constructor(message, state = "BLOCKED") {
+    super(message);
+    this.name = "GateError";
+    this.state = state;
+  }
+}
+
+export function sha256(content) {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+async function readJson(root, relativePath, label) {
+  let text;
+  try {
+    text = await readFile(path.join(root, relativePath), "utf8");
+  } catch (error) {
+    throw new GateError(
+      `${label} unavailable at ${relativePath}: ${error.message}. Restore or create the valid project-owned ${label} file.`,
+    );
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new GateError(
+      `${label} is malformed at ${relativePath}: ${error.message}. Repair its JSON before planning or execution.`,
+    );
+  }
+}
+
+export async function readContract(root) {
+  const [skill, pin, tiers, baseline] = await Promise.all([
+    readFile(path.join(root, canonicalSkillPath), "utf8").catch((error) => {
+      throw new GateError(
+        `Canonical Failure Gate source missing at ${canonicalSkillPath}: ${error.message}. Restore the installed canonical source.`,
+      );
+    }),
+    readJson(root, pinPath, "canonical skill pin"),
+    readJson(root, tiersPath, "validation tier catalog"),
+    readJson(root, baselinePath, "failure baseline catalog"),
+  ]);
+
+  const actualSkillHash = sha256(skill);
+  const expectedSkillHash = pin?.files?.["SKILL.md"]?.sha256;
+  if (
+    pin?.skill !== "failure-gate-unified" ||
+    pin?.source !== canonicalSkillPath ||
+    !/^[a-f0-9]{64}$/.test(expectedSkillHash ?? "") ||
+    actualSkillHash !== expectedSkillHash
+  ) {
+    throw new GateError(
+      `Canonical skill pin mismatch: ${canonicalSkillPath} is ${actualSkillHash}, but ${pinPath} expects ${expectedSkillHash ?? "a valid SHA-256"}. Update the canonical source and pin together through owner-directed gate maintenance.`,
+    );
+  }
+
+  if (
+    tiers?.schemaVersion !== 1 ||
+    !tiers.tiers ||
+    typeof tiers.tiers !== "object"
+  ) {
+    throw new GateError(
+      `${tiersPath} must contain schemaVersion 1 and a tier catalog. Repair this catalog from actual workspace checks.`,
+    );
+  }
+  for (const name of TIERS) {
+    if (!Object.hasOwn(tiers.tiers, name)) {
+      throw new GateError(
+        `${tiersPath} is missing required tier entry ${name}. Restore its registered or unavailable status from actual workloads.`,
+      );
+    }
+  }
+  if (
+    baseline?.schemaVersion !== 1 ||
+    !Array.isArray(baseline.entries) ||
+    baseline.entries.some(
+      (entry) =>
+        !entry ||
+        typeof entry.id !== "string" ||
+        typeof entry.suite !== "string" ||
+        typeof entry.test !== "string" ||
+        typeof entry.signature !== "string" ||
+        !["ignored", "owned"].includes(entry.status),
+    )
+  ) {
+    throw new GateError(
+      `${baselinePath} must contain schemaVersion 1 and entries with id, suite, test, signature, and ignored/owned status. Repair the catalog; it is not an empty baseline.`,
+    );
+  }
+  const ids = baseline.entries.map((entry) => entry.id);
+  if (new Set(ids).size !== ids.length) {
+    throw new GateError(
+      `${baselinePath} contains duplicate entry IDs. Make each baseline record uniquely addressable.`,
+    );
+  }
+  return { skill, skillHash: actualSkillHash, tiers, baseline };
+}
+
+export function getRegisteredTier(tierCatalog, name) {
+  if (!TIERS.includes(name)) {
+    throw new GateError(
+      `Unknown validation tier ${name}. Use one of: ${TIERS.join(", ")}.`,
+    );
+  }
+  const definition = tierCatalog.tiers[name];
+  if (
+    definition?.status !== "registered" ||
+    !Array.isArray(definition.command) ||
+    definition.command.length < 2 ||
+    !definition.command.every((part) => typeof part === "string") ||
+    !Number.isInteger(definition.timeoutMs) ||
+    definition.timeoutMs < 1000
+  ) {
+    throw new GateError(
+      `Validation tier ${name} is not runnable: ${definition?.definition ?? "no workload definition"}. Register a meaningful workload from actual checks before selecting it.`,
+    );
+  }
+  return definition;
+}
+
+function escapeMarkdown(value) {
+  return value.replace(/\r?\n/g, " ").trim();
+}
+
+function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, sortKeys(value[key])]),
+    );
+  }
+  return value;
+}
+
+function sealedPayload(record) {
+  return sortKeys({
+    id: record.id,
+    state: record.state,
+    revision: record.revision,
+    sealedAt: record.sealedAt,
+    skillRevision: record.skillRevision,
+    tier: record.tier,
+    planPath: record.planPath,
+    localPlanPath: record.localPlanPath,
+    planSha256: record.planSha256,
+    validation: record.validation,
+    baselineEntries: record.baselineEntries,
+    draft: record.draft,
+    amendmentHistory: record.amendmentHistory,
+  });
+}
+
+export function sealDigest(record) {
+  return sha256(JSON.stringify(sealedPayload(record)));
+}
+
+function resolveBaselineDeclarations(baseline, declarations) {
+  if (!Array.isArray(declarations) || declarations.length === 0) {
+    if (baseline.entries.length > 0) {
+      throw new GateError(
+        `The inspected baseline catalog contains ${baseline.entries.length} record(s). Decide applicability for each exact record with --baseline ignored:<id>, --baseline owned:<id>, or --baseline none-known after scope review.`,
+      );
+    }
+    return [];
+  }
+  if (declarations.length === 1 && declarations[0] === "none-known") {
+    return [];
+  }
+  const resolved = [];
+  for (const declaration of declarations) {
+    const match = /^(ignored|owned):(.+)$/.exec(declaration);
+    if (!match) {
+      throw new GateError(
+        `Invalid baseline declaration ${declaration}. Use none-known, ignored:<entry-id>, or owned:<entry-id>.`,
+      );
+    }
+    const entry = baseline.entries.find((candidate) => candidate.id === match[2]);
+    if (!entry) {
+      throw new GateError(
+        `Baseline entry ${match[2]} does not exist in ${baselinePath}. Use an exact catalog record or repair the catalog.`,
+      );
+    }
+    resolved.push({ entry, ownership: match[1] });
+  }
+  if (new Set(resolved.map(({ entry }) => entry.id)).size !== resolved.length) {
+    throw new GateError("A baseline entry was declared more than once.");
+  }
+  return resolved;
+}
+
+export function renderPlan({
+  id,
+  title,
+  objective,
+  scope,
+  done,
+  tierName,
+  tier,
+  why,
+  baselineDeclarations,
+}) {
+  const baselineSection =
+    baselineDeclarations.length === 0
+      ? "None known at plan time. Treat every failure as a potential regression.\n\n**Flaky-test rule:** A passing retry establishes intermittency, not pre-existing provenance."
+      : baselineDeclarations
+          .map(
+            ({ entry, ownership }) =>
+              `**${ownership === "ignored" ? "Ignored baseline" : "Owned baseline repair"}:** \`${entry.id}\` — suite: \`${entry.suite}\`; test: \`${entry.test}\`; signature: \`${entry.signature}\`.`,
+          )
+          .join("\n\n") +
+        "\n\n**Flaky-test rule:** A passing retry establishes intermittency, not pre-existing provenance.";
+  const invocation = `node scripts/failure-gate/run-tier.mjs ${id} --tier ${tierName}`;
+
+  return `# ${escapeMarkdown(title)}
+
+**Unified task ID:** \`${id}\`
+**Canonical skill revision:** \`${"sha256:"}${"(sealed by the provisioner)"}\`
+
+## What & Why
+${escapeMarkdown(objective)}
+
+## Scope
+${escapeMarkdown(scope)}
+
+## Done looks like
+- ${escapeMarkdown(done)}
+
+## Pre-existing failures to ignore
+${baselineSection}
+
+## Validation
+**Command:** \`${tierName}\`
+**Why:** ${escapeMarkdown(why)}
+**Coverage evidence:** \`${tier.definition}\`; ${escapeMarkdown(tier.coverage)} Supported invocation: \`${invocation}\`.
+**Do not switch tiers:** This task ID is strictly bound to this tier. Other tiers will block execution; use \`node scripts/failure-gate/amend-plan.mjs ${id} --reason "..." --tier <registered-tier> --why "coverage rationale"\` for an authorized tier change. The amendment creates a new sealed revision and preserves the old binding and evidence.
+
+## Execution boundary
+Run only after the relevant work is authorized through the project's normal task workflow. The local gate guards its own plans and runner; it does not intercept Replit's native Start button or arbitrary Agent edits.
+`;
+}
+
+export async function atomicWrite(filePath, content, mode = 0o644) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(tempPath, content, { encoding: "utf8", mode, flag: "wx" });
+  await rename(tempPath, filePath);
+}
+
+async function writeImmutable(filePath, content, mode = 0o644) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  let handle;
+  try {
+    handle = await open(filePath, "wx", mode);
+    await handle.writeFile(content);
+    await handle.sync();
+  } catch (error) {
+    throw new GateError(
+      `Could not create immutable record ${filePath}: ${error.message}. Do not overwrite or reuse this revision; restore from source history or provision new work.`,
+    );
+  } finally {
+    await handle?.close();
+  }
+}
+
+async function writeImmutableOrVerify(filePath, content, mode = 0o644) {
+  try {
+    await writeImmutable(filePath, content, mode);
+  } catch (error) {
+    if (!error.message.includes("EEXIST")) throw error;
+    const existing = await readFile(filePath, "utf8").catch((readError) => {
+      throw new GateError(
+        `Existing immutable revision is unreadable at ${filePath}: ${readError.message}. Restore it from history.`,
+      );
+    });
+    if (existing !== content) {
+      throw new GateError(
+        `An immutable revision already exists with different content at ${filePath}. Preserve history and choose the supported recovery route.`,
+      );
+    }
+  }
+}
+
+async function persistContractSnapshot(root, skillHash, skill) {
+  const contractDir = path.join(root, stateRoot, "contracts");
+  await mkdir(contractDir, { recursive: true });
+  const contractPath = path.join(contractDir, `${skillHash}.md`);
+  try {
+    const handle = await open(contractPath, "wx", 0o644);
+    try {
+      await handle.writeFile(skill);
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error.code !== "EEXIST") {
+      throw new GateError(
+        `Could not preserve canonical skill revision at ${contractPath}: ${error.message}. Restore project storage before provisioning.`,
+      );
+    }
+    const existing = await readFile(contractPath, "utf8").catch((readError) => {
+      throw new GateError(
+        `Historical skill revision is unreadable at ${contractPath}: ${readError.message}. Restore it before provisioning.`,
+      );
+    });
+    if (sha256(existing) !== skillHash) {
+      throw new GateError(
+        `Historical skill revision collision at ${contractPath}. Restore the exact canonical content; do not overwrite the recorded revision.`,
+      );
+    }
+  }
+}
+
+export async function provisionTask(root, input) {
+  const { skill, skillHash, tiers, baseline } = await readContract(root);
+  const tier = getRegisteredTier(tiers, input.tier);
+  const declarations = resolveBaselineDeclarations(
+    baseline,
+    input.baselineDeclarations,
+  );
+  await persistContractSnapshot(root, skillHash, skill);
+  for (const [key, label] of [
+    ["title", "title"],
+    ["objective", "objective"],
+    ["scope", "scope"],
+    ["done", "observable Done looks like"],
+    ["why", "tier coverage rationale"],
+  ]) {
+    if (typeof input[key] !== "string" || !input[key].trim()) {
+      throw new GateError(`Missing required ${label}.`);
+    }
+  }
+
+  const id = randomUUID();
+  const recordsDir = path.join(root, stateRoot, "records");
+  const planDir = path.join(root, stateRoot, "plans");
+  const localTaskDir = path.join(root, ".local/tasks");
+  await Promise.all([
+    mkdir(recordsDir, { recursive: true }),
+    mkdir(planDir, { recursive: true }),
+    mkdir(localTaskDir, { recursive: true }),
+  ]);
+  const recordPath = path.join(recordsDir, `${id}.json`);
+  const reservation = {
+    id,
+    state: "RESERVED",
+    reservedAt: new Date().toISOString(),
+    skillRevision: skillHash,
+    tier: input.tier,
+  };
+  let handle;
+  try {
+    handle = await open(recordPath, "wx", 0o644);
+    await handle.writeFile(`${JSON.stringify(reservation, null, 2)}\n`);
+    await handle.sync();
+  } catch (error) {
+    await handle?.close();
+    throw new GateError(
+      `Could not reserve a unique task identity at ${recordPath}: ${error.message}. Do not reuse a manually chosen ID; retry provisioning to mint a new UUID.`,
+    );
+  } finally {
+    await handle?.close();
+  }
+
+  try {
+    let plan = renderPlan({
+      id,
+      ...input,
+      tierName: input.tier,
+      tier,
+      baselineDeclarations: declarations,
+    });
+    plan = plan.replace(
+      "**Canonical skill revision:** `sha256:(sealed by the provisioner)`",
+      `**Canonical skill revision:** \`sha256:${skillHash}\``,
+    );
+    const localPlanPath = path.join(localTaskDir, `${id}.md`);
+    const durablePlanPath = path.join(planDir, `${id}.md`);
+    const planHash = sha256(plan);
+    validatePlanText({
+      id,
+      plan,
+      contract: { skillHash, tiers, baseline },
+      expectedTier: input.tier,
+    });
+    await atomicWrite(localPlanPath, plan);
+    await atomicWrite(durablePlanPath, plan);
+    const admitted = {
+      ...reservation,
+      state: "SEALED",
+      revision: 1,
+      sealedAt: new Date().toISOString(),
+      planPath: `${stateRoot}/plans/${id}.md`,
+      localPlanPath: `.local/tasks/${id}.md`,
+      planSha256: planHash,
+      validation: {
+        tier: input.tier,
+        definition: tier.definition,
+        coverage: tier.coverage,
+        command: tier.command,
+        timeoutMs: tier.timeoutMs,
+        rationale: escapeMarkdown(input.why),
+      },
+      baselineEntries: declarations.map(({ entry, ownership }) => ({
+        id: entry.id,
+        ownership,
+        suite: entry.suite,
+        test: entry.test,
+        signature: entry.signature,
+      })),
+      draft: {
+        title: input.title,
+        objective: input.objective,
+        scope: input.scope,
+        done: input.done,
+        why: input.why,
+        baselineDeclarations: declarations.map(
+          ({ entry, ownership }) => `${ownership}:${entry.id}`,
+        ),
+      },
+      amendmentHistory: [],
+      latestCompletionState: "INCOMPLETE",
+      runs: [],
+    };
+    admitted.sealSha256 = sealDigest(admitted);
+    await atomicWrite(recordPath, `${JSON.stringify(admitted, null, 2)}\n`);
+    return {
+      id,
+      planPath: localPlanPath,
+      durablePlanPath,
+      recordPath: path.relative(root, recordPath),
+      planSha256: planHash,
+    };
+  } catch (error) {
+    await Promise.all(
+      [
+        path.join(localTaskDir, `${id}.md`),
+        path.join(planDir, `${id}.md`),
+      ].map((candidate) => unlink(candidate).catch(() => {})),
+    );
+    throw new GateError(
+      `Task ID ${id} remains permanently RESERVED; no implementation plan was admitted. Repair the reported provisioner/plan issue and provision new work with a new ID. Cause: ${error.message}`,
+    );
+  }
+}
+
+export function validatePlanText({
+  id,
+  plan,
+  contract,
+  expectedTier,
+  record,
+}) {
+  const matches = [...plan.matchAll(/^## Validation\s*$/gm)];
+  if (matches.length !== 1) {
+    throw new GateError(
+      `Plan ${id} must contain exactly one ## Validation section.`,
+    );
+  }
+  if (!plan.includes(`**Unified task ID:** \`${id}\``)) {
+    throw new GateError(`Plan identity does not match reserved ID ${id}.`);
+  }
+  const baseSection = plan.match(
+    /^## Pre-existing failures to ignore\s*\n([\s\S]*?)(?=^## |\s*$)/m,
+  )?.[1];
+  if (!baseSection) {
+    throw new GateError(
+      `Plan ${id} is missing its pre-existing failure declaration section.`,
+    );
+  }
+  if (
+    !baseSection.includes("**Ignored baseline:**") &&
+    !baseSection.includes("**Owned baseline repair:**") &&
+    !baseSection.includes("None known at plan time.")
+  ) {
+    throw new GateError(
+      `Plan ${id} must declare exact applicable baselines or state None known after catalog inspection.`,
+    );
+  }
+  const declaredSkillRevision = plan.match(
+    /^\*\*Canonical skill revision:\*\*\s+`sha256:([a-f0-9]{64})`$/m,
+  )?.[1];
+  if (record && declaredSkillRevision !== record.skillRevision) {
+    throw new GateError(
+      `Plan ${id} names canonical revision ${declaredSkillRevision ?? "none"}, but its sealed record names ${record.skillRevision}. Restore the exact sealed plan or use the supported amendment command.`,
+    );
+  }
+  const selectedTier = plan.match(/^\*\*Command:\*\*\s+`([^`]+)`/m)?.[1];
+  const boundTier = expectedTier ?? record?.validation?.tier;
+  if (!boundTier || selectedTier !== boundTier) {
+    throw new GateError(
+      `Plan ${id} declares tier ${selectedTier ?? "none"}, but its binding is ${boundTier ?? "missing"}. Restore the sealed tier or use amend-plan.mjs after confirming authorization and rationale.`,
+    );
+  }
+  getRegisteredTier(contract.tiers, boundTier);
+  const declarations = [
+    ...baseSection.matchAll(
+      /\*\*(Ignored baseline|Owned baseline repair):\*\*\s+`([^`]+)`/g,
+    ),
+  ];
+  const baselineIds = declarations.map((match) => match[2]);
+  const expectedIds = (record?.baselineEntries ?? [])
+    .map((entry) => entry.id)
+    .sort();
+  if (record && JSON.stringify([...baselineIds].sort()) !== JSON.stringify(expectedIds)) {
+    throw new GateError(
+      `Plan ${id} baseline declarations differ from its sealed record. Restore the exact sealed plan or use amend-plan.mjs after confirming authorization and exact catalog matches.`,
+    );
+  }
+  for (const match of declarations) {
+    const entry = contract.baseline.entries.find(
+      (candidate) => candidate.id === match[2],
+    );
+    if (!entry) {
+      throw new GateError(
+        `Plan ${id} references missing baseline ${match[2]}; repair the catalog or use the supported plan amendment route.`,
+      );
+    }
+    const requiredLabel =
+      match[1] === "Ignored baseline" ? "ignored" : "owned";
+    const boundEntry = record?.baselineEntries.find(
+      (item) => item.id === entry.id,
+    );
+    if (record && boundEntry?.ownership !== requiredLabel) {
+      throw new GateError(
+        `Plan ${id} has a changed ownership label for baseline ${entry.id}. Restore the exact sealed plan or use amend-plan.mjs after confirming authorization.`,
+      );
+    }
+    const exactDeclaration =
+      `\`${entry.id}\` — suite: \`${entry.suite}\`; test: \`${entry.test}\`; signature: \`${entry.signature}\`.`;
+    if (!baseSection.includes(exactDeclaration)) {
+      throw new GateError(
+        `Plan ${id} does not match the exact suite, test, and signature for baseline ${entry.id}. Restore the catalog entry or use amend-plan.mjs after confirming authorization and exact catalog matches.`,
+      );
+    }
+    if (
+      record &&
+      (boundEntry.suite !== entry.suite ||
+        boundEntry.test !== entry.test ||
+        boundEntry.signature !== entry.signature)
+    ) {
+      throw new GateError(
+        `Baseline ${entry.id} changed after task ${id} was sealed. Preserve the historical record and use amend-plan.mjs only after the catalog history and task authorization are reconciled.`,
+      );
+    }
+  }
+  if (
+    !plan.includes("**Flaky-test rule:** A passing retry establishes intermittency, not pre-existing provenance.")
+  ) {
+    throw new GateError(`Plan ${id} is missing the required flaky-test rule.`);
+  }
+  if (!plan.includes("**Do not switch tiers:**")) {
+    throw new GateError(
+      `Plan ${id} is missing its wrong-tier rejection declaration.`,
+    );
+  }
+}
+
+export async function readSealedTask(root, id) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new GateError(`Invalid Unified task ID ${id}; expected a provisioned UUID.`);
+  }
+  const recordPath = path.join(root, stateRoot, "records", `${id}.json`);
+  let record;
+  try {
+    record = JSON.parse(await readFile(recordPath, "utf8"));
+  } catch (error) {
+    throw new GateError(
+      `No readable provisioned task record for ${id} at ${path.relative(root, recordPath)}: ${error.message}. Provision the task through new-plan.mjs.`,
+    );
+  }
+  if (record.id !== id || record.state !== "SEALED") {
+    throw new GateError(
+      `Task ${id} is ${record.state ?? "unrecognized"}, not admitted. Do not run validation; repair the plan guard or provision a new task.`,
+    );
+  }
+  if (record.sealSha256 !== sealDigest(record)) {
+    throw new GateError(
+      `Sealed task record integrity mismatch for ${id}; its admission metadata or tier binding was edited. Restore the sealed record from source history or repair the gate through its owner-directed route.`,
+    );
+  }
+  const contract = await readContract(root);
+  if (!/^[a-f0-9]{64}$/.test(record.skillRevision ?? "")) {
+    throw new GateError(
+      `Task ${id} has an invalid canonical skill revision ${record.skillRevision}. Restore its recorded contract revision from history.`,
+    );
+  }
+  const historicalContractPath = path.join(
+    root,
+    stateRoot,
+    "contracts",
+    `${record.skillRevision}.md`,
+  );
+  const historicalContract = await readFile(historicalContractPath, "utf8").catch(
+    (error) => {
+      throw new GateError(
+        `Task ${id} requires canonical skill revision ${record.skillRevision}, but its preserved contract is unavailable at ${path.relative(root, historicalContractPath)}: ${error.message}. Restore that exact revision from project history; do not rebind the task.`,
+      );
+    },
+  );
+  if (sha256(historicalContract) !== record.skillRevision) {
+    throw new GateError(
+      `Preserved canonical skill revision for task ${id} does not match its recorded digest. Restore the exact revision from project history.`,
+    );
+  }
+  const planPath = path.join(root, record.planPath);
+  let plan;
+  try {
+    plan = await readFile(planPath, "utf8");
+  } catch (error) {
+    throw new GateError(
+      `Sealed plan unavailable for ${id} at ${record.planPath}: ${error.message}. Restore the durable plan from its admitted revision.`,
+    );
+  }
+  const actualHash = sha256(plan);
+  if (actualHash !== record.planSha256) {
+    throw new GateError(
+      `Sealed plan digest mismatch for ${id}: expected ${record.planSha256}, observed ${actualHash}. Do not execute; restore the exact sealed plan or prepare an authorized amendment with amend-plan.mjs.`,
+    );
+  }
+  const localPlanPath = path.join(root, record.localPlanPath);
+  try {
+    const localPlan = await readFile(localPlanPath, "utf8");
+    if (sha256(localPlan) !== record.planSha256) {
+      throw new GateError(
+        `Local task plan differs from sealed plan ${id} at ${record.localPlanPath}. Restore it from the durable sealed revision or use amend-plan.mjs after confirming authorization.`,
+      );
+    }
+  } catch (error) {
+    if (error instanceof GateError) throw error;
+    if (error.code !== "ENOENT") {
+      throw new GateError(
+        `Local task plan cannot be read at ${record.localPlanPath}: ${error.message}. Restore it from the durable sealed revision.`,
+      );
+    }
+    await atomicWrite(localPlanPath, plan);
+  }
+  validatePlanText({
+    id,
+    plan,
+    contract: {
+      ...contract,
+      tiers: {
+        ...contract.tiers,
+        tiers: {
+          ...contract.tiers.tiers,
+          [record.validation.tier]: {
+            status: "registered",
+            command: record.validation.command,
+            timeoutMs: record.validation.timeoutMs,
+            definition: record.validation.definition,
+            coverage: record.validation.coverage,
+          },
+        },
+      },
+    },
+    expectedTier: record.validation?.tier,
+    record,
+  });
+  return { record, contract, plan, recordPath, planPath };
+}
+
+export async function amendTask(root, id, input) {
+  if (!input.reason?.trim()) {
+    throw new GateError("An amendment requires a concrete rationale.");
+  }
+  const lockDir = path.join(root, ".local/failure-gate/locks");
+  await mkdir(lockDir, { recursive: true });
+  const lockPath = path.join(lockDir, `${id}.lock`);
+  let lock;
+  try {
+    lock = await open(lockPath, "wx", 0o600);
+    await lock.writeFile(
+      JSON.stringify({
+        pid: process.pid,
+        taskId: id,
+        mode: "amendment",
+        startedAt: new Date().toISOString(),
+      }),
+    );
+    await lock.sync();
+  } catch (error) {
+    throw new GateError(
+      `Cannot amend task ${id} while a validation run is active or its lock needs owner repair at ${path.relative(root, lockPath)}: ${error.message}. Wait for the run to finish; if the owner process has exited, remove only this stale lock.`,
+    );
+  }
+
+  try {
+    const { record, contract, plan, recordPath } = await readSealedTask(root, id);
+    if (!record.draft || !Number.isInteger(record.revision)) {
+      throw new GateError(
+        `Task ${id} lacks amendment-ready sealed metadata. Preserve its historical plan; do not retrofit it in place.`,
+      );
+    }
+    const nextTierName = input.tier ?? record.validation.tier;
+    const tier = getRegisteredTier(contract.tiers, nextTierName);
+    if (nextTierName !== record.validation.tier && !input.why?.trim()) {
+      throw new GateError(
+        `A tier change for ${id} requires a new --why rationale naming the changed coverage and workload evidence.`,
+      );
+    }
+    const declarationsInput =
+      (input.baselineDeclarations?.length ?? 0) > 0
+        ? input.baselineDeclarations
+        : record.draft.baselineDeclarations;
+    const declarations = resolveBaselineDeclarations(
+      contract.baseline,
+      declarationsInput,
+    );
+    const draft = {
+      title: input.title ?? record.draft.title,
+      objective: input.objective ?? record.draft.objective,
+      scope: input.scope ?? record.draft.scope,
+      done: input.done ?? record.draft.done,
+      why: input.why ?? record.draft.why,
+      baselineDeclarations:
+        declarations.length === 0
+          ? ["none-known"]
+          : declarations.map(({ entry, ownership }) => `${ownership}:${entry.id}`),
+    };
+    const nextRevision = record.revision + 1;
+    const nextPlanPath = `${stateRoot}/plans/${id}-r${nextRevision}.md`;
+    const nextPlanFile = path.join(root, nextPlanPath);
+    const planText = renderPlan({
+      id,
+      ...draft,
+      tierName: nextTierName,
+      tier,
+      baselineDeclarations: declarations,
+    }).replace(
+      "**Canonical skill revision:** `sha256:(sealed by the provisioner)`",
+      `**Canonical skill revision:** \`sha256:${contract.skillHash}\``,
+    );
+    validatePlanText({
+      id,
+      plan: planText,
+      contract,
+      expectedTier: nextTierName,
+    });
+    const planHash = sha256(planText);
+    const historyPath = path.join(
+      root,
+      stateRoot,
+      "records/history",
+      id,
+      `revision-${record.revision}.json`,
+    );
+    await persistContractSnapshot(root, contract.skillHash, contract.skill);
+    await writeImmutableOrVerify(nextPlanFile, planText);
+    await writeImmutableOrVerify(
+      historyPath,
+      `${JSON.stringify(record, null, 2)}\n`,
+    );
+
+    const oldLocalPlan = plan;
+    const amended = {
+      ...record,
+      revision: nextRevision,
+      sealedAt: new Date().toISOString(),
+      skillRevision: contract.skillHash,
+      tier: nextTierName,
+      planPath: nextPlanPath,
+      planSha256: planHash,
+      validation: {
+        tier: nextTierName,
+        definition: tier.definition,
+        coverage: tier.coverage,
+        command: tier.command,
+        timeoutMs: tier.timeoutMs,
+        rationale: escapeMarkdown(draft.why),
+      },
+      baselineEntries: declarations.map(({ entry, ownership }) => ({
+        id: entry.id,
+        ownership,
+        suite: entry.suite,
+        test: entry.test,
+        signature: entry.signature,
+      })),
+      draft,
+      amendmentHistory: [
+        ...(record.amendmentHistory ?? []),
+        {
+          fromRevision: record.revision,
+          toRevision: nextRevision,
+          oldTier: record.validation.tier,
+          newTier: nextTierName,
+          rationale: escapeMarkdown(input.reason),
+          oldPlanSha256: record.planSha256,
+          newPlanSha256: planHash,
+          oldSkillRevision: record.skillRevision,
+          newSkillRevision: contract.skillHash,
+          oldWorkload: record.validation,
+          newWorkload: {
+            definition: tier.definition,
+            coverage: tier.coverage,
+            command: tier.command,
+            timeoutMs: tier.timeoutMs,
+          },
+          oldBaselineEntries: record.baselineEntries,
+          newBaselineEntries: declarations.map(({ entry, ownership }) => ({
+            id: entry.id,
+            ownership,
+            suite: entry.suite,
+            test: entry.test,
+            signature: entry.signature,
+          })),
+          oldDraft: record.draft,
+          newDraft: draft,
+          changedAt: new Date().toISOString(),
+        },
+      ],
+      latestCompletionState: "INCOMPLETE",
+    };
+    amended.sealSha256 = sealDigest(amended);
+    const localPlanPath = path.join(root, record.localPlanPath);
+    try {
+      await atomicWrite(localPlanPath, planText);
+      await atomicWrite(recordPath, `${JSON.stringify(amended, null, 2)}\n`);
+    } catch (error) {
+      await atomicWrite(localPlanPath, oldLocalPlan).catch(() => {});
+      throw error;
+    }
+    return {
+      id,
+      revision: nextRevision,
+      tier: nextTierName,
+      planPath: nextPlanPath,
+      planSha256: planHash,
+      amendment: amended.amendmentHistory.at(-1),
+    };
+  } finally {
+    await lock?.close();
+    await unlink(lockPath).catch(() => {});
+  }
+}

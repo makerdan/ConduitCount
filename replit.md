@@ -11,6 +11,24 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - Required env: `DATABASE_URL` — Postgres connection string
 
+## Task planning and validation
+
+Failure Gate Unified is active for project task planning and validation. Follow
+`.agents/skills/failure-gate-unified/SKILL.md` as the canonical contract and
+`docs/validation/failure-gate/README.md` for this repository's supported
+commands. Inspect `docs/validation/failure-baseline.json` and actual workloads
+in `docs/validation/tiers.json` before planning. Provision plans only through
+`node scripts/failure-gate/new-plan.mjs`; guard with
+`node scripts/failure-gate/guard-plan.mjs <task-id>`; run only the bound tier
+with `node scripts/failure-gate/run-tier.mjs <task-id> --tier <tier>`.
+Use `node scripts/failure-gate/amend-plan.mjs` for an authorized plan, baseline,
+skill-revision, or tier change; never edit sealed records directly. Confirm the
+applicable approval policy covers the new scope and revision before amending.
+Report the recorded `PASS`, `FAIL`, `BLOCKED`, or `INCOMPLETE` state and its
+evidence. Do not manually assign IDs, edit sealed plans, switch tiers, treat a
+timeout as passing, or commit `.local/tasks/` archive state. These local checks
+do not intercept Replit's native Start control or arbitrary Agent edits.
+
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9

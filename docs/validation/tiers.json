@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "tiers": {
+    "test-fast": {
+      "status": "registered",
+      "command": ["pnpm", "run", "typecheck:libs"],
+      "timeoutMs": 120000,
+      "definition": "package.json#scripts.typecheck:libs",
+      "coverage": "Type-checks shared libraries only. Adequate only for changes confined to shared library packages."
+    },
+    "test-standard": {
+      "status": "registered",
+      "command": ["pnpm", "run", "typecheck"],
+      "timeoutMs": 300000,
+      "definition": "package.json#scripts.typecheck",
+      "coverage": "Type-checks shared libraries and all artifact and scripts packages."
+    },
+    "test-standard-plus": {
+      "status": "registered",
+      "command": ["pnpm", "run", "build"],
+      "timeoutMs": 600000,
+      "definition": "package.json#scripts.build",
+      "coverage": "Type-checks the workspace and runs each package's configured production build."
+    },
+    "test-heavy": {
+      "status": "unavailable",
+      "command": null,
+      "timeoutMs": null,
+      "definition": "No browser journey, end-to-end, or resource-intensive acceptance workload is registered in this workspace.",
+      "coverage": "Unavailable; do not select this tier or infer workload from its name."
+    }
+  }
+}
