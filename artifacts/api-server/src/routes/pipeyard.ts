@@ -36,12 +36,15 @@ import {
   imageUploadsTable,
   yardItemsTable,
   type CountLine,
-  type LiftCount,
 } from "@workspace/db";
 import {
   importSuppliedCatalogForUser,
   suppliedCatalog,
 } from "../data/suppliedCatalog";
+import {
+  calculateCountLineTotals,
+  calculateCountSessionTotals,
+} from "./pipeyardCountTotals";
 
 const router: IRouter = Router();
 
@@ -71,19 +74,6 @@ async function validateOwnedImages(userId: string, imagePaths: string[]) {
     );
   const owned = new Set(uploads.map((upload) => upload.objectPath));
   return imagePaths.every((path) => owned.has(path));
-}
-
-function calculatePieces(line: CountLine): number {
-  return (
-    line.primarySingles +
-    line.primaryBundleCount * line.primaryBundleSize +
-    line.overstockSingles +
-    line.overstockLifts.reduce(
-      (total: number, lift: LiftCount) =>
-        total + lift.piecesPerLift * lift.liftCount,
-      0,
-    )
-  );
 }
 
 router.get("/yard/items", async (req, res): Promise<void> => {
@@ -217,34 +207,26 @@ router.get("/yard/sessions", async (req, res): Promise<void> => {
     .from(countLinesTable)
     .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
     .where(eq(yardItemsTable.userId, userId));
-  const totals = new Map<
-    string,
-    { catalogItemCount: number; countedItemCount: number; totalPieces: number; totalLinearFeet: number }
-  >();
-  for (const { line, unitLength } of lineRows) {
-    const totalPieces = calculatePieces(line);
-    const total = totals.get(line.sessionId) ?? {
-      catalogItemCount: 0,
-      countedItemCount: 0,
-      totalPieces: 0,
-      totalLinearFeet: 0,
-    };
-    total.catalogItemCount += 1;
-    total.countedItemCount += totalPieces > 0 ? 1 : 0;
-    total.totalPieces += totalPieces;
-    total.totalLinearFeet += totalPieces * unitLength;
-    totals.set(line.sessionId, total);
+  const linesBySession = new Map<string, typeof lineRows>();
+  for (const row of lineRows) {
+    const sessionLines = linesBySession.get(row.line.sessionId) ?? [];
+    sessionLines.push(row);
+    linesBySession.set(row.line.sessionId, sessionLines);
+  }
+  const totals = new Map<string, ReturnType<typeof calculateCountSessionTotals>>();
+  for (const session of sessions) {
+    totals.set(
+      session.id,
+      calculateCountSessionTotals(
+        linesBySession.get(session.id) ?? [],
+      ),
+    );
   }
   res.json(
     ListCountSessionsResponse.parse(
       sessions.map((session) => ({
         ...session,
-        ...(totals.get(session.id) ?? {
-          catalogItemCount: 0,
-          countedItemCount: 0,
-          totalPieces: 0,
-          totalLinearFeet: 0,
-        }),
+        ...(totals.get(session.id) ?? calculateCountSessionTotals([])),
       })),
     ),
   );
@@ -320,12 +302,10 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     )
     .orderBy(asc(yardItemsTable.vendor), asc(yardItemsTable.sku));
   const lines = rows.map(({ line, unitLength }) => {
-    const totalPieces = calculatePieces(line);
     return {
       ...line,
       itemId: line.itemId,
-      totalPieces,
-      totalLinearFeet: totalPieces * unitLength,
+      ...calculateCountLineTotals(line, unitLength),
     };
   });
   res.json(GetCountSessionResponse.parse({ ...session, lines }));
@@ -406,12 +386,10 @@ router.put(
         set: { ...parsed.data, updatedAt: new Date() },
       })
       .returning();
-    const totalPieces = calculatePieces(line);
     res.json(
       SaveCountLineResponse.parse({
         ...line,
-        totalPieces,
-        totalLinearFeet: totalPieces * item.unitLength,
+        ...calculateCountLineTotals(line, item.unitLength),
       }),
     );
   },
@@ -458,28 +436,17 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
         ),
       ),
   ]);
-  const totalPieces = latestLineRows.reduce(
-    (sum, row) => sum + calculatePieces(row.line),
-    0,
-  );
+  const sessionTotals = calculateCountSessionTotals(latestLineRows);
   const catalogItemCount = latestSession
-    ? latestLineRows.length
+    ? sessionTotals.catalogItemCount
     : items.length;
-  const countedItemCount = latestLineRows.reduce(
-    (count, row) => count + (calculatePieces(row.line) > 0 ? 1 : 0),
-    0,
-  );
-  const totalLinearFeet = latestLineRows.reduce(
-    (sum, row) => sum + calculatePieces(row.line) * row.unitLength,
-    0,
-  );
   const summary = latestSession
     ? {
         ...latestSession,
         catalogItemCount,
-        countedItemCount,
-        totalPieces,
-        totalLinearFeet,
+        countedItemCount: sessionTotals.countedItemCount,
+        totalPieces: sessionTotals.totalPieces,
+        totalLinearFeet: sessionTotals.totalLinearFeet,
       }
     : null;
   res.json(
@@ -487,7 +454,7 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
       catalogItemCount: items.length,
       activeSessionCount: activeSessions.length,
       latestSession: summary,
-      totalPieces,
+      totalPieces: sessionTotals.totalPieces,
     }),
   );
 });

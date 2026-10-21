@@ -4,6 +4,10 @@ import {
   importSuppliedCatalogForUser,
   suppliedCatalog,
 } from "../src/data/suppliedCatalog.ts";
+import {
+  calculateCountLineTotals,
+  calculateCountSessionTotals,
+} from "../src/routes/pipeyardCountTotals.ts";
 
 // Verified against the supplied 50-row ODS catalog and the supplied lift PDF.
 // Lift sizes are pieces per lift, converted from the sheet's footage using
@@ -101,6 +105,69 @@ test("PVC lift presets preserve source footage using the SKU stock length", () =
     1140,
     "PVC4X20 must represent 1,140 ft using 20-foot stock",
   );
+});
+
+test("saved lift counts and session totals use each imported item's stock length", () => {
+  const catalogBySku = new Map(suppliedCatalog.map((item) => [item.sku, item]));
+  const tenFootItem = catalogBySku.get("GAL12");
+  const twentyFootPvcItem = catalogBySku.get("PVC2X20");
+  assert.ok(tenFootItem);
+  assert.ok(twentyFootPvcItem);
+
+  const tenFootSavedLine = {
+    primarySingles: 0,
+    primaryBundleCount: 0,
+    primaryBundleSize: 5,
+    overstockSingles: 0,
+    overstockLifts: [
+      {
+        piecesPerLift: tenFootItem.liftSizes[0],
+        liftCount: 2,
+      },
+    ],
+  };
+  const twentyFootSavedLine = {
+    primarySingles: 0,
+    primaryBundleCount: 0,
+    primaryBundleSize: 5,
+    overstockSingles: 0,
+    overstockLifts: [
+      {
+        piecesPerLift: twentyFootPvcItem.liftSizes[0],
+        liftCount: 3,
+      },
+    ],
+  };
+
+  const tenFootTotals = calculateCountLineTotals(
+    tenFootSavedLine,
+    tenFootItem.unitLength,
+  );
+  const twentyFootTotals = calculateCountLineTotals(
+    twentyFootSavedLine,
+    twentyFootPvcItem.unitLength,
+  );
+
+  assert.deepEqual(tenFootTotals, {
+    totalPieces: 500,
+    totalLinearFeet: 5000,
+  });
+  assert.deepEqual(twentyFootTotals, {
+    totalPieces: 420,
+    totalLinearFeet: 8400,
+  });
+
+  const sessionTotals = calculateCountSessionTotals([
+    { line: tenFootSavedLine, unitLength: tenFootItem.unitLength },
+    { line: twentyFootSavedLine, unitLength: twentyFootPvcItem.unitLength },
+  ]);
+  assert.deepEqual(sessionTotals, {
+    catalogItemCount: 2,
+    countedItemCount: 2,
+    totalPieces: tenFootTotals.totalPieces + twentyFootTotals.totalPieces,
+    totalLinearFeet:
+      tenFootTotals.totalLinearFeet + twentyFootTotals.totalLinearFeet,
+  });
 });
 
 test("20-foot strut sheet SKUs are not incorrectly matched to supplied catalog rows", () => {
