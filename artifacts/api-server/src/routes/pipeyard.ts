@@ -55,6 +55,7 @@ import {
   calculateCountLineTotals,
   calculateCountSessionTotals,
 } from "./pipeyardCountTotals";
+import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
 
 const router: IRouter = Router();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -390,6 +391,32 @@ router.post("/yard/items/import-supplied", async (req, res): Promise<void> => {
   );
   res.json(ImportSuppliedCatalogResponse.parse(result));
 });
+
+router.post(
+  "/yard/items/import",
+  createCatalogImportEndpoint({
+    getUserId: currentUserId,
+    insertRows: async (userId, items) =>
+      db.transaction(async (tx) =>
+        tx
+          .insert(yardItemsTable)
+          .values(
+            items.map((item) => ({
+              ...item,
+              expandedDescription: item.expandedDescription ?? null,
+              idNotes: item.idNotes ?? null,
+              images: [],
+              userId,
+            })),
+          )
+          .onConflictDoNothing({
+            target: [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
+          })
+          .returning({ vendor: yardItemsTable.vendor, sku: yardItemsTable.sku }),
+      ),
+  }),
+);
+
 router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
   const scope = await requireScope(req, res);
   if (!scope) return;

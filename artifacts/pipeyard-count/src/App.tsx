@@ -23,6 +23,7 @@ import {
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { CatalogItemCard } from '@/components/catalog-item-card';
+import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
@@ -425,6 +426,7 @@ function CatalogPage() {
   const [busyUpload, setBusyUpload] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
@@ -475,9 +477,18 @@ function CatalogPage() {
     },
     onError: () => setNotice('The supplied catalog could not be added. Please try again.')
   });
+  const finishBulkImport = async (result: { created: number; existing: number }) => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
+      client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })
+    ]);
+    setBulkImportOpen(false);
+    setNotice(`Imported ${result.created} catalog items; ${result.existing} matching items were left unchanged.`);
+    window.setTimeout(() => setNotice(''), 5000);
+  };
   const filtered = useMemo(() => (items.data ?? []).filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLowerCase().includes(query.toLowerCase())), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
-  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
+  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button><Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
       <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
@@ -489,6 +500,7 @@ function CatalogPage() {
       filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
       <div className="space-y-3">{filtered.map(item => <CatalogItemCard key={item.id} item={item} imageUrl={imageUrl} onEdit={openEdit} onDelete={setDeleteTarget}/>)}</div>}
     {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. Preset pieces per lift are based on supplier lift-sheet footage divided by each item's stock length; rigid conduit notes also ask staff to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
+    {bulkImportOpen && <Modal title="Import catalog file" close={() => setBulkImportOpen(false)} wide><CatalogImportDialog existingItems={items.data ?? []} close={() => setBulkImportOpen(false)} onImported={finishBulkImport}/></Modal>}
     {(adding || editing) && <Modal title={editing ? 'Edit catalog item' : 'Add catalog item'} close={closeForm} wide><div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
       <label className="text-sm font-semibold">Vendor<input value={draft.vendor} onChange={e => setDraft({ ...draft, vendor: e.target.value })} className="form-field" maxLength={20} autoFocus data-testid="input-item-vendor"/></label>
       <label className="text-sm font-semibold">SKU<input value={draft.sku} onChange={e => setDraft({ ...draft, sku: e.target.value })} className="form-field" maxLength={100} data-testid="input-item-sku"/></label>

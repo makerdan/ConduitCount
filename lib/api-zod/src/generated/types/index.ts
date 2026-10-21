@@ -6,6 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './catalogImportInput';
+export * from './catalogImportItemInput';
+export * from './catalogImportItemInputUnitLength';
+export * from './catalogImportResult';
+export * from './catalogImportRowResult';
+export * from './catalogImportRowResultStatus';
 export * from './catalogItem';
 export * from './catalogItemInput';
 export * from './catalogItemInputUnitLength';
