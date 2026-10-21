@@ -1,5 +1,5 @@
 import { getAuth } from "@clerk/express";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { Router, type IRouter } from "express";
 import {
@@ -7,6 +7,7 @@ import {
   RequestImageUploadUrlResponse,
 } from "@workspace/api-zod";
 import { db, imageUploadsTable } from "@workspace/db";
+import { yardWorkspaceMembersTable } from "@workspace/db";
 import {
   ObjectNotFoundError,
   ObjectStorageService,
@@ -14,6 +15,7 @@ import {
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
   const userId = getAuth(req).userId;
@@ -27,12 +29,34 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
     return;
   }
   const { name, size, contentType } = parsed.data;
+  const workspaceId = req.get("x-workspace-id") ?? null;
+  if (workspaceId) {
+    if (!UUID_PATTERN.test(workspaceId)) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    const [membership] = await db
+      .select({ workspaceId: yardWorkspaceMembersTable.workspaceId })
+      .from(yardWorkspaceMembersTable)
+      .where(
+        and(
+          eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+          eq(yardWorkspaceMembersTable.userId, userId),
+        ),
+      )
+      .limit(1);
+    if (!membership) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+  }
   try {
     const uploadURL = await objectStorageService.getObjectEntityUploadURL();
     const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
     await db.insert(imageUploadsTable).values({
       objectPath,
       userId,
+      workspaceId,
       name,
       size,
       contentType,
@@ -52,13 +76,39 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
   }
   const raw = req.params.path;
   const objectPath = `/objects/${Array.isArray(raw) ? raw.join("/") : raw}`;
+  const queryWorkspaceId = typeof req.query.workspaceId === "string"
+    ? req.query.workspaceId
+    : null;
+  const workspaceId = req.get("x-workspace-id") ?? queryWorkspaceId;
+  if (workspaceId) {
+    if (!UUID_PATTERN.test(workspaceId)) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+    const [membership] = await db
+      .select({ workspaceId: yardWorkspaceMembersTable.workspaceId })
+      .from(yardWorkspaceMembersTable)
+      .where(
+        and(
+          eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+          eq(yardWorkspaceMembersTable.userId, userId),
+        ),
+      )
+      .limit(1);
+    if (!membership) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+  }
   const [ownedUpload] = await db
     .select({ objectPath: imageUploadsTable.objectPath })
     .from(imageUploadsTable)
     .where(
       and(
         eq(imageUploadsTable.objectPath, objectPath),
-        eq(imageUploadsTable.userId, userId),
+        workspaceId
+          ? eq(imageUploadsTable.workspaceId, workspaceId)
+          : and(isNull(imageUploadsTable.workspaceId), eq(imageUploadsTable.userId, userId)),
       ),
     );
   if (!ownedUpload) {

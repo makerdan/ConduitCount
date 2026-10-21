@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
@@ -15,7 +15,10 @@ import {
   getListYardItemsQueryKey, useCreateCountSession, useCreateYardItem, useDeleteYardItem,
   useImportSuppliedCatalog,
   useGetCountSession, useGetYardSummary, useListCountSessions, useListYardItems,
-  useRequestImageUploadUrl, useSaveCountLine, useUpdateCountSession, useUpdateYardItem
+  useRequestImageUploadUrl, useSaveCountLine, useUpdateCountSession, useUpdateYardItem,
+  getListYardWorkspaceMembersQueryKey, getListYardWorkspacesQueryKey,
+  useAddYardWorkspaceMember, useCreateYardWorkspace, useListYardWorkspaceMembers,
+  useListYardWorkspaces, useRemoveYardWorkspaceMember
 } from '@workspace/api-client-react';
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -56,6 +59,10 @@ function fmt(n: number) { return new Intl.NumberFormat('en-US').format(n || 0); 
 function dateLabel(value?: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; }
 function statusLabel(status: string) { return status === 'completed' ? 'Complete' : 'In progress'; }
 
+function imageUrl(path: string) {
+  const workspaceId = window.localStorage.getItem('pipeyard.activeWorkspaceId');
+  return `/api/storage${path}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`;
+}
 function CacheInvalidator() {
   const { addListener } = useClerk();
   const client = useQueryClient();
@@ -63,7 +70,10 @@ function CacheInvalidator() {
   useEffect(() => {
     const unsubscribe = addListener(({ user }) => {
       const id = user?.id ?? null;
-      if (lastUser.current !== undefined && lastUser.current !== id) client.clear();
+      if (lastUser.current !== undefined && lastUser.current !== id) {
+        client.clear();
+        window.localStorage.removeItem('pipeyard.activeWorkspaceId');
+      }
       lastUser.current = id;
     });
     return unsubscribe;
@@ -187,7 +197,7 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
     <div className="md:pl-[248px]">
       <header className="shell-header-glass sticky top-0 z-20 border-b border-[#dcd9ce]">
         <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 sm:px-7">
-          <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div></div><div className="flex items-center gap-2">{actions}</div>
+          <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div></div><div className="flex flex-wrap items-center justify-end gap-2"><WorkspaceSwitcher/>{actions}</div>
         </div>
       </header>
       <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-7 sm:py-8">{children}</main>
@@ -195,6 +205,133 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
   </div>;
 }
 
+function WorkspaceSwitcher() {
+  const client = useQueryClient();
+  const [activeId, setActiveId] = useState<string | null>(() => window.localStorage.getItem('pipeyard.activeWorkspaceId'));
+  const [manage, setManage] = useState(false);
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [memberUserId, setMemberUserId] = useState('');
+  const [memberRole, setMemberRole] = useState<'member' | 'admin'>('member');
+  const [notice, setNotice] = useState('');
+  const workspaces = useListYardWorkspaces({ query: { queryKey: getListYardWorkspacesQueryKey(), refetchInterval: 60000 } });
+  const active = (workspaces.data ?? []).find(workspace => workspace.id === activeId);
+  const members = useListYardWorkspaceMembers(activeId ?? '', {
+    query: {
+      queryKey: getListYardWorkspaceMembersQueryKey(activeId ?? ''),
+      enabled: !!activeId && !!active
+    }
+  });
+  const create = useCreateYardWorkspace();
+  const addMember = useAddYardWorkspaceMember();
+  const removeMember = useRemoveYardWorkspaceMember();
+
+  useEffect(() => {
+    if (activeId && workspaces.isSuccess && !active) {
+      window.localStorage.removeItem('pipeyard.activeWorkspaceId');
+      setActiveId(null);
+      client.clear();
+    }
+  }, [active, activeId, client, workspaces.isSuccess]);
+
+  const switchWorkspace = (workspaceId: string) => {
+    const nextId = workspaceId || null;
+    if (nextId === activeId) return;
+    if (nextId) window.localStorage.setItem('pipeyard.activeWorkspaceId', nextId);
+    else window.localStorage.removeItem('pipeyard.activeWorkspaceId');
+    client.clear();
+    window.location.reload();
+  };
+
+  const createWorkspace = (event: FormEvent) => {
+    event.preventDefault();
+    const name = workspaceName.trim();
+    if (!name) return;
+    create.mutate({ data: { name } }, {
+      onSuccess: workspace => {
+        setWorkspaceName('');
+        setManage(false);
+        switchWorkspace(workspace.id);
+      },
+      onError: () => setNotice('Could not create the company workspace. Try again.')
+    });
+  };
+
+  const inviteMember = (event: FormEvent) => {
+    event.preventDefault();
+    if (!activeId || !memberUserId.trim()) return;
+    addMember.mutate({ workspaceId: activeId, data: { userId: memberUserId.trim(), role: memberRole } }, {
+      onSuccess: async () => {
+        setMemberUserId('');
+        setNotice('Workspace access added.');
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(activeId) }),
+          client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() })
+        ]);
+      },
+      onError: () => setNotice('Could not add that account. Confirm its Clerk user ID and try again.')
+    });
+  };
+
+  const revokeMember = (userId: string) => {
+    if (!activeId || !window.confirm(`Remove ${userId} from this company workspace? They will lose access to its catalog, counts, and images.`)) return;
+    removeMember.mutate({ workspaceId: activeId, userId }, {
+      onSuccess: async () => {
+        setNotice('Workspace access removed.');
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(activeId) }),
+          client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() })
+        ]);
+      },
+      onError: () => setNotice('Could not remove this workspace member.')
+    });
+  };
+
+  return <>
+    <label className="sr-only" htmlFor="select-active-workspace">Active yard workspace</label>
+    <select id="select-active-workspace" value={activeId ?? ''} onChange={event => switchWorkspace(event.target.value)}
+      className="max-w-[190px] rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-2 py-2 text-xs font-semibold text-[#35443b]"
+      data-testid="select-active-workspace">
+      <option value="">My private yard</option>
+      {(workspaces.data ?? []).map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+    </select>
+    <Button variant="outline" className="px-2 py-2 text-xs" onClick={() => { setNotice(''); setManage(true); }} data-testid="button-manage-workspaces">Workspaces</Button>
+    {manage && <Modal title="Company workspaces" close={() => setManage(false)}>
+      <div className="space-y-5">
+        <form className="space-y-2 border-b border-[#e4e1d8] pb-5" onSubmit={createWorkspace}>
+          <p className="text-sm font-bold">Create a company workspace</p>
+          <label className="sr-only" htmlFor="input-workspace-name">Workspace name</label>
+          <input id="input-workspace-name" value={workspaceName} onChange={event => setWorkspaceName(event.target.value)} maxLength={120} placeholder="Company or yard name" className="form-field" data-testid="input-workspace-name"/>
+          <Button type="submit" disabled={create.isPending || !workspaceName.trim()} className="bg-[#315e45] text-white" data-testid="button-create-workspace">{create.isPending ? 'Creating…' : 'Create workspace'}</Button>
+        </form>
+        {active && <>
+          <section>
+            <div className="flex items-center justify-between gap-3">
+              <div><p className="font-bold">{active.name}</p><p className="text-xs text-[#68736c]">{active.role} · {active.memberCount} members</p></div>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-[#69736d]">Use the selector in the header to switch between this shared yard and your private catalog.</p>
+          </section>
+          {(active.role === 'owner' || active.role === 'admin') && <form className="space-y-2 border-t border-[#e4e1d8] pt-4" onSubmit={inviteMember}>
+            <p className="text-sm font-bold">Add a member by Clerk user ID</p>
+            <input value={memberUserId} onChange={event => setMemberUserId(event.target.value)} placeholder="user_…" className="form-field" data-testid="input-workspace-member-id"/>
+            {active.role === 'owner' && <select value={memberRole} onChange={event => setMemberRole(event.target.value as 'member' | 'admin')} className="form-field" aria-label="New member role"><option value="member">Member</option><option value="admin">Admin</option></select>}
+            <Button type="submit" disabled={addMember.isPending || !memberUserId.trim()} className="bg-[#315e45] text-white" data-testid="button-add-workspace-member">{addMember.isPending ? 'Adding…' : 'Add member'}</Button>
+          </form>}
+          <section className="border-t border-[#e4e1d8] pt-4">
+            <p className="mb-2 text-sm font-bold">Workspace members</p>
+            {members.isLoading ? <p className="text-sm text-[#69736d]">Loading members…</p> : members.isError ? <p className="text-sm text-[#9b3d33]">Members could not be loaded.</p> :
+              <ul className="max-h-44 space-y-2 overflow-y-auto">{(members.data ?? []).map(member => <li key={member.userId} className="flex items-center justify-between gap-2 rounded-lg bg-[#f0efe8] px-3 py-2 text-xs">
+                <span className="min-w-0 break-all">{member.userId}<span className="ml-2 text-[#69736d]">({member.role})</span></span>
+                {(active.role === 'owner' || (active.role === 'admin' && member.role === 'member')) && member.role !== 'owner' &&
+                  <button type="button" className="shrink-0 font-bold text-[#963e33]" onClick={() => revokeMember(member.userId)} data-testid={`button-remove-member-${member.userId}`}>Remove</button>}
+              </li>)}</ul>}
+          </section>
+        </>}
+        {notice && <p role="status" className="text-sm text-[#315e45]">{notice}</p>}
+        {!active && (workspaces.data?.length ?? 0) > 0 && <p className="text-sm text-[#69736d]">Select a company workspace in the header to manage its members.</p>}
+      </div>
+    </Modal>}
+  </>;
+}
 function ErrorState({ message, retry }: { message: string; retry: () => void }) {
   return <div className="rounded-xl border border-[#d9b8ae] bg-[#fbf1ed] p-6" role="alert"><p className="font-semibold text-[#7d352d]">We couldn’t load this view.</p><p className="mt-1 text-sm text-[#735c55]">{message}</p><button onClick={retry} className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#77392f]" data-testid="button-retry"><RotateCcw size={15}/>Try again</button></div>;
 }
@@ -233,7 +370,7 @@ function SessionsPage() {
     {summary.isLoading ? <div className="grid gap-3 sm:grid-cols-3"><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
       summary.isError ? <ErrorState message="Yard summary is temporarily unavailable." retry={() => summary.refetch()}/> : <div className="grid gap-3 sm:grid-cols-3"><Metric label="Catalog items" value={fmt(summary.data?.catalogItemCount ?? 0)} icon={Package}/><Metric label="Sessions in progress" value={fmt(summary.data?.activeSessionCount ?? 0)} icon={Clock3}/><Metric label="Pieces counted" value={fmt(summary.data?.totalPieces ?? 0)} icon={Check} accent/></div>}
     <section className="mt-8">
-      <PageHeading detail="Counts are saved to your account. Open a session to continue where you left off.">In progress <span className="mono ml-2 text-sm text-[#8a918a]">{active.length}</span></PageHeading>
+      <PageHeading detail="Counts are saved to the selected yard workspace. Open a session to continue where you left off.">In progress <span className="mono ml-2 text-sm text-[#8a918a]">{active.length}</span></PageHeading>
       {list.isLoading ? <SessionSkeleton/> : list.isError ? <ErrorState message="Your saved sessions could not be reached." retry={() => list.refetch()}/> : active.length === 0 ? <EmptySessions onCreate={() => setDialog(true)}/> :
         <div className="space-y-3">{active.map(s => <SessionRow key={s.id} session={s}/>)}</div>}
     </section>
@@ -352,7 +489,7 @@ function CatalogPage() {
       <div className="space-y-3">{filtered.map(item => <article key={item.id} className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4 shadow-[0_2px_10px_#24332d08] sm:p-5" data-testid={`card-item-${item.id}`}>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
           <div className="flex min-w-0 flex-1 gap-4">
-            {item.images[0] ? <img src={`/api/storage${item.images[0]}`} alt={`${item.vendor} ${item.sku}`} className="h-[76px] w-[90px] shrink-0 rounded-lg border border-[#e1ded4] object-cover"/> : <div className="flex h-[76px] w-[90px] shrink-0 items-center justify-center rounded-lg bg-[#e9e9df] text-[#7f8d81]"><Package size={25}/></div>}
+            {item.images[0] ? <img src={imageUrl(item.images[0])} alt={`${item.vendor} ${item.sku}`} className="h-[76px] w-[90px] shrink-0 rounded-lg border border-[#e1ded4] object-cover"/> : <div className="flex h-[76px] w-[90px] shrink-0 items-center justify-center rounded-lg bg-[#e9e9df] text-[#7f8d81]"><Package size={25}/></div>}
             <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#ecebe4] px-2 py-1 text-[11px] font-semibold">{item.sku}</span></div><p className="mt-1 text-sm text-[#58635d]">{item.description}</p>{item.expandedDescription && <p className="mt-1 text-xs leading-5 text-[#7d857e]">{item.expandedDescription}</p>}</div>
           </div>
           <div className="grid grid-cols-2 gap-x-5 gap-y-2 border-y border-[#ebe8df] py-3 text-xs sm:border-y-0 sm:border-l sm:py-1 sm:pl-5"><div><span className="block text-[#7d857e]">Length</span><span className="mono mt-1 inline-block font-semibold">{item.unitLength} ft</span></div><div><span className="block text-[#7d857e]">Vendor lift sizes</span><span className="mono mt-1 inline-block font-semibold">{item.liftSizes.length ? item.liftSizes.join(', ') : 'Not set'}</span></div>{item.liftSizes.length > 0 && <div className="col-span-2 rounded-md bg-[#f1f3eb] p-2" data-testid={`lift-basis-${item.id}`}><span className="block font-semibold text-[#526458]">Supplier lift-sheet basis</span><span className="mt-1 block text-[#44524b]">Listed footage ÷ {item.unitLength} ft stock = pieces per lift.</span><span className="mt-1 block text-[#44524b]">{item.liftSizes.map(size => `${size} pcs × ${item.unitLength} ft = ${size * item.unitLength} ft per lift`).join(' · ')}</span></div>}{item.idNotes && <div className="col-span-2"><span className="block text-[#7d857e]">ID notes</span><span className="mt-1 inline-block max-w-xs text-[#44524b]">{item.idNotes}</span></div>}</div>
@@ -368,7 +505,7 @@ function CatalogPage() {
       <label className="text-sm font-semibold">Item length<select value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: Number(e.target.value) as 10 | 16 | 20 })} className="form-field" data-testid="select-item-length"><option value={10}>10 feet</option><option value={16}>16 feet</option><option value={20}>20 feet</option></select></label>
       <label className="text-sm font-semibold">Vendor lift sizes <span className="font-normal text-[#7b837c]">(pieces, comma separated)</span><input value={draft.liftSizesText} onChange={e => setDraft({ ...draft, liftSizesText: e.target.value })} placeholder="e.g. 25, 50" className="form-field" data-testid="input-item-lift-sizes"/></label>
       <label className="text-sm font-semibold sm:col-span-2">ID Notes <span className="font-normal text-[#7b837c]">(recognition details for the count)</span><textarea value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} rows={2} className="form-field resize-y" maxLength={5000} data-testid="input-item-id-notes"/></label>
-      <div className="sm:col-span-2"><div className="mb-2 text-sm font-semibold">Item photos <span className="font-normal text-[#7b837c]">(up to 12 images, 10 MB each)</span></div><div className="flex flex-wrap gap-2">{draft.images.map((image, i) => <div key={image} className="relative"><img src={`/api/storage${image}`} alt={`Catalog item ${i + 1}`} className="h-20 w-24 rounded-md border border-[#dedbd1] object-cover"/><button onClick={() => setDraft({ ...draft, images: draft.images.filter((_, index) => index !== i) })} aria-label={`Remove photo ${i + 1}`} className="absolute -right-2 -top-2 rounded-full bg-[#283b34] p-1 text-white"><X size={12}/></button></div>)}{draft.images.length < 12 && <label className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#b8c3b6] text-xs font-semibold text-[#4c6c53] hover:bg-[#edf2e9]"><ImagePlus size={18}/>{busyUpload ? 'Uploading…' : 'Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busyUpload} onChange={e => { void uploadImage(e.target.files?.[0]); e.currentTarget.value = ''; }} data-testid="input-item-photo"/></label>}</div></div>
+      <div className="sm:col-span-2"><div className="mb-2 text-sm font-semibold">Item photos <span className="font-normal text-[#7b837c]">(up to 12 images, 10 MB each)</span></div><div className="flex flex-wrap gap-2">{draft.images.map((image, i) => <div key={image} className="relative"><img src={imageUrl(image)} alt={`Catalog item ${i + 1}`} className="h-20 w-24 rounded-md border border-[#dedbd1] object-cover"/><button onClick={() => setDraft({ ...draft, images: draft.images.filter((_, index) => index !== i) })} aria-label={`Remove photo ${i + 1}`} className="absolute -right-2 -top-2 rounded-full bg-[#283b34] p-1 text-white"><X size={12}/></button></div>)}{draft.images.length < 12 && <label className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#b8c3b6] text-xs font-semibold text-[#4c6c53] hover:bg-[#edf2e9]"><ImagePlus size={18}/>{busyUpload ? 'Uploading…' : 'Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busyUpload} onChange={e => { void uploadImage(e.target.files?.[0]); e.currentTarget.value = ''; }} data-testid="input-item-photo"/></label>}</div></div>
       {error && <p className="sm:col-span-2 text-sm text-[#a13e34]" role="alert">{error}</p>}
       <div className="mt-3 flex justify-end gap-2 sm:col-span-2"><Button variant="outline" onClick={closeForm} disabled={saving}>Cancel</Button><Button onClick={save} disabled={saving || create.isPending || update.isPending} className="bg-[#315e45] text-white" data-testid="button-save-item">{saving ? 'Saving…' : editing ? 'Save changes' : 'Add to catalog'}</Button></div>
     </div></Modal>}
@@ -465,7 +602,7 @@ function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem;
   };
   return <article className="overflow-hidden rounded-xl border border-[#dcd9cf] bg-[#fbfaf6] shadow-[0_2px_9px_#23332c08]" data-testid={`card-count-item-${item.id}`}>
     <div className="flex flex-col gap-3 border-b border-[#e8e5dc] bg-[#f8f7f1] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-      <div className="flex gap-3">{item.images[0] ? <img src={`/api/storage${item.images[0]}`} alt={`${item.vendor} ${item.sku}`} className="h-14 w-16 rounded-md object-cover"/> : <span className="flex h-14 w-16 items-center justify-center rounded-md bg-[#e7e8df] text-[#748477]"><Package size={21}/></span>}<div><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#e8e6dd] px-2 py-0.5 text-[11px]">{item.sku}</span></div><p className="mt-1 text-sm text-[#59655e]">{item.description}</p>{item.idNotes && <details className="mt-1.5 text-xs text-[#657168]"><summary className="flex cursor-pointer list-none items-center gap-1 font-semibold"><CircleHelp size={13}/>ID notes<ChevronDown size={12}/></summary><p className="mt-1 max-w-xl pl-4 leading-5">{item.idNotes}</p></details>}</div></div>
+      <div className="flex gap-3">{item.images[0] ? <img src={imageUrl(item.images[0])} alt={`${item.vendor} ${item.sku}`} className="h-14 w-16 rounded-md object-cover"/> : <span className="flex h-14 w-16 items-center justify-center rounded-md bg-[#e7e8df] text-[#748477]"><Package size={21}/></span>}<div><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#e8e6dd] px-2 py-0.5 text-[11px]">{item.sku}</span></div><p className="mt-1 text-sm text-[#59655e]">{item.description}</p>{item.idNotes && <details className="mt-1.5 text-xs text-[#657168]"><summary className="flex cursor-pointer list-none items-center gap-1 font-semibold"><CircleHelp size={13}/>ID notes<ChevronDown size={12}/></summary><p className="mt-1 max-w-xl pl-4 leading-5">{item.idNotes}</p></details>}</div></div>
       <div className="flex items-center gap-4 sm:text-right"><div><span className="mono text-[10px] uppercase tracking-wider text-[#7c857d]">Piece length</span><p className="mono font-semibold">{item.unitLength} ft</p></div><div className="min-w-[105px] rounded-lg bg-[#315e45] px-3 py-2 text-right text-white"><span className="mono text-[9px] uppercase tracking-wider text-[#cfddcf]">Count total</span><p className="mono text-lg font-semibold text-[#f4c66c]">{fmt(pieces)} <span className="text-xs text-white">pcs</span></p><p className="mono text-[11px] text-[#d7e2d6]">{fmt(feet)} linear ft</p></div></div>
     </div>
     <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">

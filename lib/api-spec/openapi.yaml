@@ -29,6 +29,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
   /yard/items:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     get:
       operationId: listYardItems
       tags: [pipeyard]
@@ -60,6 +62,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/CatalogItem"
   /yard/items/import-supplied:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     post:
       operationId: importSuppliedCatalog
       tags: [pipeyard]
@@ -73,6 +77,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ImportSuppliedCatalogResult"
   /yard/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     patch:
       operationId: updateYardItem
       tags: [pipeyard]
@@ -118,6 +124,8 @@ paths:
         "404":
           description: Catalog item not found
   /yard/sessions:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     get:
       operationId: listCountSessions
       tags: [pipeyard]
@@ -149,6 +157,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/CountSession"
   /yard/sessions/{sessionId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     get:
       operationId: getCountSession
       tags: [pipeyard]
@@ -196,6 +206,8 @@ paths:
         "404":
           description: Count session not found
   /yard/sessions/{sessionId}/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     put:
       operationId: saveCountLine
       tags: [pipeyard]
@@ -229,6 +241,8 @@ paths:
         "404":
           description: Count session or catalog item not found
   /yard/summary:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     get:
       operationId: getYardSummary
       tags: [pipeyard]
@@ -241,6 +255,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/YardSummary"
   /storage/uploads/request-url:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
     post:
       operationId: requestImageUploadUrl
       tags: [storage]
@@ -258,7 +274,116 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImageUploadUrl"
+  /storage/objects/{objectPath}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: objectPath
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getProtectedImageAsset
+      tags: [storage]
+      summary: Retrieve a protected image in the active yard
+      responses:
+        "200":
+          description: Image data
+          content:
+            image/*: {}
+        "404":
+          description: Image not found
+  /yard/workspaces:
+    get:
+      operationId: listYardWorkspaces
+      tags: [pipeyard]
+      summary: List company workspaces the signed-in user belongs to
+      responses:
+        "200":
+          description: Workspaces and the caller's role
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/YardWorkspace" }
+    post:
+      operationId: createYardWorkspace
+      tags: [pipeyard]
+      summary: Create a company workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
+      responses:
+        "201":
+          description: Created workspace
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardWorkspace" }
+  /yard/workspaces/{workspaceId}/members:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: listYardWorkspaceMembers
+      tags: [pipeyard]
+      summary: List members of a workspace
+      responses:
+        "200":
+          description: Workspace members
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/YardWorkspaceMember" }
+        "404":
+          description: Workspace not found
+    post:
+      operationId: addYardWorkspaceMember
+      tags: [pipeyard]
+      summary: Add a Clerk account to a workspace
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardWorkspaceMemberInput" }
+      responses:
+        "201":
+          description: Added workspace member
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardWorkspaceMember" }
+        "403":
+          description: Owner or admin access required
+  /yard/workspaces/{workspaceId}/members/{userId}:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: removeYardWorkspaceMember
+      tags: [pipeyard]
+      summary: Remove a member from a workspace
+      responses:
+        "204":
+          description: Member removed
+        "403":
+          description: Owner or admin access required
 components:
+  parameters:
+    WorkspaceId:
+      name: X-Workspace-Id
+      in: header
+      required: false
+      description: Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
+      schema: { type: string, format: uuid }
   schemas:
     HealthStatus:
       type: object
@@ -405,4 +530,31 @@ components:
       properties:
         uploadURL: { type: string, format: uri }
         objectPath: { type: string }
+    YardWorkspace:
+      type: object
+      required: [id, name, role, memberCount, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { type: string, enum: [owner, admin, member] }
+        memberCount: { type: integer, minimum: 1 }
+        createdAt: { type: string, format: date-time }
+    YardWorkspaceInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+    YardWorkspaceMember:
+      type: object
+      required: [userId, role, createdAt]
+      properties:
+        userId: { type: string }
+        role: { type: string, enum: [owner, admin, member] }
+        createdAt: { type: string, format: date-time }
+    YardWorkspaceMemberInput:
+      type: object
+      required: [userId, role]
+      properties:
+        userId: { type: string, minLength: 1 }
+        role: { type: string, enum: [admin, member] }
 

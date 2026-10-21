@@ -5,6 +5,8 @@ import {
   desc,
   eq,
   inArray,
+  isNull,
+  sql,
 } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
@@ -28,6 +30,12 @@ import {
   UpdateYardItemResponse,
   GetYardSummaryResponse,
   ImportSuppliedCatalogResponse,
+  ListYardWorkspacesResponse,
+  CreateYardWorkspaceBody,
+  CreateYardWorkspaceResponse,
+  ListYardWorkspaceMembersResponse,
+  AddYardWorkspaceMemberBody,
+  AddYardWorkspaceMemberResponse,
 } from "@workspace/api-zod";
 import {
   countLinesTable,
@@ -35,6 +43,8 @@ import {
   db,
   imageUploadsTable,
   yardItemsTable,
+  yardWorkspacesTable,
+  yardWorkspaceMembersTable,
   type CountLine,
 } from "@workspace/db";
 import {
@@ -47,28 +57,78 @@ import {
 } from "./pipeyardCountTotals";
 
 const router: IRouter = Router();
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function currentUserId(req: Request) {
   return getAuth(req).userId ?? null;
 }
 
-function requireUser(req: Request, res: Response): string | null {
+function requireUserId(req: Request, res: Response): string | null {
+  const userId = currentUserId(req);
+  if (!userId) res.status(401).json({ error: "Unauthorized" });
+  return userId;
+}
+
+type DataScope = { userId: string; workspaceId: string | null };
+
+async function requireScope(req: Request, res: Response): Promise<DataScope | null> {
   const userId = currentUserId(req);
   if (!userId) {
     res.status(401).json({ error: "Unauthorized" });
     return null;
   }
-  return userId;
+  const queryWorkspaceId = typeof req.query.workspaceId === "string"
+    ? req.query.workspaceId
+    : null;
+  const workspaceId = req.get("x-workspace-id") ?? queryWorkspaceId;
+  if (!workspaceId) return { userId, workspaceId: null };
+  if (!UUID_PATTERN.test(workspaceId)) {
+    res.status(404).json({ error: "Workspace not found" });
+    return null;
+  }
+  const [membership] = await db
+    .select({ workspaceId: yardWorkspaceMembersTable.workspaceId })
+    .from(yardWorkspaceMembersTable)
+    .where(
+      and(
+        eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+        eq(yardWorkspaceMembersTable.userId, userId),
+      ),
+    )
+    .limit(1);
+  if (!membership) {
+    res.status(404).json({ error: "Workspace not found" });
+    return null;
+  }
+  return { userId, workspaceId };
 }
 
-async function validateOwnedImages(userId: string, imagePaths: string[]) {
+function itemScope(scope: DataScope) {
+  return scope.workspaceId
+    ? eq(yardItemsTable.workspaceId, scope.workspaceId)
+    : and(isNull(yardItemsTable.workspaceId), eq(yardItemsTable.userId, scope.userId));
+}
+
+function sessionScope(scope: DataScope) {
+  return scope.workspaceId
+    ? eq(countSessionsTable.workspaceId, scope.workspaceId)
+    : and(isNull(countSessionsTable.workspaceId), eq(countSessionsTable.userId, scope.userId));
+}
+
+function imageScope(scope: DataScope) {
+  return scope.workspaceId
+    ? eq(imageUploadsTable.workspaceId, scope.workspaceId)
+    : and(isNull(imageUploadsTable.workspaceId), eq(imageUploadsTable.userId, scope.userId));
+}
+
+async function validateOwnedImages(scope: DataScope, imagePaths: string[]) {
   if (imagePaths.length === 0) return true;
   const uploads = await db
     .select({ objectPath: imageUploadsTable.objectPath })
     .from(imageUploadsTable)
     .where(
       and(
-        eq(imageUploadsTable.userId, userId),
+        imageScope(scope),
         inArray(imageUploadsTable.objectPath, imagePaths),
       ),
     );
@@ -76,57 +136,263 @@ async function validateOwnedImages(userId: string, imagePaths: string[]) {
   return imagePaths.every((path) => owned.has(path));
 }
 
-router.get("/yard/items", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
+async function getWorkspaceRole(userId: string, workspaceId: string) {
+  const [membership] = await db
+    .select({ role: yardWorkspaceMembersTable.role })
+    .from(yardWorkspaceMembersTable)
+    .where(
+      and(
+        eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+        eq(yardWorkspaceMembersTable.userId, userId),
+      ),
+    )
+    .limit(1);
+  return membership?.role ?? null;
+}
+
+function workspaceParam(req: Request): string {
+  const raw = req.params.workspaceId;
+  return Array.isArray(raw) ? raw[0] ?? "" : raw ?? "";
+}
+
+router.get("/yard/workspaces", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
   if (!userId) return;
+  const memberships = await db
+    .select({
+      id: yardWorkspacesTable.id,
+      name: yardWorkspacesTable.name,
+      role: yardWorkspaceMembersTable.role,
+      createdAt: yardWorkspacesTable.createdAt,
+    })
+    .from(yardWorkspaceMembersTable)
+    .innerJoin(
+      yardWorkspacesTable,
+      eq(yardWorkspacesTable.id, yardWorkspaceMembersTable.workspaceId),
+    )
+    .where(eq(yardWorkspaceMembersTable.userId, userId))
+    .orderBy(asc(yardWorkspacesTable.name));
+  const workspaces = await Promise.all(
+    memberships.map(async (workspace) => {
+      const [countRow] = await db
+        .select({ memberCount: sql<number>`count(*)::int` })
+        .from(yardWorkspaceMembersTable)
+        .where(eq(yardWorkspaceMembersTable.workspaceId, workspace.id));
+      return { ...workspace, memberCount: countRow?.memberCount ?? 1 };
+    }),
+  );
+  res.json(ListYardWorkspacesResponse.parse(workspaces));
+});
+
+router.post("/yard/workspaces", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const parsed = CreateYardWorkspaceBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const name = parsed.data.name.trim();
+  if (!name) {
+    res.status(400).json({ error: "Workspace name cannot be blank" });
+    return;
+  }
+  const workspace = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(yardWorkspacesTable)
+      .values({ name })
+      .returning();
+    await tx.insert(yardWorkspaceMembersTable).values({
+      workspaceId: created.id,
+      userId,
+      role: "owner",
+    });
+    return created;
+  });
+  res.status(201).json(
+    CreateYardWorkspaceResponse.parse({
+      ...workspace,
+      role: "owner",
+      memberCount: 1,
+    }),
+  );
+});
+
+router.get("/yard/workspaces/:workspaceId/members", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const workspaceId = workspaceParam(req);
+  if (!UUID_PATTERN.test(workspaceId)) {
+    res.status(404).json({ error: "Workspace not found" });
+    return;
+  }
+  if (!workspaceId || !(await getWorkspaceRole(userId, workspaceId))) {
+    res.status(404).json({ error: "Workspace not found" });
+    return;
+  }
+  const members = await db
+    .select({
+      userId: yardWorkspaceMembersTable.userId,
+      role: yardWorkspaceMembersTable.role,
+      createdAt: yardWorkspaceMembersTable.createdAt,
+    })
+    .from(yardWorkspaceMembersTable)
+    .where(eq(yardWorkspaceMembersTable.workspaceId, workspaceId))
+    .orderBy(asc(yardWorkspaceMembersTable.createdAt));
+  res.json(ListYardWorkspaceMembersResponse.parse(members));
+});
+
+router.post("/yard/workspaces/:workspaceId/members", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const workspaceId = workspaceParam(req);
+  if (!UUID_PATTERN.test(workspaceId)) {
+    res.status(404).json({ error: "Workspace not found" });
+    return;
+  }
+  const role = workspaceId ? await getWorkspaceRole(userId, workspaceId) : null;
+  if (!role) {
+    res.status(404).json({ error: "Workspace not found" });
+    return;
+  }
+  if (role !== "owner" && role !== "admin") {
+    res.status(403).json({ error: "Workspace owner or admin access required" });
+    return;
+  }
+  const parsed = AddYardWorkspaceMemberBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  if (parsed.data.role === "admin" && role !== "owner") {
+    res.status(403).json({ error: "Only the workspace owner can assign admin access" });
+    return;
+  }
+  const memberUserId = parsed.data.userId.trim();
+  if (!memberUserId) {
+    res.status(400).json({ error: "Clerk user ID cannot be blank" });
+    return;
+  }
+  const [existing] = await db
+    .select({ userId: yardWorkspaceMembersTable.userId })
+    .from(yardWorkspaceMembersTable)
+    .where(
+      and(
+        eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+        eq(yardWorkspaceMembersTable.userId, memberUserId),
+      ),
+    )
+    .limit(1);
+  if (existing) {
+    res.status(409).json({ error: "This account is already a workspace member" });
+    return;
+  }
+  const [member] = await db
+    .insert(yardWorkspaceMembersTable)
+    .values({
+      workspaceId,
+      userId: memberUserId,
+      role: parsed.data.role,
+    })
+    .returning({
+      userId: yardWorkspaceMembersTable.userId,
+      role: yardWorkspaceMembersTable.role,
+      createdAt: yardWorkspaceMembersTable.createdAt,
+    });
+  res.status(201).json(AddYardWorkspaceMemberResponse.parse(member));
+});
+
+router.delete(
+  "/yard/workspaces/:workspaceId/members/:userId",
+  async (req, res): Promise<void> => {
+    const actorId = requireUserId(req, res);
+    if (!actorId) return;
+    const workspaceId = workspaceParam(req);
+    if (!UUID_PATTERN.test(workspaceId)) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    const rawTargetId = req.params.userId;
+    const targetId = Array.isArray(rawTargetId) ? rawTargetId[0] ?? "" : rawTargetId ?? "";
+    const actorRole = workspaceId ? await getWorkspaceRole(actorId, workspaceId) : null;
+    if (!actorRole) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    if (actorRole !== "owner" && actorRole !== "admin") {
+      res.status(403).json({ error: "Workspace owner or admin access required" });
+      return;
+    }
+    const targetRole = await getWorkspaceRole(targetId, workspaceId);
+    if (!targetRole) {
+      res.status(404).json({ error: "Workspace member not found" });
+      return;
+    }
+    if (targetRole === "owner" || (actorRole === "admin" && targetRole !== "member")) {
+      res.status(403).json({ error: "This member cannot be removed by your role" });
+      return;
+    }
+    await db
+      .delete(yardWorkspaceMembersTable)
+      .where(
+        and(
+          eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+          eq(yardWorkspaceMembersTable.userId, targetId),
+        ),
+      );
+    res.sendStatus(204);
+  },
+);
+
+router.get("/yard/items", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const items = await db
     .select()
     .from(yardItemsTable)
-    .where(eq(yardItemsTable.userId, userId))
+    .where(itemScope(scope))
     .orderBy(asc(yardItemsTable.vendor), asc(yardItemsTable.sku));
   res.json(ListYardItemsResponse.parse(items));
 });
 
 router.post("/yard/items", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const parsed = CreateYardItemBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  if (!(await validateOwnedImages(userId, parsed.data.images))) {
+  if (!(await validateOwnedImages(scope, parsed.data.images))) {
     res.status(403).json({ error: "One or more images are not owned by you" });
     return;
   }
   const [item] = await db
     .insert(yardItemsTable)
-    .values({ ...parsed.data, userId })
+    .values({ ...parsed.data, userId: scope.userId, workspaceId: scope.workspaceId })
     .returning();
   res.status(201).json(CreateYardItemResponse.parse(item));
 });
 
 router.post("/yard/items/import-supplied", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
-  const result = await importSuppliedCatalogForUser(userId, (rows) =>
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  const result = await importSuppliedCatalogForUser(scope.userId, (rows) =>
     db
       .insert(yardItemsTable)
-      .values(rows)
+      .values(rows.map((row) => ({ ...row, workspaceId: scope.workspaceId })))
       .onConflictDoNothing({
-        target: [
-          yardItemsTable.userId,
-          yardItemsTable.vendor,
-          yardItemsTable.sku,
-        ],
+        target: scope.workspaceId
+          ? [yardItemsTable.workspaceId, yardItemsTable.vendor, yardItemsTable.sku]
+          : [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
       })
       .returning({ id: yardItemsTable.id }),
   );
   res.json(ImportSuppliedCatalogResponse.parse(result));
 });
 router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const params = UpdateYardItemParams.safeParse(req.params);
   const parsed = UpdateYardItemBody.safeParse(req.body);
   if (!params.success || !parsed.success) {
@@ -135,7 +401,7 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
     });
     return;
   }
-  if (!(await validateOwnedImages(userId, parsed.data.images))) {
+  if (!(await validateOwnedImages(scope, parsed.data.images))) {
     res.status(403).json({ error: "One or more images are not owned by you" });
     return;
   }
@@ -145,7 +411,7 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
     .where(
       and(
         eq(yardItemsTable.id, params.data.itemId),
-        eq(yardItemsTable.userId, userId),
+        itemScope(scope),
       ),
     )
     .returning();
@@ -157,11 +423,20 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
 });
 
 router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const params = DeleteYardItemParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const [itemToDelete] = await db
+    .select({ id: yardItemsTable.id })
+    .from(yardItemsTable)
+    .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)))
+    .limit(1);
+  if (!itemToDelete) {
+    res.status(404).json({ error: "Catalog item not found" });
     return;
   }
   const [usedInCount] = await db
@@ -180,7 +455,7 @@ router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
     .where(
       and(
         eq(yardItemsTable.id, params.data.itemId),
-        eq(yardItemsTable.userId, userId),
+        itemScope(scope),
       ),
     )
     .returning();
@@ -192,12 +467,12 @@ router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
 });
 
 router.get("/yard/sessions", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const sessions = await db
     .select()
     .from(countSessionsTable)
-    .where(eq(countSessionsTable.userId, userId))
+    .where(sessionScope(scope))
     .orderBy(desc(countSessionsTable.countDate), desc(countSessionsTable.createdAt));
   const lineRows = await db
     .select({
@@ -206,7 +481,7 @@ router.get("/yard/sessions", async (req, res): Promise<void> => {
     })
     .from(countLinesTable)
     .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
-    .where(eq(yardItemsTable.userId, userId));
+    .where(itemScope(scope));
   const linesBySession = new Map<string, typeof lineRows>();
   for (const row of lineRows) {
     const sessionLines = linesBySession.get(row.line.sessionId) ?? [];
@@ -233,8 +508,8 @@ router.get("/yard/sessions", async (req, res): Promise<void> => {
 });
 
 router.post("/yard/sessions", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const parsed = CreateCountSessionBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -246,13 +521,14 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
       .values({
         ...parsed.data,
         countDate: parsed.data.countDate.toISOString().slice(0, 10),
-        userId,
+        userId: scope.userId,
+        workspaceId: scope.workspaceId,
       })
       .returning();
     const items = await tx
       .select({ id: yardItemsTable.id })
       .from(yardItemsTable)
-      .where(eq(yardItemsTable.userId, userId));
+      .where(itemScope(scope));
     if (items.length > 0) {
       await tx.insert(countLinesTable).values(
         items.map((item) => ({
@@ -267,8 +543,8 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
 });
 
 router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const params = GetCountSessionParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -280,7 +556,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     .where(
       and(
         eq(countSessionsTable.id, params.data.sessionId),
-        eq(countSessionsTable.userId, userId),
+        sessionScope(scope),
       ),
     );
   if (!session) {
@@ -297,7 +573,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     .where(
       and(
         eq(countLinesTable.sessionId, session.id),
-        eq(yardItemsTable.userId, userId),
+        itemScope(scope),
       ),
     )
     .orderBy(asc(yardItemsTable.vendor), asc(yardItemsTable.sku));
@@ -312,8 +588,8 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
 });
 
 router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const params = UpdateCountSessionParams.safeParse(req.params);
   const parsed = UpdateCountSessionBody.safeParse(req.body);
   if (!params.success || !parsed.success) {
@@ -328,7 +604,7 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     .where(
       and(
         eq(countSessionsTable.id, params.data.sessionId),
-        eq(countSessionsTable.userId, userId),
+        sessionScope(scope),
       ),
     )
     .returning();
@@ -342,8 +618,8 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
 router.put(
   "/yard/sessions/:sessionId/items/:itemId",
   async (req, res): Promise<void> => {
-    const userId = requireUser(req, res);
-    if (!userId) return;
+    const scope = await requireScope(req, res);
+    if (!scope) return;
     const params = SaveCountLineParams.safeParse(req.params);
     const parsed = SaveCountLineBody.safeParse(req.body);
     if (!params.success || !parsed.success) {
@@ -358,7 +634,7 @@ router.put(
       .where(
         and(
           eq(countSessionsTable.id, params.data.sessionId),
-          eq(countSessionsTable.userId, userId),
+          sessionScope(scope),
         ),
       );
     const [item] = await db
@@ -367,7 +643,7 @@ router.put(
       .where(
         and(
           eq(yardItemsTable.id, params.data.itemId),
-          eq(yardItemsTable.userId, userId),
+          itemScope(scope),
         ),
       );
     if (!session || !item) {
@@ -396,17 +672,17 @@ router.put(
 );
 
 router.get("/yard/summary", async (req, res): Promise<void> => {
-  const userId = requireUser(req, res);
-  if (!userId) return;
+  const scope = await requireScope(req, res);
+  if (!scope) return;
   const [items, sessions] = await Promise.all([
     db
       .select({ id: yardItemsTable.id })
       .from(yardItemsTable)
-      .where(eq(yardItemsTable.userId, userId)),
+      .where(itemScope(scope)),
     db
       .select()
       .from(countSessionsTable)
-      .where(eq(countSessionsTable.userId, userId))
+      .where(sessionScope(scope))
       .orderBy(desc(countSessionsTable.countDate), desc(countSessionsTable.createdAt)),
   ]);
   const latestSession = sessions[0] ?? null;
@@ -431,7 +707,7 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
       .from(countSessionsTable)
       .where(
         and(
-          eq(countSessionsTable.userId, userId),
+          sessionScope(scope),
           eq(countSessionsTable.status, "in_progress"),
         ),
       ),

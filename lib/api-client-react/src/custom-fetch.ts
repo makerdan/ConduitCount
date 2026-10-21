@@ -338,6 +338,15 @@ export async function customFetch<T = unknown>(
   const headers = mergeHeaders(isRequest(input) ? input.headers : undefined, headersInit);
 
   if (
+    typeof window !== "undefined" &&
+    !headers.has("x-workspace-id") &&
+    /\/api\/(yard|storage)\//.test(resolveUrl(input))
+  ) {
+    const workspaceId = window.localStorage.getItem("pipeyard.activeWorkspaceId");
+    if (workspaceId) headers.set("x-workspace-id", workspaceId);
+  }
+
+  if (
     typeof init.body === "string" &&
     !headers.has("content-type") &&
     looksLikeJson(init.body)

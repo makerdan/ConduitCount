@@ -230,3 +230,63 @@ export interface ImageUploadUrl {
   objectPath: string;
 }
 
+export type YardWorkspaceRole = typeof YardWorkspaceRole[keyof typeof YardWorkspaceRole];
+
+
+export const YardWorkspaceRole = {
+  owner: 'owner',
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface YardWorkspace {
+  id: string;
+  name: string;
+  role: YardWorkspaceRole;
+  /** @minimum 1 */
+  memberCount: number;
+  createdAt: string;
+}
+
+export interface YardWorkspaceInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+}
+
+export type YardWorkspaceMemberRole = typeof YardWorkspaceMemberRole[keyof typeof YardWorkspaceMemberRole];
+
+
+export const YardWorkspaceMemberRole = {
+  owner: 'owner',
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface YardWorkspaceMember {
+  userId: string;
+  role: YardWorkspaceMemberRole;
+  createdAt: string;
+}
+
+export type YardWorkspaceMemberInputRole = typeof YardWorkspaceMemberInputRole[keyof typeof YardWorkspaceMemberInputRole];
+
+
+export const YardWorkspaceMemberInputRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface YardWorkspaceMemberInput {
+  /** @minLength 1 */
+  userId: string;
+  role: YardWorkspaceMemberInputRole;
+}
+
+/**
+ * Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
+ */
+export type WorkspaceIdParameter = string;
+

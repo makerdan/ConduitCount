@@ -20,6 +20,10 @@ export const HealthCheckResponse = zod.object({
 /**
  * @summary List catalog items
  */
+export const ListYardItemsHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 
 
 
@@ -42,6 +46,10 @@ export const ListYardItemsResponse = zod.array(ListYardItemsResponseItem)
 /**
  * @summary Create a catalog item
  */
+export const CreateYardItemHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const createYardItemBodyVendorMax = 20;
 
 export const createYardItemBodySkuMax = 100;
@@ -93,6 +101,10 @@ export const CreateYardItemResponse = zod.object({
  * Adds missing catalog entries from the provided vendor list and preserves existing matches.
  * @summary Add the supplied pipeyard catalog to the signed-in account
  */
+export const ImportSuppliedCatalogHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const importSuppliedCatalogResponseTotalMin = 0;
 
 export const importSuppliedCatalogResponseCreatedMin = 0;
@@ -113,6 +125,10 @@ export const ImportSuppliedCatalogResponse = zod.object({
  */
 export const UpdateYardItemParams = zod.object({
   "itemId": zod.coerce.string().uuid()
+})
+
+export const UpdateYardItemHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
 export const updateYardItemBodyVendorMax = 20;
@@ -169,12 +185,20 @@ export const DeleteYardItemParams = zod.object({
   "itemId": zod.coerce.string().uuid()
 })
 
+export const DeleteYardItemHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const DeleteYardItemResponse = zod.void()
 
 
 /**
  * @summary List count sessions
  */
+export const ListCountSessionsHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const ListCountSessionsResponseItem = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
@@ -194,6 +218,10 @@ export const ListCountSessionsResponse = zod.array(ListCountSessionsResponseItem
 /**
  * @summary Start a count session
  */
+export const CreateCountSessionHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const createCountSessionBodyTitleMax = 120;
 
 
@@ -218,6 +246,10 @@ export const CreateCountSessionResponse = zod.object({
  */
 export const GetCountSessionParams = zod.object({
   "sessionId": zod.coerce.string().uuid()
+})
+
+export const GetCountSessionHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
 export const getCountSessionResponseTwoLinesItemOnePrimarySinglesMin = 0;
@@ -271,6 +303,10 @@ export const UpdateCountSessionParams = zod.object({
   "sessionId": zod.coerce.string().uuid()
 })
 
+export const UpdateCountSessionHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const updateCountSessionBodyTitleMax = 120;
 
 
@@ -296,6 +332,10 @@ export const UpdateCountSessionResponse = zod.object({
 export const SaveCountLineParams = zod.object({
   "sessionId": zod.coerce.string().uuid(),
   "itemId": zod.coerce.string().uuid()
+})
+
+export const SaveCountLineHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
 export const saveCountLineBodyPrimarySinglesMin = 0;
@@ -365,6 +405,10 @@ export const SaveCountLineResponse = zod.object({
 /**
  * @summary Get an overview of the catalog and recent counts
  */
+export const GetYardSummaryHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const GetYardSummaryResponse = zod.object({
   "catalogItemCount": zod.number().int(),
   "activeSessionCount": zod.number().int(),
@@ -388,6 +432,10 @@ export const GetYardSummaryResponse = zod.object({
 /**
  * @summary Request a protected image upload URL
  */
+export const RequestImageUploadUrlHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
 export const requestImageUploadUrlBodyNameMax = 255;
 
 export const requestImageUploadUrlBodySizeMax = 10485760;
@@ -404,5 +452,106 @@ export const RequestImageUploadUrlResponse = zod.object({
   "uploadURL": zod.string().url(),
   "objectPath": zod.string()
 })
+
+
+/**
+ * @summary Retrieve a protected image in the active yard
+ */
+export const GetProtectedImageAssetParams = zod.object({
+  "objectPath": zod.coerce.string()
+})
+
+export const GetProtectedImageAssetHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const GetProtectedImageAssetResponse = zod.unknown()
+
+
+/**
+ * @summary List company workspaces the signed-in user belongs to
+ */
+
+
+
+export const ListYardWorkspacesResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "role": zod.enum(['owner', 'admin', 'member']),
+  "memberCount": zod.number().int().min(1),
+  "createdAt": zod.coerce.date()
+})
+export const ListYardWorkspacesResponse = zod.array(ListYardWorkspacesResponseItem)
+
+
+/**
+ * @summary Create a company workspace
+ */
+export const createYardWorkspaceBodyNameMax = 120;
+
+
+
+export const CreateYardWorkspaceBody = zod.object({
+  "name": zod.string().min(1).max(createYardWorkspaceBodyNameMax)
+})
+
+
+
+
+export const CreateYardWorkspaceResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "role": zod.enum(['owner', 'admin', 'member']),
+  "memberCount": zod.number().int().min(1),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List members of a workspace
+ */
+export const ListYardWorkspaceMembersParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid()
+})
+
+export const ListYardWorkspaceMembersResponseItem = zod.object({
+  "userId": zod.string(),
+  "role": zod.enum(['owner', 'admin', 'member']),
+  "createdAt": zod.coerce.date()
+})
+export const ListYardWorkspaceMembersResponse = zod.array(ListYardWorkspaceMembersResponseItem)
+
+
+/**
+ * @summary Add a Clerk account to a workspace
+ */
+export const AddYardWorkspaceMemberParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid()
+})
+
+
+
+
+export const AddYardWorkspaceMemberBody = zod.object({
+  "userId": zod.string().min(1),
+  "role": zod.enum(['admin', 'member'])
+})
+
+export const AddYardWorkspaceMemberResponse = zod.object({
+  "userId": zod.string(),
+  "role": zod.enum(['owner', 'admin', 'member']),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Remove a member from a workspace
+ */
+export const RemoveYardWorkspaceMemberParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid(),
+  "userId": zod.coerce.string()
+})
+
+export const RemoveYardWorkspaceMemberResponse = zod.void()
 
 

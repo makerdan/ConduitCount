@@ -12,6 +12,32 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
+export const yardWorkspacesTable = pgTable(
+  "yard_workspaces",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("yard_workspaces_name_idx").on(table.name)],
+);
+
+export const yardWorkspaceMembersTable = pgTable(
+  "yard_workspace_members",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    role: text("role").notNull().default("member"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    index("yard_workspace_members_user_idx").on(table.userId),
+  ],
+);
+
 export type LiftCount = {
   piecesPerLift: number;
   liftCount: number;
@@ -22,6 +48,7 @@ export const yardItemsTable = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
+    workspaceId: uuid("workspace_id").references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
     vendor: text("vendor").notNull(),
     sku: text("sku").notNull(),
     description: text("description").notNull(),
@@ -35,7 +62,9 @@ export const yardItemsTable = pgTable(
   },
   (table) => [
     uniqueIndex("yard_items_user_vendor_sku_idx").on(table.userId, table.vendor, table.sku),
+    uniqueIndex("yard_items_workspace_vendor_sku_idx").on(table.workspaceId, table.vendor, table.sku),
     index("yard_items_user_idx").on(table.userId),
+    index("yard_items_workspace_idx").on(table.workspaceId),
   ],
 );
 
@@ -44,13 +73,17 @@ export const countSessionsTable = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
+    workspaceId: uuid("workspace_id").references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     status: text("status").notNull().default("in_progress"),
     countDate: date("count_date", { mode: "string" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },
-  (table) => [index("yard_count_sessions_user_idx").on(table.userId)],
+  (table) => [
+    index("yard_count_sessions_user_idx").on(table.userId),
+    index("yard_count_sessions_workspace_idx").on(table.workspaceId),
+  ],
 );
 
 export const countLinesTable = pgTable(
@@ -80,6 +113,7 @@ export const imageUploadsTable = pgTable(
   {
     objectPath: text("object_path").primaryKey(),
     userId: text("user_id").notNull(),
+    workspaceId: uuid("workspace_id").references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     contentType: text("content_type").notNull(),
     size: integer("size").notNull(),
