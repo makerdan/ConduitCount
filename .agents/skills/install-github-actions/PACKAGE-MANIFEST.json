@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "skillIdentity": "install-github-actions",
+  "revisionLabel": "unified-coverage-and-review-selection",
+  "scope": "canonical downloadable revision only; not installed or applied to an app",
+  "manifestRole": "package integrity, not an authorization, adoption marker or live policy pin",
+  "files": [
+    {
+      "path": "REVISION-NOTES.md",
+      "bytes": 2223,
+      "sha256": "66c774bfb90d79e8c4896741100b8f55bfb7e7178d63eb7a5b2e48866a90b852"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 27117,
+      "sha256": "a339d12ab6d27cb85d6e5ba6644414739c287b3ca8f329a0471414d17086e1ec"
+    },
+    {
+      "path": "application-prompt.txt",
+      "bytes": 2451,
+      "sha256": "fd03376bb2da5983fb7a2d2747536cf7eab3d23b0a5aee8aae681ca15bfaa683"
+    }
+  ]
+}
