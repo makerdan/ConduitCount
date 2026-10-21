@@ -29,7 +29,7 @@ export const ListYardItemsResponseItem = zod.object({
   "sku": zod.string(),
   "description": zod.string(),
   "expandedDescription": zod.string().nullish(),
-  "unitLength": zod.union([zod.literal(10),zod.literal(20)]),
+  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
   "liftSizes": zod.array(zod.number().int().min(1)),
   "idNotes": zod.string().nullable(),
   "images": zod.array(zod.string()),
@@ -65,7 +65,7 @@ export const CreateYardItemBody = zod.object({
   "sku": zod.string().min(1).max(createYardItemBodySkuMax),
   "description": zod.string().min(1).max(createYardItemBodyDescriptionMax),
   "expandedDescription": zod.string().max(createYardItemBodyExpandedDescriptionMax).nullish(),
-  "unitLength": zod.union([zod.literal(10),zod.literal(20)]),
+  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
   "liftSizes": zod.array(zod.number().int().min(1).max(createYardItemBodyLiftSizesItemMax)),
   "idNotes": zod.string().max(createYardItemBodyIdNotesMax).nullish(),
   "images": zod.array(zod.string().max(createYardItemBodyImagesItemMax)).max(createYardItemBodyImagesMax)
@@ -80,12 +80,31 @@ export const CreateYardItemResponse = zod.object({
   "sku": zod.string(),
   "description": zod.string(),
   "expandedDescription": zod.string().nullish(),
-  "unitLength": zod.union([zod.literal(10),zod.literal(20)]),
+  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
   "liftSizes": zod.array(zod.number().int().min(1)),
   "idNotes": zod.string().nullable(),
   "images": zod.array(zod.string()),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * Adds missing catalog entries from the provided vendor list and preserves existing matches.
+ * @summary Add the supplied pipeyard catalog to the signed-in account
+ */
+export const importSuppliedCatalogResponseTotalMin = 0;
+
+export const importSuppliedCatalogResponseCreatedMin = 0;
+
+export const importSuppliedCatalogResponseExistingMin = 0;
+
+
+
+export const ImportSuppliedCatalogResponse = zod.object({
+  "total": zod.number().int().min(importSuppliedCatalogResponseTotalMin),
+  "created": zod.number().int().min(importSuppliedCatalogResponseCreatedMin),
+  "existing": zod.number().int().min(importSuppliedCatalogResponseExistingMin)
 })
 
 
@@ -119,7 +138,7 @@ export const UpdateYardItemBody = zod.object({
   "sku": zod.string().min(1).max(updateYardItemBodySkuMax),
   "description": zod.string().min(1).max(updateYardItemBodyDescriptionMax),
   "expandedDescription": zod.string().max(updateYardItemBodyExpandedDescriptionMax).nullish(),
-  "unitLength": zod.union([zod.literal(10),zod.literal(20)]),
+  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
   "liftSizes": zod.array(zod.number().int().min(1).max(updateYardItemBodyLiftSizesItemMax)),
   "idNotes": zod.string().max(updateYardItemBodyIdNotesMax).nullish(),
   "images": zod.array(zod.string().max(updateYardItemBodyImagesItemMax)).max(updateYardItemBodyImagesMax)
@@ -134,7 +153,7 @@ export const UpdateYardItemResponse = zod.object({
   "sku": zod.string(),
   "description": zod.string(),
   "expandedDescription": zod.string().nullish(),
-  "unitLength": zod.union([zod.literal(10),zod.literal(20)]),
+  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
   "liftSizes": zod.array(zod.number().int().min(1)),
   "idNotes": zod.string().nullable(),
   "images": zod.array(zod.string()),

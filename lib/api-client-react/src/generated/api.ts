@@ -32,6 +32,7 @@ import type {
   HealthStatus,
   ImageUploadInput,
   ImageUploadUrl,
+  ImportSuppliedCatalogResult,
   YardSummary
 } from './api.schemas';
 
@@ -303,6 +304,81 @@ export const useCreateYardItem = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateYardItemMutationOptions(options));
+    }
+
+export const getImportSuppliedCatalogUrl = () => {
+
+
+
+
+  return `/api/yard/items/import-supplied`
+}
+
+/**
+ * Adds missing catalog entries from the provided vendor list and preserves existing matches.
+ * @summary Add the supplied pipeyard catalog to the signed-in account
+ */
+export const importSuppliedCatalog = async ( options?: Parameters<typeof customFetch>[1]): Promise<ImportSuppliedCatalogResult> => {
+
+  return customFetch<ImportSuppliedCatalogResult>(getImportSuppliedCatalogUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getImportSuppliedCatalogMutationKey = () => ['importSuppliedCatalog'] as const;
+
+export const getImportSuppliedCatalogMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,void, TContext> => {
+
+const mutationKey = getImportSuppliedCatalogMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSuppliedCatalog>>, void> = () => {
+
+
+          return  importSuppliedCatalog(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportSuppliedCatalogMutationResult = NonNullable<Awaited<ReturnType<typeof importSuppliedCatalog>>>
+
+    export type ImportSuppliedCatalogMutationError = ErrorType<unknown>
+
+
+    /**
+ * @summary Add the supplied pipeyard catalog to the signed-in account
+ */
+export const useImportSuppliedCatalog = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importSuppliedCatalog>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getImportSuppliedCatalogMutationOptions(options));
     }
 
 export const getUpdateYardItemUrl = (itemId: string,) => {

@@ -11,5 +11,6 @@ export type CatalogItemUnitLength = typeof CatalogItemUnitLength[keyof typeof Ca
 
 export const CatalogItemUnitLength = {
   NUMBER_10: 10,
+  NUMBER_16: 16,
   NUMBER_20: 20,
 } as const;

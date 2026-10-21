@@ -59,6 +59,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CatalogItem"
+  /yard/items/import-supplied:
+    post:
+      operationId: importSuppliedCatalog
+      tags: [pipeyard]
+      summary: Add the supplied pipeyard catalog to the signed-in account
+      description: Adds missing catalog entries from the provided vendor list and preserves existing matches.
+      responses:
+        "200":
+          description: Number of supplied rows added or already present
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportSuppliedCatalogResult"
   /yard/items/{itemId}:
     patch:
       operationId: updateYardItem
@@ -263,7 +276,7 @@ components:
         sku: { type: string }
         description: { type: string }
         expandedDescription: { type: ["string", "null"] }
-        unitLength: { type: integer, enum: [10, 20] }
+        unitLength: { type: integer, enum: [10, 16, 20] }
         liftSizes:
           type: array
           items: { type: integer, minimum: 1 }
@@ -281,7 +294,7 @@ components:
         sku: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, minLength: 1, maxLength: 1000 }
         expandedDescription: { type: ["string", "null"], maxLength: 2000 }
-        unitLength: { type: integer, enum: [10, 20] }
+        unitLength: { type: integer, enum: [10, 16, 20] }
         liftSizes:
           type: array
           items: { type: integer, minimum: 1, maximum: 10000 }
@@ -290,6 +303,13 @@ components:
           type: array
           maxItems: 12
           items: { type: string, maxLength: 500 }
+    ImportSuppliedCatalogResult:
+      type: object
+      required: [total, created, existing]
+      properties:
+        total: { type: integer, minimum: 0 }
+        created: { type: integer, minimum: 0 }
+        existing: { type: integer, minimum: 0 }
     CountSession:
       type: object
       required: [id, title, status, countDate, createdAt, updatedAt]

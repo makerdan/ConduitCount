@@ -14,6 +14,7 @@ export type CatalogItemUnitLength = typeof CatalogItemUnitLength[keyof typeof Ca
 
 export const CatalogItemUnitLength = {
   NUMBER_10: 10,
+  NUMBER_16: 16,
   NUMBER_20: 20,
 } as const;
 
@@ -39,6 +40,7 @@ export type CatalogItemInputUnitLength = typeof CatalogItemInputUnitLength[keyof
 
 export const CatalogItemInputUnitLength = {
   NUMBER_10: 10,
+  NUMBER_16: 16,
   NUMBER_20: 20,
 } as const;
 
@@ -79,6 +81,15 @@ export interface CatalogItemInput {
      * @items.maxLength 500
      */
   images: string[];
+}
+
+export interface ImportSuppliedCatalogResult {
+  /** @minimum 0 */
+  total: number;
+  /** @minimum 0 */
+  created: number;
+  /** @minimum 0 */
+  existing: number;
 }
 
 export type CountSessionStatus = typeof CountSessionStatus[keyof typeof CountSessionStatus];

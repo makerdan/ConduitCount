@@ -13,6 +13,7 @@ import {
 import {
   getGetCountSessionQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
   getListYardItemsQueryKey, useCreateCountSession, useCreateYardItem, useDeleteYardItem,
+  useImportSuppliedCatalog,
   useGetCountSession, useGetYardSummary, useListCountSessions, useListYardItems,
   useRequestImageUploadUrl, useSaveCountLine, useUpdateCountSession, useUpdateYardItem
 } from '@workspace/api-client-react';
@@ -266,7 +267,7 @@ function SessionRow({ session, completed = false }: { session: CountSessionSumma
 
 type ItemDraft = {
   vendor: string; sku: string; description: string; expandedDescription: string;
-  unitLength: 10 | 20; liftSizesText: string; idNotes: string; images: string[];
+  unitLength: 10 | 16 | 20; liftSizesText: string; idNotes: string; images: string[];
 };
 const blankDraft = (): ItemDraft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: 20, liftSizesText: '', idNotes: '', images: [] });
 function CatalogPage() {
@@ -274,6 +275,7 @@ function CatalogPage() {
   const create = useCreateYardItem();
   const update = useUpdateYardItem();
   const remove = useDeleteYardItem();
+  const importProvided = useImportSuppliedCatalog();
   const uploadUrl = useRequestImageUploadUrl();
   const client = useQueryClient();
   const [query, setQuery] = useState('');
@@ -284,6 +286,7 @@ function CatalogPage() {
   const [notice, setNotice] = useState('');
   const [busyUpload, setBusyUpload] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
@@ -325,9 +328,18 @@ function CatalogPage() {
       setDeleteTarget(null); setNotice('Item removed from the catalog.');
      }, onError: () => setNotice('This item is part of a saved count session. Edit it instead of removing it so its count history stays intact.') });
   };
+  const importCatalog = () => importProvided.mutate(undefined, {
+    onSuccess: async result => {
+      await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      setImportOpen(false);
+      setNotice(`Added ${result.created} catalog items; ${result.existing} matching items were left unchanged.`);
+      window.setTimeout(() => setNotice(''), 5000);
+    },
+    onError: () => setNotice('The supplied catalog could not be added. Please try again.')
+  });
   const filtered = useMemo(() => (items.data ?? []).filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLowerCase().includes(query.toLowerCase())), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
-  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button>}>
+  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
       <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
@@ -347,12 +359,13 @@ function CatalogPage() {
           <div className="flex shrink-0 gap-2"><button onClick={() => openEdit(item)} className="rounded-lg border border-[#d8d6cc] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]" data-testid={`button-edit-item-${item.id}`}>Edit</button><button onClick={() => setDeleteTarget(item)} aria-label={`Delete ${item.vendor} ${item.sku}`} className="rounded-lg border border-[#e5c9c2] px-3 py-2 text-[#963e33] hover:bg-[#fbefec]" data-testid={`button-delete-item-${item.id}`}><Trash2 size={16}/></button></div>
         </div>
       </article>)}</div>}
+    {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. The lift sheet gives EMT, IMC and rigid conduit footage; their presets use 10-foot pieces and carry a note to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
     {(adding || editing) && <Modal title={editing ? 'Edit catalog item' : 'Add catalog item'} close={closeForm} wide><div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
       <label className="text-sm font-semibold">Vendor<input value={draft.vendor} onChange={e => setDraft({ ...draft, vendor: e.target.value })} className="form-field" maxLength={20} autoFocus data-testid="input-item-vendor"/></label>
       <label className="text-sm font-semibold">SKU<input value={draft.sku} onChange={e => setDraft({ ...draft, sku: e.target.value })} className="form-field" maxLength={100} data-testid="input-item-sku"/></label>
       <label className="text-sm font-semibold sm:col-span-2">Description<input value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className="form-field" maxLength={1000} data-testid="input-item-description"/></label>
       <label className="text-sm font-semibold sm:col-span-2">Expanded description <span className="font-normal text-[#7b837c]">(optional)</span><textarea value={draft.expandedDescription} onChange={e => setDraft({ ...draft, expandedDescription: e.target.value })} rows={2} className="form-field resize-y" maxLength={2000} data-testid="input-item-expanded-description"/></label>
-      <label className="text-sm font-semibold">Pipe length<select value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: Number(e.target.value) as 10 | 20 })} className="form-field" data-testid="select-item-length"><option value={10}>10 feet</option><option value={20}>20 feet</option></select></label>
+      <label className="text-sm font-semibold">Item length<select value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: Number(e.target.value) as 10 | 16 | 20 })} className="form-field" data-testid="select-item-length"><option value={10}>10 feet</option><option value={16}>16 feet</option><option value={20}>20 feet</option></select></label>
       <label className="text-sm font-semibold">Vendor lift sizes <span className="font-normal text-[#7b837c]">(pieces, comma separated)</span><input value={draft.liftSizesText} onChange={e => setDraft({ ...draft, liftSizesText: e.target.value })} placeholder="e.g. 25, 50" className="form-field" data-testid="input-item-lift-sizes"/></label>
       <label className="text-sm font-semibold sm:col-span-2">ID Notes <span className="font-normal text-[#7b837c]">(recognition details for the count)</span><textarea value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} rows={2} className="form-field resize-y" maxLength={5000} data-testid="input-item-id-notes"/></label>
       <div className="sm:col-span-2"><div className="mb-2 text-sm font-semibold">Item photos <span className="font-normal text-[#7b837c]">(up to 12 images, 10 MB each)</span></div><div className="flex flex-wrap gap-2">{draft.images.map((image, i) => <div key={image} className="relative"><img src={`/api/storage${image}`} alt={`Catalog item ${i + 1}`} className="h-20 w-24 rounded-md border border-[#dedbd1] object-cover"/><button onClick={() => setDraft({ ...draft, images: draft.images.filter((_, index) => index !== i) })} aria-label={`Remove photo ${i + 1}`} className="absolute -right-2 -top-2 rounded-full bg-[#283b34] p-1 text-white"><X size={12}/></button></div>)}{draft.images.length < 12 && <label className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#b8c3b6] text-xs font-semibold text-[#4c6c53] hover:bg-[#edf2e9]"><ImagePlus size={18}/>{busyUpload ? 'Uploading…' : 'Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busyUpload} onChange={e => { void uploadImage(e.target.files?.[0]); e.currentTarget.value = ''; }} data-testid="input-item-photo"/></label>}</div></div>

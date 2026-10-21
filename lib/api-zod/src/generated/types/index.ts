@@ -24,5 +24,6 @@ export * from './healthStatus';
 export * from './imageUploadInput';
 export * from './imageUploadInputContentType';
 export * from './imageUploadUrl';
+export * from './importSuppliedCatalogResult';
 export * from './liftCount';
 export * from './yardSummary';
