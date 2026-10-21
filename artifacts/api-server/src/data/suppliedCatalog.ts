@@ -81,3 +81,31 @@ export const suppliedCatalog: SuppliedCatalogItem[] = [
   item("PVC", "PVC6", 'SCH 40 6" 10\' PVC CONDUIT', 'Schedule 40, 6-inch, 10-foot polyvinyl chloride (PVC) conduit.', 10, [26]),
   item("PVC", "PVC4", 'SCH 40 4" 10\' PVC CONDUIT', 'Schedule 40, 4-inch, 10-foot polyvinyl chloride (PVC) conduit.', 10, [57]),
 ];
+
+export type SuppliedCatalogImportRow = SuppliedCatalogItem & {
+  images: string[];
+  userId: string;
+};
+
+export type SuppliedCatalogInsertIfMissing = (
+  rows: SuppliedCatalogImportRow[],
+) => Promise<Array<{ id: string }>>;
+
+export async function importSuppliedCatalogForUser(
+  userId: string,
+  insertIfMissing: SuppliedCatalogInsertIfMissing,
+) {
+  const inserted = await insertIfMissing(
+    suppliedCatalog.map((catalogItem) => ({
+      ...catalogItem,
+      images: [],
+      userId,
+    })),
+  );
+
+  return {
+    total: suppliedCatalog.length,
+    created: inserted.length,
+    existing: suppliedCatalog.length - inserted.length,
+  };
+}

@@ -38,7 +38,10 @@ import {
   type CountLine,
   type LiftCount,
 } from "@workspace/db";
-import { suppliedCatalog } from "../data/suppliedCatalog";
+import {
+  importSuppliedCatalogForUser,
+  suppliedCatalog,
+} from "../data/suppliedCatalog";
 
 const router: IRouter = Router();
 
@@ -116,26 +119,20 @@ router.post("/yard/items", async (req, res): Promise<void> => {
 router.post("/yard/items/import-supplied", async (req, res): Promise<void> => {
   const userId = requireUser(req, res);
   if (!userId) return;
-  const inserted = await db
-    .insert(yardItemsTable)
-    .values(
-      suppliedCatalog.map((item) => ({
-        ...item,
-        images: [],
-        userId,
-      })),
-    )
-    .onConflictDoNothing({
-      target: [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
-    })
-    .returning({ id: yardItemsTable.id });
-  res.json(
-    ImportSuppliedCatalogResponse.parse({
-      total: suppliedCatalog.length,
-      created: inserted.length,
-      existing: suppliedCatalog.length - inserted.length,
-    }),
+  const result = await importSuppliedCatalogForUser(userId, (rows) =>
+    db
+      .insert(yardItemsTable)
+      .values(rows)
+      .onConflictDoNothing({
+        target: [
+          yardItemsTable.userId,
+          yardItemsTable.vendor,
+          yardItemsTable.sku,
+        ],
+      })
+      .returning({ id: yardItemsTable.id }),
   );
+  res.json(ImportSuppliedCatalogResponse.parse(result));
 });
 router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
   const userId = requireUser(req, res);
