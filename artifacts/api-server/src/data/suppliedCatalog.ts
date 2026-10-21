@@ -20,14 +20,16 @@ const item = (
   vendor,
   sku,
   description,
-  expandedDescription,
+  expandedDescription: liftSizes.length
+    ? `${expandedDescription} Supplier lift-sheet footage is converted to pieces per lift using the item's ${unitLength}-foot stock length.`
+    : expandedDescription,
   unitLength,
   liftSizes,
   idNotes,
 });
 
 const conduitLengthNote =
-  "The lift sheet lists footage. Lift presets are converted using 10-foot pieces; verify the stock length if the label differs.";
+  "The lift sheet lists footage. Presets use footage divided by the item's 10-foot stock length; verify the stock length if the label differs.";
 
 export const suppliedCatalog: SuppliedCatalogItem[] = [
   item("HDN", "H1320SX10PG", "H-132-OS X 10' PRE GALV STRUT", "H-132-OS strut channel, 10 feet long, pre-galvanized.", 10),

@@ -170,6 +170,22 @@ test("saved lift counts and session totals use each imported item's stock length
   });
 });
 
+test("lift presets expose the source basis and retain stock-label verification notes", () => {
+  const bySku = new Map(suppliedCatalog.map((item) => [item.sku, item]));
+  const pvc20 = bySku.get("PVC2X20");
+  const rigid = bySku.get("GAL12");
+
+  assert.match(
+    pvc20.expandedDescription,
+    /Supplier lift-sheet footage.*20-foot stock length/,
+  );
+  assert.match(
+    rigid.expandedDescription,
+    /Supplier lift-sheet footage.*10-foot stock length/,
+  );
+  assert.match(rigid.idNotes, /verify the stock length if the label differs/);
+});
+
 test("20-foot strut sheet SKUs are not incorrectly matched to supplied catalog rows", () => {
   const unmatchedTwentyFootStrutSkus = [
     "A1200HS20PG-TAB",
