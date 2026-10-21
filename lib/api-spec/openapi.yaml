@@ -10,6 +10,10 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: pipeyard
+    description: Pipeyard catalog and count sessions
+  - name: storage
+    description: Protected image uploads
 paths:
   /healthz:
     get:
@@ -24,6 +28,223 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /yard/items:
+    get:
+      operationId: listYardItems
+      tags: [pipeyard]
+      summary: List catalog items
+      responses:
+        "200":
+          description: Catalog items owned by the signed-in user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CatalogItem"
+    post:
+      operationId: createYardItem
+      tags: [pipeyard]
+      summary: Create a catalog item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CatalogItemInput"
+      responses:
+        "201":
+          description: Created catalog item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogItem"
+  /yard/items/{itemId}:
+    patch:
+      operationId: updateYardItem
+      tags: [pipeyard]
+      summary: Update a catalog item
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CatalogItemInput"
+      responses:
+        "200":
+          description: Updated catalog item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogItem"
+        "404":
+          description: Catalog item not found
+    delete:
+      operationId: deleteYardItem
+      tags: [pipeyard]
+      summary: Delete a catalog item
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted catalog item
+        "409":
+          description: Item is used in a saved count session
+        "404":
+          description: Catalog item not found
+  /yard/sessions:
+    get:
+      operationId: listCountSessions
+      tags: [pipeyard]
+      summary: List count sessions
+      responses:
+        "200":
+          description: Count sessions owned by the signed-in user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CountSessionSummary"
+    post:
+      operationId: createCountSession
+      tags: [pipeyard]
+      summary: Start a count session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CountSessionInput"
+      responses:
+        "201":
+          description: Created count session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CountSession"
+  /yard/sessions/{sessionId}:
+    get:
+      operationId: getCountSession
+      tags: [pipeyard]
+      summary: Get a count session and its item counts
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Count session with counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CountSessionDetail"
+        "404":
+          description: Count session not found
+    patch:
+      operationId: updateCountSession
+      tags: [pipeyard]
+      summary: Update a count session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CountSessionUpdate"
+      responses:
+        "200":
+          description: Updated count session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CountSession"
+        "404":
+          description: Count session not found
+  /yard/sessions/{sessionId}/items/{itemId}:
+    put:
+      operationId: saveCountLine
+      tags: [pipeyard]
+      summary: Save a catalog item's count in a session
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CountLineInput"
+      responses:
+        "200":
+          description: Saved count line
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CountLine"
+        "404":
+          description: Count session or catalog item not found
+  /yard/summary:
+    get:
+      operationId: getYardSummary
+      tags: [pipeyard]
+      summary: Get an overview of the catalog and recent counts
+      responses:
+        "200":
+          description: Pipeyard count overview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YardSummary"
+  /storage/uploads/request-url:
+    post:
+      operationId: requestImageUploadUrl
+      tags: [storage]
+      summary: Request a protected image upload URL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageUploadInput"
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageUploadUrl"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +254,135 @@ components:
           type: string
       required:
         - status
+    CatalogItem:
+      type: object
+      required: [id, vendor, sku, description, unitLength, liftSizes, idNotes, images, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        vendor: { type: string }
+        sku: { type: string }
+        description: { type: string }
+        expandedDescription: { type: ["string", "null"] }
+        unitLength: { type: integer, enum: [10, 20] }
+        liftSizes:
+          type: array
+          items: { type: integer, minimum: 1 }
+        idNotes: { type: ["string", "null"] }
+        images:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CatalogItemInput:
+      type: object
+      required: [vendor, sku, description, unitLength, liftSizes, images]
+      properties:
+        vendor: { type: string, minLength: 1, maxLength: 20 }
+        sku: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, minLength: 1, maxLength: 1000 }
+        expandedDescription: { type: ["string", "null"], maxLength: 2000 }
+        unitLength: { type: integer, enum: [10, 20] }
+        liftSizes:
+          type: array
+          items: { type: integer, minimum: 1, maximum: 10000 }
+        idNotes: { type: ["string", "null"], maxLength: 5000 }
+        images:
+          type: array
+          maxItems: 12
+          items: { type: string, maxLength: 500 }
+    CountSession:
+      type: object
+      required: [id, title, status, countDate, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { type: string, enum: [in_progress, completed] }
+        countDate: { type: string, format: date }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CountSessionSummary:
+      allOf:
+        - $ref: "#/components/schemas/CountSession"
+        - type: object
+          required: [catalogItemCount, countedItemCount, totalPieces, totalLinearFeet]
+          properties:
+            catalogItemCount: { type: integer }
+            countedItemCount: { type: integer }
+            totalPieces: { type: integer }
+            totalLinearFeet: { type: integer }
+    CountSessionInput:
+      type: object
+      required: [title, countDate]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        countDate: { type: string, format: date }
+    CountSessionUpdate:
+      type: object
+      required: [title, status]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        status: { type: string, enum: [in_progress, completed] }
+    LiftCount:
+      type: object
+      required: [piecesPerLift, liftCount]
+      properties:
+        piecesPerLift: { type: integer, minimum: 1, maximum: 10000 }
+        liftCount: { type: integer, minimum: 0, maximum: 1000000 }
+    CountLineInput:
+      type: object
+      required: [primarySingles, primaryBundleCount, primaryBundleSize, overstockSingles, overstockLifts]
+      properties:
+        primarySingles: { type: integer, minimum: 0, maximum: 1000000 }
+        primaryBundleCount: { type: integer, minimum: 0, maximum: 1000000 }
+        primaryBundleSize: { type: integer, enum: [5, 10] }
+        overstockSingles: { type: integer, minimum: 0, maximum: 1000000 }
+        overstockLifts:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/LiftCount"
+    CountLine:
+      allOf:
+        - $ref: "#/components/schemas/CountLineInput"
+        - type: object
+          required: [itemId, totalPieces, totalLinearFeet, updatedAt]
+          properties:
+            itemId: { type: string, format: uuid }
+            totalPieces: { type: integer }
+            totalLinearFeet: { type: integer }
+            updatedAt: { type: string, format: date-time }
+    CountSessionDetail:
+      allOf:
+        - $ref: "#/components/schemas/CountSession"
+        - type: object
+          required: [lines]
+          properties:
+            lines:
+              type: array
+              items:
+                $ref: "#/components/schemas/CountLine"
+    YardSummary:
+      type: object
+      required: [catalogItemCount, activeSessionCount, latestSession, totalPieces]
+      properties:
+        catalogItemCount: { type: integer }
+        activeSessionCount: { type: integer }
+        latestSession:
+          oneOf:
+            - $ref: "#/components/schemas/CountSessionSummary"
+            - type: "null"
+        totalPieces: { type: integer }
+    ImageUploadInput:
+      type: object
+      required: [name, size, contentType]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        size: { type: integer, minimum: 1, maximum: 10485760 }
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+    ImageUploadUrl:
+      type: object
+      required: [uploadURL, objectPath]
+      properties:
+        uploadURL: { type: string, format: uri }
+        objectPath: { type: string }
 

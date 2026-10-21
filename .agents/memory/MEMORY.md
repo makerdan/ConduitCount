@@ -1,0 +1,1 @@
+- [Pipeyard math-only rule](pipeyard-math-only.md) — inventory totals must remain deterministic arithmetic, not estimates.

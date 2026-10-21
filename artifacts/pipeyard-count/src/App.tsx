@@ -1,0 +1,600 @@
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
+import { shadcn } from '@clerk/themes';
+import { Link, Redirect, Route, Router as WouterRouter, Switch, useLocation, useRoute } from 'wouter';
+import {
+  ArrowLeft, ArrowRight, BadgeCheck, Calculator, Check, ChevronDown, ChevronRight,
+  CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
+  LogOut, Menu, Minus, Package, Plus, Printer, RotateCcw, Save, Search, ShieldCheck,
+  Trash2, X
+} from 'lucide-react';
+import {
+  getGetCountSessionQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
+  getListYardItemsQueryKey, useCreateCountSession, useCreateYardItem, useDeleteYardItem,
+  useGetCountSession, useGetYardSummary, useListCountSessions, useListYardItems,
+  useRequestImageUploadUrl, useSaveCountLine, useUpdateCountSession, useUpdateYardItem
+} from '@workspace/api-client-react';
+import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
+import { Button } from '@/components/ui/button';
+import NotFound from '@/pages/not-found';
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+function stripBase(path: string) { return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path; }
+if (!clerkPubKey) throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY in .env file');
+
+const clerkAppearance = {
+  theme: shadcn,
+  cssLayerName: 'clerk',
+  options: { logoPlacement: 'inside' as const, logoLinkUrl: basePath || '/', logoImageUrl: `${window.location.origin}${basePath}/logo.svg` },
+  variables: {
+    colorPrimary: '#286446', colorForeground: '#27333b', colorMutedForeground: '#66736f',
+    colorDanger: '#a84438', colorBackground: '#fbfaf6', colorInput: '#fffefa',
+    colorInputForeground: '#27333b', colorNeutral: '#d8d5cb', fontFamily: 'DM Sans, sans-serif', borderRadius: '0.65rem'
+  },
+  elements: {
+    rootBox: 'w-full flex justify-center',
+    cardBox: 'bg-[#fbfaf6] rounded-2xl w-[440px] max-w-full overflow-hidden shadow-xl',
+    card: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    footer: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    headerTitle: 'text-[#27333b] font-semibold', headerSubtitle: 'text-[#66736f]',
+    socialButtonsBlockButtonText: 'text-[#27333b]', formFieldLabel: 'text-[#34433e]',
+    footerActionLink: 'text-[#286446]', footerActionText: 'text-[#66736f]', dividerText: 'text-[#66736f]',
+    formFieldInput: 'bg-[#fffefa] text-[#27333b]', formButtonPrimary: 'bg-[#286446] text-white',
+    socialButtonsBlockButton: 'border-[#d8d5cb] bg-[#fffefa]', dividerLine: 'bg-[#d8d5cb]',
+    alertText: 'text-[#27333b]', main: 'text-[#27333b]'
+  }
+};
+
+function cx(...names: Array<string | false | null | undefined>) { return names.filter(Boolean).join(' '); }
+function fmt(n: number) { return new Intl.NumberFormat('en-US').format(n || 0); }
+function dateLabel(value?: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; }
+function statusLabel(status: string) { return status === 'completed' ? 'Complete' : 'In progress'; }
+
+function CacheInvalidator() {
+  const { addListener } = useClerk();
+  const client = useQueryClient();
+  const lastUser = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const unsubscribe = addListener(({ user }) => {
+      const id = user?.id ?? null;
+      if (lastUser.current !== undefined && lastUser.current !== id) client.clear();
+      lastUser.current = id;
+    });
+    return unsubscribe;
+  }, [addListener, client]);
+  return null;
+}
+
+function Brand() {
+  return <Link href="/" className="inline-flex items-center gap-3 no-underline" data-testid="link-brand-home">
+    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d9a247] text-[#21302d]"><HardHat size={22} strokeWidth={2.4}/></span>
+    <span className="leading-tight"><span className="brand block text-[19px] font-bold text-[#f7f2e7]">pipeyard<span className="text-[#e4ae58]">.</span></span><span className="mono block text-[9px] uppercase tracking-[.17em] text-[#a6b2aa]">counting made certain</span></span>
+  </Link>;
+}
+
+function SignInPage() {
+  return <div className="yard-grid flex min-h-[100dvh] items-center justify-center bg-[#eae9e1] px-4 py-10">
+    <div className="w-full max-w-[470px]"><div className="mb-6 flex justify-center"><div className="rounded-xl bg-[#21302d] px-5 py-3"><Brand/></div></div>
+      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`}/>
+    </div>
+  </div>;
+}
+function SignUpPage() {
+  return <div className="yard-grid flex min-h-[100dvh] items-center justify-center bg-[#eae9e1] px-4 py-10">
+    <div className="w-full max-w-[470px]"><div className="mb-6 flex justify-center"><div className="rounded-xl bg-[#21302d] px-5 py-3"><Brand/></div></div>
+      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`}/>
+    </div>
+  </div>;
+}
+
+function ClerkRoutes() {
+  const [, setLocation] = useLocation();
+  return <ClerkProvider publishableKey={clerkPubKey} proxyUrl={clerkProxyUrl} appearance={clerkAppearance}
+    signInUrl={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`}
+    localization={{ signIn: { start: { title: 'Welcome back', subtitle: 'Sign in to pick up your count' } }, signUp: { start: { title: 'Set up your yard', subtitle: 'Start a dependable inventory record' } } }}
+    routerPush={(to) => setLocation(stripBase(to))}
+    routerReplace={(to) => setLocation(stripBase(to), { replace: true })}>
+    <QueryClientProvider client={queryClient}>
+      <CacheInvalidator/>
+      <Switch>
+        <Route path="/" component={HomeRedirect}/>
+        <Route path="/sign-in/*?" component={SignInPage}/>
+        <Route path="/sign-up/*?" component={SignUpPage}/>
+        <Route path="/catalog" component={ProtectedCatalog}/>
+        <Route path="/sessions" component={ProtectedSessions}/>
+        <Route path="/sessions/:sessionId" component={ProtectedSession}/>
+        <Route component={NotFound}/>
+      </Switch>
+    </QueryClientProvider>
+  </ClerkProvider>;
+}
+
+function HomeRedirect() {
+  const { isLoaded, isSignedIn } = useUser();
+  if (!isLoaded) return <LoadingScreen label="Checking your workspace"/>
+  return isSignedIn ? <Redirect to="/sessions"/> : <Welcome/>;
+}
+function Protect({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn } = useUser();
+  if (!isLoaded) return <LoadingScreen label="Opening your yard"/>
+  return isSignedIn ? <>{children}</> : <Redirect to="/"/>;
+}
+function ProtectedCatalog() { return <Protect><CatalogPage/></Protect>; }
+function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
+function ProtectedSession() { return <Protect><SessionPage/></Protect>; }
+
+function Welcome() {
+  return <div className="min-h-[100dvh] bg-[#f1f0e9] text-[#26332f]">
+    <header className="flex items-center justify-between bg-[#202f2d] px-5 py-4 sm:px-10">
+      <Brand/><div className="flex items-center gap-2"><Link href="/sign-in" className="rounded-lg px-4 py-2 text-sm font-semibold text-[#dce2dc] hover:bg-white/10" data-testid="link-sign-in">Sign in</Link><Link href="/sign-up" className="rounded-lg bg-[#e1ad56] px-4 py-2 text-sm font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-sign-up">Create account</Link></div>
+    </header>
+    <main>
+      <section className="yard-grid relative overflow-hidden bg-[#263734] px-6 py-20 text-[#f7f4e9] sm:px-12 sm:py-28 lg:px-[9vw]">
+        <div className="absolute -right-10 top-10 hidden h-[430px] w-[48%] opacity-70 lg:block" aria-hidden="true">
+          <div className="absolute right-[10%] top-[10%] h-[280px] w-[72%] rotate-[-8deg] border-y-[18px] border-[#51605a] bg-[#354743] shadow-[0_22px_40px_#17211f66]"/>
+          <div className="absolute right-[3%] top-[38%] h-[110px] w-[82%] rotate-[5deg] border-y-[9px] border-[#b5a487] bg-[#d1c5ae] shadow-2xl"/>
+          <div className="absolute right-[18%] top-[58%] h-[105px] w-[78%] rotate-[-5deg] border-y-[9px] border-[#a0a394] bg-[#bbc0b4] shadow-2xl"/>
+          <div className="absolute right-[16%] top-[22%] h-[250px] w-3 rotate-[-8deg] bg-[#d8a44e]"/>
+          <div className="absolute right-[78%] top-[17%] h-[250px] w-3 rotate-[-8deg] bg-[#d8a44e]"/>
+        </div>
+        <div className="relative max-w-[780px] entrance">
+          <div className="mono mb-6 inline-flex items-center gap-2 rounded-full border border-white/20 px-3 py-1.5 text-[11px] uppercase tracking-[.15em] text-[#e1b45f]"><span className="h-2 w-2 rounded-full bg-[#e1b45f]"/>Inventory, without the guesswork</div>
+          <h1 className="brand max-w-[760px] text-5xl font-bold leading-[1.03] tracking-[-.055em] sm:text-7xl">Every length.<br/><span className="text-[#e1ad56]">Every count.</span><br/>Accounted for.</h1>
+          <p className="mt-7 max-w-[510px] text-base leading-7 text-[#d1dad3] sm:text-lg">A straightforward counting workspace for pipe and strut yards. Count singles, bundles and vendor lifts; leave with exact pieces and linear feet.</p>
+          <div className="mt-9 flex flex-wrap gap-3"><Link href="/sign-up" className="inline-flex min-h-12 items-center gap-3 rounded-lg bg-[#e1ad56] px-5 font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-start-counting">Set up your yard <ArrowRight size={17}/></Link><Link href="/sign-in" className="inline-flex min-h-12 items-center rounded-lg border border-white/25 px-5 font-semibold text-white hover:bg-white/10" data-testid="link-existing-account">I have an account</Link></div>
+          <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-xs text-[#b8c4bd]"><span className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#e1ad56]"/>Saved as you work</span><span className="flex items-center gap-2"><Package size={15} className="text-[#e1ad56]"/>Singles, bundles & lifts</span><span className="flex items-center gap-2"><ClipboardList size={15} className="text-[#e1ad56]"/>Print or export totals</span></div>
+        </div>
+      </section>
+      <section className="mx-auto grid max-w-[1120px] gap-8 px-6 py-16 md:grid-cols-[.7fr_1.3fr] md:py-20">
+        <div><p className="mono text-xs uppercase tracking-[.17em] text-[#55705e]">Made for the yard floor</p><h2 className="brand mt-3 text-3xl font-bold leading-tight">A clean count is a good day's work.</h2></div>
+        <div className="grid gap-5 sm:grid-cols-3">
+          {[['01','Count the way it’s stacked','Singles, 5- and 10-piece bundles, or full vendor lifts.'],['02','Know the exact total','Pieces and linear feet calculate from the item length.'],['03','Pick up where you left off','Sessions are saved to your account and ready to resume.']].map(([n,t,d])=><article key={n} className="border-t-2 border-[#b9b5a9] pt-4"><span className="mono text-xs text-[#9b6d29]">{n}</span><h3 className="mt-4 font-bold">{t}</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">{d}</p></article>)}
+        </div>
+      </section>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d9d6cc] px-6 py-6 text-xs text-[#6b746e] sm:px-10"><span>Pipeyard Count · Keep the count clean.</span><span>Built for working inventory, not paperwork.</span></footer>
+    </main>
+  </div>;
+}
+
+function LoadingScreen({ label }: { label: string }) {
+  return <div className="flex min-h-[100dvh] items-center justify-center bg-[#f1f0e9] p-6"><div className="w-full max-w-sm rounded-2xl border border-[#dfddd3] bg-[#fbfaf6] p-6"><div className="mb-4 h-3 w-24 animate-pulse rounded bg-[#deddd3]"/><div className="h-8 w-2/3 animate-pulse rounded bg-[#e8e6dd]"/><div className="mt-3 h-4 w-full animate-pulse rounded bg-[#e8e6dd]"/><p className="mt-6 text-sm text-[#68726c]" role="status">{label}</p></div></div>;
+}
+
+function Shell({ children, title, eyebrow, actions }: { children: ReactNode; title: string; eyebrow: string; actions?: ReactNode }) {
+  const [path] = useLocation();
+  const { signOut } = useClerk();
+  const [mobileNav, setMobileNav] = useState(false);
+  const active = path.startsWith('/catalog') ? 'catalog' : path.startsWith('/sessions') ? 'sessions' : 'home';
+  const nav = <nav className="space-y-1">
+    <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count sessions</Link>
+    <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item catalog</Link>
+  </nav>;
+  return <div className="min-h-[100dvh] bg-[#f0efe8] text-[#26332f]">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col bg-[#202f2d] p-5 md:flex">
+      <div className="mb-10"><Brand/></div>{nav}
+      <div className="mt-auto border-t border-white/10 pt-5">
+        <div className="mb-4 flex items-center gap-2 text-xs text-[#aebbb2]"><span className="h-2 w-2 rounded-full bg-[#e0ad56]"/>Yard workspace</div>
+        <button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-[#c4cec6] hover:bg-white/5" data-testid="button-sign-out"><LogOut size={16}/>Sign out</button>
+      </div>
+    </aside>
+    {mobileNav && <div className="fixed inset-0 z-40 bg-[#15201f]/60 md:hidden" onClick={() => setMobileNav(false)}><aside className="h-full w-[280px] bg-[#202f2d] p-5" onClick={e => e.stopPropagation()}><div className="mb-8 flex items-center justify-between"><Brand/><button onClick={() => setMobileNav(false)} aria-label="Close navigation"><X/></button></div>{nav}<button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="mt-8 flex items-center gap-3 px-3 py-3 text-sm text-[#d0d8d1]" data-testid="button-mobile-sign-out"><LogOut size={16}/>Sign out</button></aside></div>}
+    <div className="md:pl-[248px]">
+      <header className="sticky top-0 z-20 border-b border-[#dcd9ce] bg-[#f8f7f1]/95 backdrop-blur">
+        <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 sm:px-7">
+          <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div></div><div className="flex items-center gap-2">{actions}</div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-7 sm:py-8">{children}</main>
+    </div>
+  </div>;
+}
+
+function ErrorState({ message, retry }: { message: string; retry: () => void }) {
+  return <div className="rounded-xl border border-[#d9b8ae] bg-[#fbf1ed] p-6" role="alert"><p className="font-semibold text-[#7d352d]">We couldn’t load this view.</p><p className="mt-1 text-sm text-[#735c55]">{message}</p><button onClick={retry} className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-[#77392f]" data-testid="button-retry"><RotateCcw size={15}/>Try again</button></div>;
+}
+function PageHeading({ children, detail }: { children: ReactNode; detail?: string }) {
+  return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><h2 className="brand text-lg font-bold">{children}</h2>{detail && <p className="mt-1 text-sm text-[#6d7770]">{detail}</p>}</div></div>;
+}
+function Metric({ label, value, icon: Icon, accent = false }: { label: string; value: string; icon: typeof Package; accent?: boolean }) {
+  return <div className={cx('rounded-xl border p-4 sm:p-5', accent ? 'border-[#345c47] bg-[#2d493c] text-[#f6f2e8]' : 'border-[#dedbd1] bg-[#fbfaf6]')}>
+    <div className="flex items-center justify-between"><span className={cx('text-xs font-semibold uppercase tracking-[.12em]', accent ? 'text-[#c5d6c7]' : 'text-[#788079]')}>{label}</span><Icon size={17} className={accent ? 'text-[#e5b65e]' : 'text-[#71867a'}/></div>
+    <p className={cx('mono mt-3 text-3xl font-semibold', accent ? 'text-[#f5c76c]' : 'text-[#26332f')}>{value}</p>
+  </div>;
+}
+
+function SessionsPage() {
+  const list = useListCountSessions();
+  const summary = useGetYardSummary();
+  const items = useListYardItems();
+  const create = useCreateCountSession();
+  const client = useQueryClient();
+  const [, setLocation] = useLocation();
+  const [dialog, setDialog] = useState(false);
+  const [title, setTitle] = useState('');
+  const [countDate, setCountDate] = useState(new Date().toISOString().slice(0, 10));
+  const [error, setError] = useState('');
+  const start = () => {
+    if (!title.trim()) { setError('Give this count a name before starting.'); return; }
+    setError('');
+    create.mutate({ data: { title: title.trim(), countDate } }, { onSuccess: async session => {
+      await Promise.all([client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      setLocation(`/sessions/${session.id}`);
+    }, onError: () => setError('The session could not be created. Check your connection and try again.') });
+  };
+  const active = (list.data ?? []).filter(s => s.status === 'in_progress');
+  const complete = (list.data ?? []).filter(s => s.status === 'completed');
+  return <Shell eyebrow="Count workspace" title="Saved sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={() => setDialog(true)} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
+    {summary.isLoading ? <div className="grid gap-3 sm:grid-cols-3"><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
+      summary.isError ? <ErrorState message="Yard summary is temporarily unavailable." retry={() => summary.refetch()}/> : <div className="grid gap-3 sm:grid-cols-3"><Metric label="Catalog items" value={fmt(summary.data?.catalogItemCount ?? 0)} icon={Package}/><Metric label="Sessions in progress" value={fmt(summary.data?.activeSessionCount ?? 0)} icon={Clock3}/><Metric label="Pieces counted" value={fmt(summary.data?.totalPieces ?? 0)} icon={Check} accent/></div>}
+    <section className="mt-8">
+      <PageHeading detail="Counts are saved to your account. Open a session to continue where you left off.">In progress <span className="mono ml-2 text-sm text-[#8a918a]">{active.length}</span></PageHeading>
+      {list.isLoading ? <SessionSkeleton/> : list.isError ? <ErrorState message="Your saved sessions could not be reached." retry={() => list.refetch()}/> : active.length === 0 ? <EmptySessions onCreate={() => setDialog(true)}/> :
+        <div className="space-y-3">{active.map(s => <SessionRow key={s.id} session={s}/>)}</div>}
+    </section>
+    <section className="mt-9">
+      <PageHeading detail="Finished counts stay available for review and export.">Completed <span className="mono ml-2 text-sm text-[#8a918a]">{complete.length}</span></PageHeading>
+      {!list.isLoading && !list.isError && complete.length > 0 && <div className="overflow-hidden rounded-xl border border-[#dedbd1] bg-[#fbfaf6]">{complete.map(s => <SessionRow key={s.id} session={s} completed/>)}</div>}
+      {!list.isLoading && !list.isError && complete.length === 0 && <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#7b827b]">Completed counts will appear here.</p>}
+    </section>
+    {dialog && <Modal title="Start a count" close={() => setDialog(false)}><div className="space-y-4">
+      <label className="block text-sm font-semibold">Session name<input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. North yard — morning count" className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3 outline-none focus:border-[#537a5e] focus:ring-2 focus:ring-[#537a5e]/15" data-testid="input-session-title"/></label>
+      <label className="block text-sm font-semibold">Count date<input type="date" value={countDate} onChange={e => setCountDate(e.target.value)} className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3" data-testid="input-session-date"/></label>
+      {!items.isLoading && (items.data?.length ?? 0) === 0 && <div className="rounded-lg bg-[#f3eee1] p-3 text-sm text-[#6a5a37]">Your catalog is empty. You can create this session now, then add items from Item catalog.</div>}
+      {error && <p className="text-sm text-[#9b3d33]" role="alert">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button variant="outline" onClick={() => setDialog(false)}>Cancel</Button><Button onClick={start} disabled={create.isPending} className="bg-[#315e45] text-white" data-testid="button-create-session">{create.isPending ? 'Starting…' : 'Start counting'}</Button></div>
+    </div></Modal>}
+  </Shell>;
+}
+function SessionSkeleton() { return <div className="space-y-3"><div className="h-[88px] animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-[88px] animate-pulse rounded-xl bg-[#e2e0d7]"/></div>; }
+function EmptySessions({ onCreate }: { onCreate: () => void }) {
+  return <div className="yard-grid rounded-2xl border border-dashed border-[#c9c6bb] bg-[#f7f6f0] px-6 py-10 text-center sm:py-14">
+    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e5e8df] text-[#315e45]"><ClipboardList size={25}/></div>
+    <h3 className="brand mt-4 text-xl font-bold">No count on the board.</h3><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#69746d]">Start a session to record today's pipe and strut. Your work saves as you go and stays ready to resume.</p>
+    <Button onClick={onCreate} className="mt-5 bg-[#315e45] text-white" data-testid="button-empty-start"><Plus size={16}/>Start your first count</Button>
+  </div>;
+}
+function SessionRow({ session, completed = false }: { session: CountSessionSummary; completed?: boolean }) {
+  return <Link href={`/sessions/${session.id}`} className={cx('group flex flex-col gap-3 px-4 py-4 no-underline transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-5', completed ? 'border-b border-[#e6e3da] last:border-0 hover:bg-[#f5f4ee]' : 'rounded-xl border border-[#dedbd1] bg-[#fbfaf6] hover:border-[#b8c3b6] hover:bg-[#fdfcf8]')} data-testid={`link-session-${session.id}`}>
+    <div className="flex items-center gap-3"><span className={cx('flex h-10 w-10 shrink-0 items-center justify-center rounded-lg', completed ? 'bg-[#e7e9e1] text-[#5b6c60]' : 'bg-[#e7eee5] text-[#315e45]')}>{completed ? <BadgeCheck size={19}/> : <Clock3 size={19}/>}</span><div><p className="font-bold text-[#2a3531]">{session.title}</p><p className="mt-1 text-xs text-[#7a827b]">{dateLabel(session.countDate)} · Updated {dateLabel(session.updatedAt)}</p></div></div>
+    <div className="flex items-center justify-between gap-6 sm:justify-end"><div className="text-left sm:text-right"><p className="mono text-sm font-semibold">{fmt(session.totalPieces)} <span className="font-sans text-xs font-normal text-[#7a827b]">pieces</span></p><p className="mono mt-1 text-xs text-[#7a827b]">{fmt(session.totalLinearFeet)} ft · {session.countedItemCount}/{session.catalogItemCount} items</p></div><span className="flex items-center gap-1 text-sm font-bold text-[#436a4e]">{completed ? 'Review' : 'Resume'}<ChevronRight size={17} className="transition-transform group-hover:translate-x-0.5"/></span></div>
+  </Link>;
+}
+
+type ItemDraft = {
+  vendor: string; sku: string; description: string; expandedDescription: string;
+  unitLength: 10 | 20; liftSizesText: string; idNotes: string; images: string[];
+};
+const blankDraft = (): ItemDraft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: 20, liftSizesText: '', idNotes: '', images: [] });
+function CatalogPage() {
+  const items = useListYardItems();
+  const create = useCreateYardItem();
+  const update = useUpdateYardItem();
+  const remove = useDeleteYardItem();
+  const uploadUrl = useRequestImageUploadUrl();
+  const client = useQueryClient();
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<CatalogItem | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState<ItemDraft>(blankDraft());
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busyUpload, setBusyUpload] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null);
+  const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
+  const openEdit = (item: CatalogItem) => {
+    setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
+    setError(''); setEditing(item);
+  };
+  const closeForm = () => { setAdding(false); setEditing(null); setError(''); };
+  const save = () => {
+    const sizes = draft.liftSizesText.split(/[,\s]+/).map(v => Number(v)).filter(v => Number.isInteger(v) && v > 0 && v <= 10000);
+    if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim()) { setError('Vendor, SKU and description are required.'); return; }
+    const payload: CatalogItemInput = { vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(), expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength, liftSizes: [...new Set(sizes)], idNotes: draft.idNotes.trim() || null, images: draft.images };
+    setError('');
+    const success = async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      closeForm(); setNotice(editing ? 'Item details saved.' : 'Item added to the catalog.'); window.setTimeout(() => setNotice(''), 3500);
+    };
+    if (editing) update.mutate({ itemId: editing.id, data: payload }, { onSuccess: success, onError: () => setError('Could not save this item. Please try again.') });
+    else create.mutate({ data: payload }, { onSuccess: success, onError: () => setError('Could not add this item. Please try again.') });
+  };
+  const uploadImage = async (file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { setError('Choose a JPG, PNG or WEBP image up to 10 MB.'); return; }
+    setBusyUpload(true); setError('');
+    uploadUrl.mutate({ data: { name: file.name, size: file.size, contentType: file.type as 'image/jpeg' | 'image/png' | 'image/webp' } }, {
+      onSuccess: async result => {
+        try {
+          const response = await fetch(result.uploadURL, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+          if (!response.ok) throw new Error('Image upload failed');
+          setDraft(current => ({ ...current, images: [...current.images, result.objectPath] }));
+        } catch { setError('The image did not upload. Check your connection and try again.'); }
+        finally { setBusyUpload(false); }
+      },
+      onError: () => { setBusyUpload(false); setError('Could not prepare this image for upload. Please try again.'); }
+    });
+  };
+  const removeItem = () => {
+    if (!deleteTarget) return;
+     remove.mutate({ itemId: deleteTarget.id }, { onSuccess: async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      setDeleteTarget(null); setNotice('Item removed from the catalog.');
+     }, onError: () => setNotice('This item is part of a saved count session. Edit it instead of removing it so its count history stays intact.') });
+  };
+  const filtered = useMemo(() => (items.data ?? []).filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLowerCase().includes(query.toLowerCase())), [items.data, query]);
+  const saving = create.isPending || update.isPending || busyUpload;
+  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button>}>
+    <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+      <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
+      <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
+    </div>
+    {notice && <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-[#c6d5c5] bg-[#edf4eb] px-4 py-3 text-sm font-semibold text-[#315e45]"><Check size={16}/>{notice}</div>}
+    {items.isLoading ? <div className="space-y-3"><div className="h-24 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-24 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
+      items.isError ? <ErrorState message="The catalog could not be loaded." retry={() => items.refetch()}/> :
+      items.data?.length === 0 ? <CatalogEmpty onAdd={openNew}/> :
+      filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
+      <div className="space-y-3">{filtered.map(item => <article key={item.id} className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4 shadow-[0_2px_10px_#24332d08] sm:p-5" data-testid={`card-item-${item.id}`}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <div className="flex min-w-0 flex-1 gap-4">
+            {item.images[0] ? <img src={`/api/storage${item.images[0]}`} alt={`${item.vendor} ${item.sku}`} className="h-[76px] w-[90px] shrink-0 rounded-lg border border-[#e1ded4] object-cover"/> : <div className="flex h-[76px] w-[90px] shrink-0 items-center justify-center rounded-lg bg-[#e9e9df] text-[#7f8d81]"><Package size={25}/></div>}
+            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#ecebe4] px-2 py-1 text-[11px] font-semibold">{item.sku}</span></div><p className="mt-1 text-sm text-[#58635d]">{item.description}</p>{item.expandedDescription && <p className="mt-1 text-xs leading-5 text-[#7d857e]">{item.expandedDescription}</p>}</div>
+          </div>
+          <div className="grid grid-cols-2 gap-x-5 gap-y-2 border-y border-[#ebe8df] py-3 text-xs sm:border-y-0 sm:border-l sm:py-1 sm:pl-5"><div><span className="block text-[#7d857e]">Length</span><span className="mono mt-1 inline-block font-semibold">{item.unitLength} ft</span></div><div><span className="block text-[#7d857e]">Vendor lift sizes</span><span className="mono mt-1 inline-block font-semibold">{item.liftSizes.length ? item.liftSizes.join(', ') : 'Not set'}</span></div>{item.idNotes && <div className="col-span-2"><span className="block text-[#7d857e]">ID notes</span><span className="mt-1 inline-block max-w-xs text-[#44524b]">{item.idNotes}</span></div>}</div>
+          <div className="flex shrink-0 gap-2"><button onClick={() => openEdit(item)} className="rounded-lg border border-[#d8d6cc] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]" data-testid={`button-edit-item-${item.id}`}>Edit</button><button onClick={() => setDeleteTarget(item)} aria-label={`Delete ${item.vendor} ${item.sku}`} className="rounded-lg border border-[#e5c9c2] px-3 py-2 text-[#963e33] hover:bg-[#fbefec]" data-testid={`button-delete-item-${item.id}`}><Trash2 size={16}/></button></div>
+        </div>
+      </article>)}</div>}
+    {(adding || editing) && <Modal title={editing ? 'Edit catalog item' : 'Add catalog item'} close={closeForm} wide><div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+      <label className="text-sm font-semibold">Vendor<input value={draft.vendor} onChange={e => setDraft({ ...draft, vendor: e.target.value })} className="form-field" maxLength={20} autoFocus data-testid="input-item-vendor"/></label>
+      <label className="text-sm font-semibold">SKU<input value={draft.sku} onChange={e => setDraft({ ...draft, sku: e.target.value })} className="form-field" maxLength={100} data-testid="input-item-sku"/></label>
+      <label className="text-sm font-semibold sm:col-span-2">Description<input value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} className="form-field" maxLength={1000} data-testid="input-item-description"/></label>
+      <label className="text-sm font-semibold sm:col-span-2">Expanded description <span className="font-normal text-[#7b837c]">(optional)</span><textarea value={draft.expandedDescription} onChange={e => setDraft({ ...draft, expandedDescription: e.target.value })} rows={2} className="form-field resize-y" maxLength={2000} data-testid="input-item-expanded-description"/></label>
+      <label className="text-sm font-semibold">Pipe length<select value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: Number(e.target.value) as 10 | 20 })} className="form-field" data-testid="select-item-length"><option value={10}>10 feet</option><option value={20}>20 feet</option></select></label>
+      <label className="text-sm font-semibold">Vendor lift sizes <span className="font-normal text-[#7b837c]">(pieces, comma separated)</span><input value={draft.liftSizesText} onChange={e => setDraft({ ...draft, liftSizesText: e.target.value })} placeholder="e.g. 25, 50" className="form-field" data-testid="input-item-lift-sizes"/></label>
+      <label className="text-sm font-semibold sm:col-span-2">ID Notes <span className="font-normal text-[#7b837c]">(recognition details for the count)</span><textarea value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} rows={2} className="form-field resize-y" maxLength={5000} data-testid="input-item-id-notes"/></label>
+      <div className="sm:col-span-2"><div className="mb-2 text-sm font-semibold">Item photos <span className="font-normal text-[#7b837c]">(up to 12 images, 10 MB each)</span></div><div className="flex flex-wrap gap-2">{draft.images.map((image, i) => <div key={image} className="relative"><img src={`/api/storage${image}`} alt={`Catalog item ${i + 1}`} className="h-20 w-24 rounded-md border border-[#dedbd1] object-cover"/><button onClick={() => setDraft({ ...draft, images: draft.images.filter((_, index) => index !== i) })} aria-label={`Remove photo ${i + 1}`} className="absolute -right-2 -top-2 rounded-full bg-[#283b34] p-1 text-white"><X size={12}/></button></div>)}{draft.images.length < 12 && <label className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#b8c3b6] text-xs font-semibold text-[#4c6c53] hover:bg-[#edf2e9]"><ImagePlus size={18}/>{busyUpload ? 'Uploading…' : 'Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busyUpload} onChange={e => { void uploadImage(e.target.files?.[0]); e.currentTarget.value = ''; }} data-testid="input-item-photo"/></label>}</div></div>
+      {error && <p className="sm:col-span-2 text-sm text-[#a13e34]" role="alert">{error}</p>}
+      <div className="mt-3 flex justify-end gap-2 sm:col-span-2"><Button variant="outline" onClick={closeForm} disabled={saving}>Cancel</Button><Button onClick={save} disabled={saving || create.isPending || update.isPending} className="bg-[#315e45] text-white" data-testid="button-save-item">{saving ? 'Saving…' : editing ? 'Save changes' : 'Add to catalog'}</Button></div>
+    </div></Modal>}
+     {deleteTarget && <Modal title="Remove this catalog item?" close={() => setDeleteTarget(null)}><p className="text-sm leading-6 text-[#69736d]">Remove <strong>{deleteTarget.vendor} · {deleteTarget.sku}</strong> from the catalog? Items used in a saved count cannot be removed, so their count history stays intact.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setDeleteTarget(null)}>Keep item</Button><Button onClick={removeItem} disabled={remove.isPending} className="bg-[#9b4035] text-white" data-testid="button-confirm-delete">{remove.isPending ? 'Removing…' : 'Remove item'}</Button></div></Modal>}
+  </Shell>;
+}
+function CatalogEmpty({ onAdd }: { onAdd: () => void }) {
+  return <div className="yard-grid rounded-2xl border border-dashed border-[#c9c6bb] bg-[#f7f6f0] px-6 py-12 text-center sm:py-16">
+    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8ebe1] text-[#496d51]"><Package size={26}/></div><h2 className="brand mt-4 text-xl font-bold">Start with your own catalog.</h2><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#6b756e]">There are no items here yet. Add the items your yard actually stocks—vendor, SKU, length and lift sizes—then count against your list.</p><Button onClick={onAdd} className="mt-5 bg-[#315e45] text-white" data-testid="button-empty-add-item"><Plus size={16}/>Add your first item</Button>
+  </div>;
+}
+
+function Modal({ title, children, close, wide = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean }) {
+  useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [close]);
+  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17211f]/55 p-0 sm:items-center sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="dialog-title" className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#d8d5ca] bg-[#fbfaf6] p-5 shadow-2xl sm:rounded-2xl sm:p-6', wide ? 'max-w-[720px]' : 'max-w-[480px')}>
+      <div className="mb-5 flex items-start justify-between gap-4"><h2 id="dialog-title" className="brand text-xl font-bold">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-1.5 text-[#69736d] hover:bg-[#eeede5]" data-testid="button-close-dialog"><X size={19}/></button></div>{children}
+    </section>
+  </div>;
+}
+
+function SessionPage() {
+  const [, params] = useRoute('/sessions/:sessionId');
+  const [, setLocation] = useLocation();
+  const id = params?.sessionId ?? '';
+  const detail = useGetCountSession(id, { query: { queryKey: getGetCountSessionQueryKey(id), enabled: !!id } });
+  const itemsQuery = useListYardItems();
+  const updateSession = useUpdateCountSession();
+  const client = useQueryClient();
+  const [calculator, setCalculator] = useState(false);
+  const [error, setError] = useState('');
+  const items = itemsQuery.data ?? [];
+  const lines = detail.data?.lines ?? [];
+  const lineById = useMemo(() => new Map(lines.map(line => [line.itemId, line])), [lines]);
+  const totalPieces = lines.reduce((sum, line) => sum + line.totalPieces, 0);
+  const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
+  const finish = () => {
+    if (!detail.data) return;
+    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'completed' } }, { onSuccess: async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+    }, onError: () => setError('Could not complete this count. Your saved lines are still safe; try again.') });
+  };
+  const reopen = () => {
+    if (!detail.data) return;
+    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'in_progress' } }, { onSuccess: async () => {
+      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+    }, onError: () => setError('Could not reopen this session. Please try again.') });
+  };
+  const exportRows = useMemo(() => items.map(item => {
+    const line = lineById.get(item.id);
+    return [item.vendor, item.sku, item.description, item.unitLength, line?.primarySingles ?? 0, line?.primaryBundleCount ?? 0, line?.primaryBundleSize ?? 5, line?.overstockSingles ?? 0, line?.overstockLifts.map(l => `${l.liftCount} × ${l.piecesPerLift}`).join('; ') ?? '', line?.totalPieces ?? 0, line?.totalLinearFeet ?? 0];
+  }), [items, lineById]);
+  return <Shell eyebrow="Count session" title={detail.data?.title ?? 'Loading session'} actions={<Link href="/sessions" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#4e5d55] hover:bg-[#e8e7de]" data-testid="link-back-sessions"><ArrowLeft size={16}/><span className="hidden sm:inline">All sessions</span></Link>}>
+    {detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : detail.isError ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : detail.data && <>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className={cx('inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-bold', detail.data.status === 'completed' ? 'bg-[#e4eee3] text-[#3f6949]' : 'bg-[#f4ead4] text-[#866125]')}><span className="h-1.5 w-1.5 rounded-full bg-current"/>{statusLabel(detail.data.status)}</span><span className="text-xs text-[#778078]">Count date · {dateLabel(detail.data.countDate)}</span><span className="mono text-xs text-[#778078]">Saved {dateLabel(detail.data.updatedAt)}</span></div>
+        <div className="flex flex-wrap gap-2"><button onClick={() => setCalculator(!calculator)} className="inline-flex items-center gap-2 rounded-lg border border-[#d8d5ca] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]" aria-expanded={calculator} data-testid="button-toggle-calculator"><Calculator size={15}/>Calculator</button><ExportMenu rows={exportRows} title={detail.data.title}/>{detail.data.status === 'in_progress' ? <Button onClick={finish} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-complete-session"><Check size={16}/>{updateSession.isPending ? 'Saving…' : 'Complete count'}</Button> : <Button onClick={reopen} disabled={updateSession.isPending} variant="outline" data-testid="button-reopen-session"><RotateCcw size={15}/>Reopen count</Button>}</div>
+      </div>
+      {calculator && <CalculatorPanel onClose={() => setCalculator(false)}/>}
+      {error && <div role="alert" className="mb-4 rounded-lg border border-[#ddb9ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#8e3b32]">{error}</div>}
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Total pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Linear feet" value={fmt(totalFeet)} icon={ArrowRight}/><Metric label="Items counted" value={fmt(lines.filter(l => l.totalPieces > 0).length)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>
+      {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? <CatalogEmpty onAdd={() => setLocation('/catalog')}/> : <div className="space-y-4">{items.map(item => <CountCard key={item.id} item={item} existing={lineById.get(item.id)} sessionId={id} readOnly={detail.data?.status === 'completed'}/>)}</div>}
+      <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)}</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Vendor','SKU','Description','Length','Primary singles','Bundles','Bundle size','Overstock singles','Lifts','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
+    </>}
+  </Shell>;
+}
+
+const initialLine = (): CountLineInput => ({ primarySingles: 0, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0, overstockLifts: [] });
+function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem; existing?: CountLine; sessionId: string; readOnly: boolean }) {
+  const saveLine = useSaveCountLine();
+  const client = useQueryClient();
+  const [line, setLine] = useState<CountLineInput>(() => existing ? {
+    primarySingles: existing.primarySingles, primaryBundleCount: existing.primaryBundleCount, primaryBundleSize: existing.primaryBundleSize,
+    overstockSingles: existing.overstockSingles, overstockLifts: existing.overstockLifts.map(l => ({ ...l }))
+  } : initialLine());
+  const [extraSize, setExtraSize] = useState('');
+  const [message, setMessage] = useState('');
+  useEffect(() => {
+    if (existing) setLine({ primarySingles: existing.primarySingles, primaryBundleCount: existing.primaryBundleCount, primaryBundleSize: existing.primaryBundleSize, overstockSingles: existing.overstockSingles, overstockLifts: existing.overstockLifts.map(l => ({ ...l })) });
+  }, [existing]);
+  const pieces = line.primarySingles + line.primaryBundleCount * line.primaryBundleSize + line.overstockSingles + line.overstockLifts.reduce((s, lift) => s + lift.liftCount * lift.piecesPerLift, 0);
+  const feet = pieces * item.unitLength;
+  const save = () => {
+    saveLine.mutate({ sessionId, itemId: item.id, data: line }, { onSuccess: async persisted => {
+      setMessage(`Saved · ${fmt(persisted.totalPieces)} pieces`); window.setTimeout(() => setMessage(''), 2500);
+      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionQueryKey(sessionId) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+    }, onError: () => setMessage('Could not save. Try again.') });
+  };
+  const setNumber = (key: 'primarySingles' | 'primaryBundleCount' | 'overstockSingles', value: string) => setLine(current => ({ ...current, [key]: Math.max(0, Math.floor(Number(value) || 0)) }));
+  const allLiftSizes = [...new Set([...item.liftSizes, ...line.overstockLifts.map(l => l.piecesPerLift)])];
+  const addLiftSize = (value: number) => {
+    if (!Number.isInteger(value) || value < 1 || value > 10000 || line.overstockLifts.some(l => l.piecesPerLift === value)) return;
+    setLine(current => ({ ...current, overstockLifts: [...current.overstockLifts, { piecesPerLift: value, liftCount: 0 }] }));
+  };
+  return <article className="overflow-hidden rounded-xl border border-[#dcd9cf] bg-[#fbfaf6] shadow-[0_2px_9px_#23332c08]" data-testid={`card-count-item-${item.id}`}>
+    <div className="flex flex-col gap-3 border-b border-[#e8e5dc] bg-[#f8f7f1] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+      <div className="flex gap-3">{item.images[0] ? <img src={`/api/storage${item.images[0]}`} alt={`${item.vendor} ${item.sku}`} className="h-14 w-16 rounded-md object-cover"/> : <span className="flex h-14 w-16 items-center justify-center rounded-md bg-[#e7e8df] text-[#748477]"><Package size={21}/></span>}<div><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#e8e6dd] px-2 py-0.5 text-[11px]">{item.sku}</span></div><p className="mt-1 text-sm text-[#59655e]">{item.description}</p>{item.idNotes && <details className="mt-1.5 text-xs text-[#657168]"><summary className="flex cursor-pointer list-none items-center gap-1 font-semibold"><CircleHelp size={13}/>ID notes<ChevronDown size={12}/></summary><p className="mt-1 max-w-xl pl-4 leading-5">{item.idNotes}</p></details>}</div></div>
+      <div className="flex items-center gap-4 sm:text-right"><div><span className="mono text-[10px] uppercase tracking-wider text-[#7c857d]">Piece length</span><p className="mono font-semibold">{item.unitLength} ft</p></div><div className="min-w-[105px] rounded-lg bg-[#315e45] px-3 py-2 text-right text-white"><span className="mono text-[9px] uppercase tracking-wider text-[#cfddcf]">Count total</span><p className="mono text-lg font-semibold text-[#f4c66c]">{fmt(pieces)} <span className="text-xs text-white">pcs</span></p><p className="mono text-[11px] text-[#d7e2d6]">{fmt(feet)} linear ft</p></div></div>
+    </div>
+    <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
+      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#e7eee5] text-[#315e45]">1</span>Primary location</h4>
+        <div className="grid grid-cols-2 gap-3"><NumberField label="Individual pieces" value={line.primarySingles} onChange={v => setNumber('primarySingles', v)} disabled={readOnly} testId={`input-primary-singles-${item.id}`}/><div><label className="block text-xs font-semibold text-[#69736d]">Bundle size</label><select value={line.primaryBundleSize} disabled={readOnly} onChange={e => setLine({ ...line, primaryBundleSize: Number(e.target.value) as 5 | 10 })} className="form-field mt-1.5" data-testid={`select-bundle-size-${item.id}`}><option value={5}>5 pieces</option><option value={10}>10 pieces</option></select></div><NumberField label="Bundles" value={line.primaryBundleCount} onChange={v => setNumber('primaryBundleCount', v)} disabled={readOnly} testId={`input-primary-bundles-${item.id}`}/><div className="rounded-md bg-[#f3f2eb] px-3 py-2"><span className="text-[11px] text-[#788079]">Bundle subtotal</span><p className="mono mt-1 font-semibold">{fmt(line.primaryBundleCount * line.primaryBundleSize)} pcs</p></div></div>
+      </section>
+      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f4ead4] text-[#8c6525]">2</span>Overstock</h4>
+        <NumberField label="Individual pieces" value={line.overstockSingles} onChange={v => setNumber('overstockSingles', v)} disabled={readOnly} testId={`input-overstock-singles-${item.id}`}/>
+        <div className="mt-3 border-t border-[#e9e6dc] pt-3"><div className="mb-2 flex items-center justify-between gap-2"><span className="text-xs font-semibold text-[#69736d]">Lifts · pieces per lift</span><span className="mono text-[10px] text-[#858b83]">{allLiftSizes.length ? `${allLiftSizes.length} sizes` : 'No sizes set'}</span></div>
+          <div className="space-y-2">{line.overstockLifts.map((lift, index) => <div key={lift.piecesPerLift} className="grid grid-cols-[1fr_90px_30px] items-center gap-2"><span className="mono text-xs font-semibold">{lift.piecesPerLift} pc / lift</span><input type="number" min="0" max="1000000" step="1" value={lift.liftCount} disabled={readOnly} onChange={e => setLine({ ...line, overstockLifts: line.overstockLifts.map((l, i) => i === index ? { ...l, liftCount: Math.min(1000000, Math.max(0, Math.floor(Number(e.target.value) || 0))) } : l) })} className="count-input h-9" aria-label={`${lift.piecesPerLift} piece lifts`} data-testid={`input-lift-count-${item.id}-${lift.piecesPerLift}`}/><button disabled={readOnly} onClick={() => setLine({ ...line, overstockLifts: line.overstockLifts.filter((_, i) => i !== index) })} className="rounded p-1 text-[#8b6b61] hover:bg-[#f7e9e5]" aria-label={`Remove ${lift.piecesPerLift} piece lift size`}><Minus size={15}/></button></div>)}</div>
+          <div className="mt-3 flex flex-wrap gap-1.5">{item.liftSizes.filter(size => !line.overstockLifts.some(l => l.piecesPerLift === size)).map(size => <button key={size} disabled={readOnly} onClick={() => addLiftSize(size)} className="rounded-md border border-[#d6d9ce] px-2 py-1 text-[11px] font-semibold text-[#54695a] hover:bg-[#edf2e9]" data-testid={`button-add-lift-size-${item.id}-${size}`}><Plus size={11} className="mr-1 inline"/>Add {size}</button>)}</div>
+          {!readOnly && <form className="mt-2 flex gap-2" onSubmit={e => { e.preventDefault(); addLiftSize(Number(extraSize)); setExtraSize(''); }}><input type="number" min="1" max="10000" value={extraSize} onChange={e => setExtraSize(e.target.value)} placeholder="Other pieces per lift" className="h-9 min-w-0 flex-1 rounded-md border border-[#d9d6cc] bg-[#fffefa] px-2.5 text-xs" aria-label="Other lift size" data-testid={`input-other-lift-size-${item.id}`}/><button className="rounded-md border border-[#d6d9ce] px-2.5 text-xs font-bold text-[#42634d]" data-testid={`button-add-other-lift-${item.id}`}>Add size</button></form>}
+        </div>
+      </section>
+      {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span aria-live="polite" className={cx('text-xs', message.startsWith('Could') ? 'text-[#9d3c32]' : 'text-[#54705a]')}>{saveLine.isPending ? 'Saving to your session…' : message || (existing ? `Last saved ${dateLabel(existing.updatedAt)}` : 'Not saved yet')}</span><Button onClick={save} disabled={saveLine.isPending} className="bg-[#315e45] text-white" data-testid={`button-save-line-${item.id}`}><Save size={15}/>{saveLine.isPending ? 'Saving…' : 'Save count'}</Button></div>}
+    </div>
+  </article>;
+}
+function NumberField({ label, value, onChange, disabled, testId }: { label: string; value: number; onChange: (v: string) => void; disabled: boolean; testId: string }) {
+  return <label className="block text-xs font-semibold text-[#69736d]">{label}<input type="number" min="0" max="1000000" step="1" value={value} disabled={disabled} onChange={e => onChange(e.target.value)} className="count-input mt-1.5 h-11 w-full" data-testid={testId}/></label>;
+}
+
+function CalculatorPanel({ onClose }: { onClose: () => void }) {
+  const [display, setDisplay] = useState('0');
+  const [stored, setStored] = useState<number | null>(null);
+  const [operator, setOperator] = useState<string | null>(null);
+  const [fresh, setFresh] = useState(true);
+  const key = (label: string) => {
+    if (label === 'C') { setDisplay('0'); setStored(null); setOperator(null); setFresh(true); return; }
+    if (!Number.isFinite(Number(display)) && !['0','1','2','3','4','5','6','7','8','9','.'].includes(label)) return;
+    if (label === '±') { setDisplay(String(-Number(display))); return; }
+    if (label === '⌫') { setDisplay(display.length > 1 ? display.slice(0, -1) : '0'); return; }
+    if (['+', '−', '×', '÷'].includes(label)) { setStored(Number(display)); setOperator(label); setFresh(true); return; }
+    if (label === '=') {
+      if (stored !== null && operator) {
+        const a = stored, b = Number(display);
+        const result = operator === '+' ? a + b : operator === '−' ? a - b : operator === '×' ? a * b : b === 0 ? Number.NaN : a / b;
+        setDisplay(Number.isFinite(result) ? String(Number(result.toFixed(6))) : 'Cannot divide by 0'); setStored(null); setOperator(null); setFresh(true);
+      } return;
+    }
+    if (label === '.') { if (fresh) setDisplay('0.'); else if (!display.includes('.')) setDisplay(display + '.'); setFresh(false); return; }
+    setDisplay(fresh || display === '0' ? label : display + label); setFresh(false);
+  };
+  return <section className="mb-5 rounded-xl border border-[#d6d5ca] bg-[#e8e8df] p-4 sm:max-w-[380px]" aria-label="Calculator">
+    <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 text-sm font-bold"><Calculator size={16}/>Quick calculator</h2><button onClick={onClose} aria-label="Close calculator" className="rounded p-1 hover:bg-black/5"><X size={16}/></button></div>
+    <div className="mb-2 rounded-lg bg-[#263a33] px-4 py-3 text-right text-[#f3f1e8]"><span className="mono text-[10px] text-[#b8c9bb]">{stored !== null ? `${stored} ${operator}` : 'Standalone'}</span><div aria-live="polite" className="mono mt-1 truncate text-3xl font-semibold">{display}</div></div>
+    <div className="grid grid-cols-4 gap-1.5">{['C','±','⌫','÷','7','8','9','×','4','5','6','−','1','2','3','+','0','.','='].map(keyLabel => <button key={keyLabel} onClick={() => key(keyLabel)} className={cx('h-11 rounded-md border border-[#d3d2c8] text-sm font-bold active:translate-y-px', ['÷','×','−','+','='].includes(keyLabel) ? 'bg-[#dce6d9] text-[#315e45]' : ['C','±','⌫'].includes(keyLabel) ? 'bg-[#f6f4ec] text-[#56635a]' : 'bg-[#fbfaf6]')} data-testid={`calculator-key-${keyLabel}`}>{keyLabel}</button>)}</div>
+  </section>;
+}
+
+function ExportMenu({ rows, title }: { rows: Array<Array<string | number>>; title: string }) {
+  const [open, setOpen] = useState(false);
+  const headers = ['Vendor', 'SKU', 'Description', 'Length (ft)', 'Primary singles', 'Bundle count', 'Bundle size', 'Overstock singles', 'Overstock lifts', 'Total pieces', 'Linear feet'];
+  const exportSheet = (kind: 'xlsx' | 'ods') => {
+    const allRows = [headers, ...rows];
+    const safeTitle = title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'yard-count';
+    const blob = kind === 'xlsx' ? createXlsx(allRows) : createOds(allRows);
+    downloadBlob(blob, `${safeTitle}.${kind}`);
+    setOpen(false);
+  };
+  return <div className="relative">
+    <Button variant="outline" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="button-export-menu"><Download size={15}/><span className="hidden sm:inline">Export</span><ChevronDown size={14}/></Button>
+    {open && <><button className="fixed inset-0 z-20 cursor-default" aria-label="Close export menu" onClick={() => setOpen(false)}/><div className="absolute right-0 top-full z-30 mt-2 w-[205px] rounded-xl border border-[#d9d6cc] bg-[#fbfaf6] p-1.5 shadow-xl">
+      <button onClick={() => { window.print(); setOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-pdf"><Printer size={16} className="text-[#56715d]"/>Print / save as PDF</button>
+      <button onClick={() => exportSheet('xlsx')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-xlsx"><FileSpreadsheet size={16} className="text-[#56715d]"/>Export .xlsx</button>
+      <button onClick={() => exportSheet('ods')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-ods"><FileSpreadsheet size={16} className="text-[#56715d]"/>Export .ods</button>
+    </div></>}
+  </div>;
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url; anchor.download = filename; anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1200);
+}
+function xmlEscape(value: string) {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function createOds(rows: Array<Array<string | number>>) {
+  const body = rows.map((row, i) => `<table:table-row>${row.map(value => {
+    const number = typeof value === 'number';
+    return `<table:table-cell office:value-type="${number ? 'float' : 'string'}"${number ? ` office:value="${value}"` : ''}><text:p>${xmlEscape(String(value))}</text:p></table:table-cell>`;
+  }).join('')}</table:table-row>`).join('');
+  const content = `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:spreadsheet><table:table table:name="Count">${body}</table:table></office:spreadsheet></office:body></office:document-content>`;
+  const manifest = `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>`;
+  return new Blob([zipFiles([{ name: 'mimetype', data: 'application/vnd.oasis.opendocument.spreadsheet' }, { name: 'content.xml', data: content }, { name: 'META-INF/manifest.xml', data: manifest }])], { type: 'application/vnd.oasis.opendocument.spreadsheet' });
+}
+function createXlsx(rows: Array<Array<string | number>>) {
+  const col = (n: number) => { let s = ''; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
+  const sheetRows = rows.map((row, i) => `<row r="${i + 1}">${row.map((value, j) => {
+    const ref = `${col(j)}${i + 1}`;
+    return typeof value === 'number' ? `<c r="${ref}"><v>${value}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(String(value))}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  const files = [
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Count" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>` },
+    { name: 'xl/worksheets/sheet1.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>` }
+  ];
+  return new Blob([zipFiles(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function zipFiles(files: Array<{ name: string; data: string }>) {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+  const write16 = (view: DataView, at: number, value: number) => view.setUint16(at, value, true);
+  const write32 = (view: DataView, at: number, value: number) => view.setUint32(at, value >>> 0, true);
+  const crc32 = (bytes: Uint8Array) => {
+    let crc = -1;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ -1) >>> 0;
+  };
+  for (const file of files) {
+    const name = encoder.encode(file.name), data = encoder.encode(file.data), crc = crc32(data);
+    const local = new Uint8Array(30 + name.length + data.length), lv = new DataView(local.buffer);
+    write32(lv, 0, 0x04034b50); write16(lv, 4, 20); write16(lv, 6, 0x0800); write16(lv, 8, 0);
+    write32(lv, 14, crc); write32(lv, 18, data.length); write32(lv, 22, data.length); write16(lv, 26, name.length);
+    local.set(name, 30); local.set(data, 30 + name.length); localParts.push(local);
+    const central = new Uint8Array(46 + name.length), cv = new DataView(central.buffer);
+    write32(cv, 0, 0x02014b50); write16(cv, 4, 20); write16(cv, 6, 20); write16(cv, 8, 0x0800); write16(cv, 10, 0);
+    write32(cv, 16, crc); write32(cv, 20, data.length); write32(cv, 24, data.length); write16(cv, 28, name.length); write32(cv, 42, offset);
+    central.set(name, 46); centralParts.push(central); offset += local.length;
+  }
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22), ev = new DataView(end.buffer);
+  write32(ev, 0, 0x06054b50); write16(ev, 8, files.length); write16(ev, 10, files.length); write32(ev, 12, centralSize); write32(ev, 16, offset);
+  const total = offset + centralSize + end.length;
+  const output = new Uint8Array(total);
+  let cursor = 0;
+  for (const part of [...localParts, ...centralParts, end]) { output.set(part, cursor); cursor += part.length; }
+  return output;
+}
+
+function App() {
+  return <QueryClientProvider client={queryClient}>
+    <WouterRouter base={basePath}><ClerkRoutes/></WouterRouter>
+  </QueryClientProvider>;
+}
+export default App;

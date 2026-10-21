@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Pipeyard Count"
+description = "A persistent pipeyard inventory counting tool for recording primary-location and overstock counts, calculating exact piece totals from bundles and vendor lifts, and identifying catalog items with notes and photos."
+version = "1.0.0"
+id = "artifacts/pipeyard-count"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19299
+
+[services.development]
+run = "pnpm --filter @workspace/pipeyard-count run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/pipeyard-count", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/pipeyard-count/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19299"
+BASE_PATH = "/"

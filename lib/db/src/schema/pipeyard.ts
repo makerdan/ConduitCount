@@ -1,0 +1,93 @@
+import {
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+
+export type LiftCount = {
+  piecesPerLift: number;
+  liftCount: number;
+};
+
+export const yardItemsTable = pgTable(
+  "yard_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    vendor: text("vendor").notNull(),
+    sku: text("sku").notNull(),
+    description: text("description").notNull(),
+    expandedDescription: text("expanded_description"),
+    unitLength: integer("unit_length").notNull(),
+    liftSizes: integer("lift_sizes").array().notNull().default(sql`'{}'::integer[]`),
+    idNotes: text("id_notes"),
+    images: text("images").array().notNull().default(sql`'{}'::text[]`),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("yard_items_user_vendor_sku_idx").on(table.userId, table.vendor, table.sku),
+    index("yard_items_user_idx").on(table.userId),
+  ],
+);
+
+export const countSessionsTable = pgTable(
+  "yard_count_sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    title: text("title").notNull(),
+    status: text("status").notNull().default("in_progress"),
+    countDate: date("count_date", { mode: "string" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [index("yard_count_sessions_user_idx").on(table.userId)],
+);
+
+export const countLinesTable = pgTable(
+  "yard_count_lines",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => countSessionsTable.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => yardItemsTable.id, { onDelete: "cascade" }),
+    primarySingles: integer("primary_singles").notNull().default(0),
+    primaryBundleCount: integer("primary_bundle_count").notNull().default(0),
+    primaryBundleSize: integer("primary_bundle_size").notNull().default(5),
+    overstockSingles: integer("overstock_singles").notNull().default(0),
+    overstockLifts: jsonb("overstock_lifts").$type<LiftCount[]>().notNull().default(sql`'[]'::jsonb`),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.itemId] }),
+    index("yard_count_lines_session_idx").on(table.sessionId),
+  ],
+);
+
+export const imageUploadsTable = pgTable(
+  "yard_image_uploads",
+  {
+    objectPath: text("object_path").primaryKey(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("yard_image_uploads_user_idx").on(table.userId)],
+);
+
+export type YardItem = typeof yardItemsTable.$inferSelect;
+export type CountSession = typeof countSessionsTable.$inferSelect;
+export type CountLine = typeof countLinesTable.$inferSelect;
