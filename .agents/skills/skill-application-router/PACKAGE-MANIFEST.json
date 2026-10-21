@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "skillIdentity": "skill-application-router",
+  "revisionLabel": "unified-coverage-and-review-selection",
+  "scope": "canonical downloadable revision only; not installed or applied to an app",
+  "manifestRole": "package integrity, not an authorization, adoption marker or live policy pin",
+  "files": [
+    {
+      "path": "REVISION-NOTES.md",
+      "bytes": 3612,
+      "sha256": "017dc92bcbfd2e45c525c8afcd2b5619a32bf6b3281663e65bb42c3b41cbc1d0"
+    },
+    {
+      "path": "SKILL.md",
+      "bytes": 26754,
+      "sha256": "e7eda6375e3ca630d963d08bb967c495e2f11be7e2c1b09bb3f304e5286b9d50"
+    },
+    {
+      "path": "application-prompt.txt",
+      "bytes": 2674,
+      "sha256": "9eb0b43622aa9172eef800000a15cbf841caecf3750a2e4356e1260e1aa64814"
+    },
+    {
+      "path": "references/custom-skill-command-manifest.json",
+      "bytes": 2164,
+      "sha256": "4b143695c17095a9321e024b540ebb0459088cb6851507e83a9322ae72d3644c"
+    },
+    {
+      "path": "references/custom-skill-commands.md",
+      "bytes": 22197,
+      "sha256": "7f96c7b6513699bd1e0c71780ca6e1fee515290a9d3d6eb57365c0502ab26353"
+    },
+    {
+      "path": "references/delivery-reconciliation.md",
+      "bytes": 11724,
+      "sha256": "db02c889b1f92c3fe587468566fc47f8789bfbf116e8ee735f1bda1aae81ec28"
+    },
+    {
+      "path": "references/handoff-binding-and-recovery.md",
+      "bytes": 14350,
+      "sha256": "a2c6de725d48cc50d67f4e0e91670e71c27464c43fa93f747581340efa4fab5a"
+    },
+    {
+      "path": "references/installation-verification-plan.md",
+      "bytes": 23372,
+      "sha256": "383a9f4d03d0548af3ebfb5e4ce8d928d51b6c98c186a4af675d96667e22029c"
+    },
+    {
+      "path": "references/router-task-handoff-acceptance.md",
+      "bytes": 17147,
+      "sha256": "f8fbceaf9f2785e505a776386127d8b53d05944f25cd0a2045098761a366011d"
+    }
+  ]
+}
