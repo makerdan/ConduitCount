@@ -22,4 +22,6 @@ export interface CountSessionUpdate {
      * @items.maxLength 80
      */
   areaNames?: string[];
+  /** @maxItems 20 */
+  areaOrder?: string[];
 }

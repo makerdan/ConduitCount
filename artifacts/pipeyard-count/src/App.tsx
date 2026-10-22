@@ -5,7 +5,7 @@ import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Link, Redirect, Route, Router as WouterRouter, Switch, useLocation, useRoute } from 'wouter';
 import {
-  ArrowLeft, ArrowRight, BadgeCheck, Calculator, Check, ChevronDown, ChevronRight,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
   LogOut, Menu, Minus, Package, Plus, Printer, RotateCcw, Save, Search, ShieldCheck,
   Trash2, X
@@ -727,7 +727,7 @@ function SessionPage() {
   const [suppliedPickerOpen, setSuppliedPickerOpen] = useState(false);
   const [pickerError, setPickerError] = useState('');
   const [areaEditorOpen, setAreaEditorOpen] = useState(false);
-  const [areaDraft, setAreaDraft] = useState<string[]>([]);
+  const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string }>>([]);
   const [areaEditorError, setAreaEditorError] = useState('');
   const suppliedQuery = useListSuppliedCatalog({
     query: {
@@ -809,13 +809,22 @@ function SessionPage() {
     }, onError: () => setError('Could not reopen this session. Please try again.') });
   };
   const openAreaEditor = () => {
-    setAreaDraft(locations.filter(location => location.kind === 'area').map(location => location.name));
+    setAreaDraft(locations.filter(location => location.kind === 'area').map(location => ({ id: location.id, name: location.name })));
     setAreaEditorError('');
     setAreaEditorOpen(true);
   };
+  const moveAreaDraft = (index: number, offset: -1 | 1) => {
+    setAreaDraft(current => {
+      const targetIndex = index + offset;
+      if (targetIndex < 0 || targetIndex >= current.length || !current[index]?.id || !current[targetIndex]?.id) return current;
+      const next = [...current];
+      [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+      return next;
+    });
+  };
   const saveAreas = () => {
     if (!detail.data) return;
-    const names = areaDraft.map(name => name.trim());
+    const names = areaDraft.map(area => area.name.trim());
     if (names.some(name => !name)) {
       setAreaEditorError('Enter a name for each area before saving.');
       return;
@@ -831,7 +840,12 @@ function SessionPage() {
     setAreaEditorError('');
     updateSession.mutate({
       sessionId: id,
-      data: { title: detail.data.title, status: detail.data.status, areaNames: names },
+      data: {
+        title: detail.data.title,
+        status: detail.data.status,
+        areaNames: names,
+        areaOrder: areaDraft.filter(area => area.id !== null).map(area => area.id!),
+      },
     }, {
       onSuccess: async () => {
         await Promise.all([
@@ -871,10 +885,11 @@ function SessionPage() {
           </button>;
         })}</div>
       </section>
-      {areaEditorOpen && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename areas or add up to 20. Saved quantities stay with each area, and Primary location remains the final step.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((name, index) => {
-        const isExistingArea = index < locations.filter(location => location.kind === 'area').length;
-        return <div key={index} className="flex items-center gap-2"><span className="w-16 shrink-0 text-xs font-semibold text-[#69736d]">{isExistingArea ? `Area ${index + 1}` : 'New area'}</span><input value={name} maxLength={80} onChange={event => setAreaDraft(current => current.map((value, i) => i === index ? event.target.value : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-edit-area-${index}`}/>{!isExistingArea && <button type="button" aria-label={`Remove new area ${index + 1}`} disabled={updateSession.isPending} onClick={() => setAreaDraft(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 py-2 text-[#86594d] disabled:opacity-40" data-testid={`button-remove-new-area-${index}`}><X size={15}/></button>}</div>;
-      })}</div><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => setAreaDraft(current => [...current, ''])} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-session-area"><Plus size={14}/>Add area</button>{areaEditorError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{areaEditorError}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setAreaEditorOpen(false)} disabled={updateSession.isPending}>Cancel</Button><Button onClick={saveAreas} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-save-session-areas">{updateSession.isPending ? 'Saving…' : 'Save areas'}</Button></div></Modal>}
+      {areaEditorOpen && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename areas or add up to 20. Use the arrows to change the route. Saved quantities stay with each area, and Primary location remains the final step.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((area, index) => {
+        const isExistingArea = area.id !== null;
+        const existingAreaCount = areaDraft.filter(draft => draft.id !== null).length;
+        return <div key={area.id ?? `new-area-${index}`} className="flex items-center gap-2"><span className="w-16 shrink-0 text-xs font-semibold text-[#69736d]">{isExistingArea ? `Area ${index + 1}` : 'New area'}</span><input value={area.name} maxLength={80} onChange={event => setAreaDraft(current => current.map((value, i) => i === index ? { ...value, name: event.target.value } : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-edit-area-${index}`}/>{isExistingArea && <div className="flex gap-1"><button type="button" aria-label={`Move area ${index + 1} up`} disabled={index === 0 || updateSession.isPending} onClick={() => moveAreaDraft(index, -1)} className="rounded-md border border-[#d7d3c8] p-2 text-[#315e45] disabled:opacity-40" data-testid={`button-move-area-up-${index}`}><ArrowUp size={15}/></button><button type="button" aria-label={`Move area ${index + 1} down`} disabled={index >= existingAreaCount - 1 || updateSession.isPending} onClick={() => moveAreaDraft(index, 1)} className="rounded-md border border-[#d7d3c8] p-2 text-[#315e45] disabled:opacity-40" data-testid={`button-move-area-down-${index}`}><ArrowDown size={15}/></button></div>}{!isExistingArea && <button type="button" aria-label={`Remove new area ${index + 1}`} disabled={updateSession.isPending} onClick={() => setAreaDraft(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 py-2 text-[#86594d] disabled:opacity-40" data-testid={`button-remove-new-area-${index}`}><X size={15}/></button>}</div>;
+      })}</div><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => setAreaDraft(current => [...current, { id: null, name: '' }])} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-session-area"><Plus size={14}/>Add area</button>{areaEditorError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{areaEditorError}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setAreaEditorOpen(false)} disabled={updateSession.isPending}>Cancel</Button><Button onClick={saveAreas} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-save-session-areas">{updateSession.isPending ? 'Saving…' : 'Save areas'}</Button></div></Modal>}
       {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? detail.data.status === 'completed' ? <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={() => { setPickerError(''); setSuppliedPickerOpen(true); }}/> : <>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{locations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(locations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= locations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(locations[locationIndex + 1])} className="bg-[#315e45] text-white">{locationIndex === locations.length - 2 ? 'Continue to primary' : 'Next area'}<ArrowRight size={15}/></Button></div>}</div>
         <div className="space-y-4">{items.map(item => <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} existing={lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id))} sessionId={id} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} readOnly={detail.data?.status === 'completed'}/>)}</div>

@@ -287,6 +287,8 @@ export interface CountSessionUpdate {
      * @items.maxLength 80
      */
   areaNames?: string[];
+  /** @maxItems 20 */
+  areaOrder?: string[];
 }
 
 export interface LiftCount {
@@ -565,6 +567,7 @@ export type ImportSuppliedCatalogParams = {
  */
 userId?: TargetUserIdQueryParameter;
 };
+
 export type ListCountSessionsParams = {
 /**
  * Target account ID, honored only for a verified administrator

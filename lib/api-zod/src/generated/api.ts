@@ -474,13 +474,16 @@ export const updateCountSessionForAccountBodyAreaNamesItemMax = 80;
 
 export const updateCountSessionForAccountBodyAreaNamesMax = 20;
 
+export const updateCountSessionForAccountBodyAreaOrderMax = 20;
+
 
 
 export const UpdateCountSessionForAccountBody = zod.object({
   "title": zod.string().min(1).max(updateCountSessionForAccountBodyTitleMax),
   "status": zod.enum(['in_progress', 'completed']),
   "currentLocationId": zod.string().uuid().nullish(),
-  "areaNames": zod.array(zod.string().min(1).max(updateCountSessionForAccountBodyAreaNamesItemMax)).max(updateCountSessionForAccountBodyAreaNamesMax).optional()
+  "areaNames": zod.array(zod.string().min(1).max(updateCountSessionForAccountBodyAreaNamesItemMax)).max(updateCountSessionForAccountBodyAreaNamesMax).optional(),
+  "areaOrder": zod.array(zod.string().uuid()).max(updateCountSessionForAccountBodyAreaOrderMax).optional()
 })
 
 export const UpdateCountSessionForAccountResponse = zod.object({
@@ -959,7 +962,6 @@ export const GetYardWorkspacePrivateCopyResponse = zod.object({
   "photos": zod.number().int().min(getYardWorkspacePrivateCopyResponsePhotosMin),
   "imported": zod.boolean()
 })
-
 /**
  * Copies catalog items, saved count sessions, count lines, and protected photos without changing the private source. A workspace can receive this private source once.
  * @summary Copy the owner's private yard into the workspace

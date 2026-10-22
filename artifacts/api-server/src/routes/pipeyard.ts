@@ -1484,11 +1484,16 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       .for("update")
       .limit(1);
     if (!lockedSession) return { ok: false as const, error: "Count session not found", status: 404 as const };
-    if (parsed.data.areaNames !== undefined && lockedSession.status !== "in_progress") {
+    const areaUpdateRequested =
+      parsed.data.areaNames !== undefined || parsed.data.areaOrder !== undefined;
+    if (areaUpdateRequested && lockedSession.status !== "in_progress") {
       return { ok: false as const, error: "Completed count sessions are read-only", status: 409 as const };
     }
-    if (parsed.data.areaNames !== undefined && parsed.data.status !== "in_progress") {
+    if (areaUpdateRequested && parsed.data.status !== "in_progress") {
       return { ok: false as const, error: "Update areas before completing this count", status: 409 as const };
+    }
+    if (parsed.data.areaOrder !== undefined && parsed.data.areaNames === undefined) {
+      return { ok: false as const, error: "Area names are required when changing area order", status: 400 as const };
     }
     if (parsed.data.currentLocationId) {
       const [location] = await tx
@@ -1518,7 +1523,7 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
         .from(countLocationsTable)
         .where(eq(countLocationsTable.sessionId, existing.id))
         .orderBy(asc(countLocationsTable.position));
-      const plan = planCountAreaUpdate(locations, areaNames);
+      const plan = planCountAreaUpdate(locations, areaNames, parsed.data.areaOrder);
       if (!plan.ok) return { ...plan };
 
       // Keep every existing area and the primary row's stable ID. Moving the

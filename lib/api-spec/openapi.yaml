@@ -879,6 +879,10 @@ components:
           type: array
           maxItems: 20
           items: { type: string, minLength: 1, maxLength: 80 }
+        areaOrder:
+          type: array
+          maxItems: 20
+          items: { type: string, format: uuid }
     LiftCount:
       type: object
       required: [piecesPerLift, liftCount]

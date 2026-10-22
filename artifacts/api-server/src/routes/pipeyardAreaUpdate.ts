@@ -18,6 +18,7 @@ export type CountAreaUpdatePlan =
 export function planCountAreaUpdate(
   locations: SessionAreaLocation[],
   requestedNames: string[],
+  requestedAreaOrder?: string[],
 ): CountAreaUpdatePlan {
   const areaNames = requestedNames.map((name) => name.trim());
   if (
@@ -45,10 +46,24 @@ export function planCountAreaUpdate(
     };
   }
 
+  const areaOrder = requestedAreaOrder ?? areas.map((area) => area.id);
+  const areaIds = new Set(areas.map((area) => area.id));
+  if (
+    areaOrder.length !== areas.length ||
+    new Set(areaOrder).size !== areaOrder.length ||
+    areaOrder.some((id) => !areaIds.has(id))
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Area order must include each existing area exactly once",
+    };
+  }
+
   return {
     ok: true,
-    renamedAreas: areas.map((area, index) => ({
-      id: area.id,
+    renamedAreas: areaOrder.map((id, index) => ({
+      id,
       name: areaNames[index],
       position: index,
     })),
