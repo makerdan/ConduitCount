@@ -147,6 +147,14 @@ through a supported amendment.
 
 Replace the canonical skill file as a whole and update the pin in the same
 change. In-flight tasks keep the revision they were sealed under.
+Preserve an exact before snapshot and all historical revision/template/preflight
+and adopted compatibility mappings. Add the new revision's necessary mappings
+together; do not rewrite old seals, bindings or results. Inspect and reconcile
+each adopting project's follow-up instructions and durable project guidance with
+the rule below, within owner-authorized scope. Installation and matching pins
+are source maintenance, not proof of runtime acceptance or propagation to other
+projects. Platform refreshes may replace local default instructions; disclose
+that limit and retain the reconciliation rule in durable project guidance.
 
 ### Repairing the gate
 
@@ -190,6 +198,8 @@ sequence.
 3. **Provision and bind safely.** Use the verified project script to mint the
    unique ID and generate its plan/stubs with exactly one selected tier bound
    through the supported mechanism. Do not fabricate an ID or binding.
+   A native host reference that does not yet exist is not a provisioning
+   prerequisite. Keep permanent local identity separate from later host association.
 4. **Complete baseline declarations.** Include the following section in every plan,
    including when no failures are known:
 
@@ -226,6 +236,56 @@ Every plan must include this section, naming exactly one authorized tier:
 
 Replace `test-standard` with the chosen registered tier. Keep the rationale
 specific to the task.
+
+### Initial publication and separate association
+
+The order is preparation, permanent allocation, single-tier binding, complete
+declarations, sealing and local guards, initial native publication, separate
+association, applicable authorization, then execution preflight. Follow actual
+project entry points, not a universal API schema.
+
+- Inspect the supported publication route and its payload/size limits before
+  attempting creation. Initial publication must carry the admitted identity,
+  exact complete sealed content, revision/hash, tier and governing contract.
+  Do not fabricate a native reference or approval, publish a placeholder first,
+  truncate a contract, or substitute an unsupported route when delivery cannot fit.
+- Persist publication intent with expected revision/context before the
+  non-transactional host create. Creation is not authorization. Read the returned
+  reference from the actual host and obtain complete current readback, checking
+  project/task identity, exact title/content, revision, lifecycle and uniqueness
+  against retained associations. Search snippets and local exports are not readback.
+- Associate separately from the immutable specification and seal. Identical
+  association is idempotent; stale expected context, conflicting identities and
+  references already associated elsewhere must refuse. Association must not
+  silently reseal or approve. Revision-aware amendments retain the same identity:
+  use supported amendment, host update/readback and re-admission, not a second task.
+- A lost response, partial batch or interrupted create has an uncertain outcome.
+  Retain reservations and attempts across restart; do not blindly create again,
+  allocate replacements or permit execution. Discover candidates using retained
+  admitted IDs, then fetch full matching host records. Recover only an unambiguous
+  exact association; absent, multiple or incomplete evidence means stop and report
+  the unresolved outcome. A crash before create is not proof it is safe to retry.
+  Preserve registry history and existing quiescence/recovery protections.
+
+### Follow-up compatibility in adopting projects
+
+Ordinary follow-ups obey all applicable Unified requirements from planning and
+publication through authorization, execution and closure. Owner-directed gate
+maintenance retains its exception; never force gate work through its own admission.
+Inspect the host's dedicated follow-up instructions, actual capabilities and
+limits. Keep its required route, parent linkage, categories, duplicate avoidance,
+one-shot/batch limits and standalone-session restrictions.
+
+Admit every ordinary item before a batch call; check every complete payload fits
+before committing attempts and invoking the host once. Associate returned
+references only after complete exact readback, including applicable parent/category
+evidence. Partial or uncertain batches require per-item reconciliation without
+repeating the one-shot call. A general creation adapter does not establish support
+for the dedicated follow-up API. Missing capabilities or oversized sealed payloads
+block publication: report the specific limitation, do not invent fields, truncate
+content, use a pointer instead of required sealed bytes, or fall back to ordinary
+task creation. Distinguish disposable fake-host coverage and cooperative
+instruction from executable integration and live-host proof.
 
 ## Approval, revisions and amendments
 
@@ -294,6 +354,13 @@ plans; preparation/amendment is a separate explicit operation with recorded resu
 Document actual enforcement coverage. A local runner can deny its own dispatch;
 it does not thereby intercept Replit's Start button or all Agent file edits.
 An Agent-first preflight is cooperative instruction, not platform interception.
+Supported host-enabled dispatch must obtain fresh applicable host lifecycle and
+authorization evidence and recheck local admission before work. A JSON-only CLI
+without those capabilities must refuse; an Agent's earlier inspection or a local
+context file cannot manufacture trusted callbacks or approval receipts. If the
+required execution route is unavailable, report BLOCKED, not runtime acceptance.
+Recheck after coordination gaps; do not claim atomic host/editor interception
+unless the actual host provides and enforces it.
 If a supported amendment route is missing, report the exact prerequisite and use
 owner-directed gate repair where applicable—not in-place edits, invented authority
 or a blanket new reviewer/bootstrap requirement. Preserve historical contracts;

@@ -29,6 +29,21 @@ evidence. Do not manually assign IDs, edit sealed plans, switch tiers, treat a
 timeout as passing, or commit `.local/tasks/` archive state. These local checks
 do not intercept Replit's native Start control or arbitrary Agent edits.
 
+The current canonical contract pin is
+`ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b`; preserve
+the previous exact snapshot and all historical records when updating it. Before
+implementation or validation, inspect the current native task lifecycle,
+authorization, visible plan revision, and local sealed plan. This Agent-first
+preflight is cooperative, not a host hook. This project has no verified native
+task publication/full-readback/association/amendment or dispatch interface.
+Accordingly, `run-tier.mjs` refuses host dispatch after checking the local plan
+and task context; report host-dependent execution as `BLOCKED`. Do not treat
+local JSON, caller-provided environment variables, task proposals, or
+maintenance checks as native authorization, full readback, association, or a
+Failure Gate tier PASS. Use the dedicated follow-up proposal route only under
+its own instructions and limits; it is not ordinary task publication. Never
+blindly retry uncertain writes or retrofit historical native tasks.
+
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9

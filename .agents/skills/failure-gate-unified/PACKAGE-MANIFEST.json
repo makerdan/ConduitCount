@@ -1,15 +1,15 @@
 {
   "skill": "failure-gate-unified",
   "source": ".agents/skills/failure-gate-unified/SKILL.md",
-  "scope": "Canonical source is unchanged and enforced by the repository-local task planning and validation workflow.",
+  "scope": "Canonical source is pinned and locally enforced; host-native publication, association, lifecycle, authorization, and dispatch remain blocked without verified host interfaces.",
   "files": {
     "SKILL.md": {
-      "bytes": 22993,
-      "sha256": "2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22"
+      "bytes": 27694,
+      "sha256": "ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b"
     },
     "application-prompt.txt": {
-      "bytes": 1207,
-      "sha256": "6ccee5494d808a7ef5e09af05a1574b988a47f1b9683f9458ea8f19f7196ba31"
+      "bytes": 1768,
+      "sha256": "c9513f3b427bb150f14a06a1aa26c18f65730a3c6c9f3de6a10165d9ed68cb32"
     }
   }
 }

@@ -76,12 +76,42 @@ function provisionInput(overrides = {}) {
   };
 }
 
+async function withTaskContext(root, id, tier, overrides = {}) {
+  const previousTaskId = process.env.TASK_ID;
+  const previousPlan = process.env.TASK_PLAN_FILE;
+  process.env.TASK_ID = overrides.taskId ?? id;
+  process.env.TASK_PLAN_FILE =
+    overrides.planFile ?? `.local/tasks/${id}.md`;
+  try {
+    return await runTaskTier(root, id, tier);
+  } finally {
+    if (previousTaskId === undefined) delete process.env.TASK_ID;
+    else process.env.TASK_ID = previousTaskId;
+    if (previousPlan === undefined) delete process.env.TASK_PLAN_FILE;
+    else process.env.TASK_PLAN_FILE = previousPlan;
+  }
+}
+
 test("canonical pin and baseline catalog load as project-owned inputs", async (t) => {
   const root = await fixture(t);
   const contract = await readContract(root);
-  assert.match(contract.skillHash, /^[a-f0-9]{64}$/);
+  assert.equal(
+    contract.skillHash,
+    "ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b",
+  );
   assert.deepEqual(contract.baseline.entries, []);
   assert.equal(contract.tiers.tiers["test-heavy"].status, "unavailable");
+  const oldContract = await readFile(
+    path.join(
+      projectRoot,
+      "docs/validation/failure-gate/contracts/2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22.md",
+    ),
+    "utf8",
+  );
+  assert.equal(
+    createHash("sha256").update(oldContract).digest("hex"),
+    "2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22",
+  );
 });
 
 test("a later canonical pin update does not invalidate a sealed historical contract", async (t) => {
@@ -155,7 +185,53 @@ test("concurrent provisioning reserves distinct task IDs", async (t) => {
   await readSealedTask(root, second.id);
 });
 
-test("the documented provision, guard, and runner commands work end to end", async (t) => {
+test("an interrupted reservation remains consumed after a fresh provisioning process", async (t) => {
+  const root = await fixture(t);
+  const reservedId = "123e4567-e89b-42d3-a456-426614174000";
+  const recordsDir = path.join(root, "docs/validation/failure-gate/records");
+  await mkdir(recordsDir, { recursive: true });
+  const reservation = {
+    id: reservedId,
+    state: "RESERVED",
+    reservedAt: "2026-10-22T00:00:00.000Z",
+    skillRevision: "ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b",
+    tier: "test-standard",
+  };
+  const reservationPath = path.join(recordsDir, `${reservedId}.json`);
+  await writeFile(reservationPath, `${JSON.stringify(reservation, null, 2)}\n`);
+
+  const { stdout } = await execFileAsync(
+    process.execPath,
+    [
+      path.join(root, "scripts/failure-gate/new-plan.mjs"),
+      "--title",
+      "After restart",
+      "--objective",
+      "Confirm prior reservations remain consumed.",
+      "--scope",
+      "Isolated maintenance fixture.",
+      "--done",
+      "The new reservation is distinct from the interrupted one.",
+      "--tier",
+      "test-standard",
+      "--why",
+      "The registered standard workload covers this isolated fixture.",
+      "--baseline",
+      "none-known",
+    ],
+    { cwd: root, timeout: 10_000 },
+  );
+  const newId = stdout.match(/Admitted task ID: ([0-9a-f-]+)/)?.[1];
+  assert.ok(newId, stdout);
+  assert.notEqual(newId, reservedId);
+  assert.deepEqual(
+    JSON.parse(await readFile(reservationPath, "utf8")),
+    reservation,
+  );
+  await assert.rejects(readSealedTask(root, reservedId), /RESERVED, not admitted/);
+});
+
+test("provisioning and guards work across processes, while host dispatch refuses unsupported access", async (t) => {
   const root = await fixture(t);
   const tiersPath = path.join(root, "docs/validation/tiers.json");
   const tiers = JSON.parse(await readFile(tiersPath, "utf8"));
@@ -195,12 +271,32 @@ test("the documented provision, guard, and runner commands work end to end", asy
     { cwd: root, timeout: 10_000 },
   );
   assert.match(guardOutput, /PLAN GUARD PASS/);
-  const { stdout: runOutput } = await execFileAsync(
-    process.execPath,
-    [path.join(scriptDir, "run-tier.mjs"), id, "--tier", "test-standard"],
-    { cwd: root, timeout: 10_000 },
+  await assert.rejects(
+    execFileAsync(
+      process.execPath,
+      [path.join(scriptDir, "run-tier.mjs"), id, "--tier", "test-standard"],
+      {
+        cwd: root,
+        timeout: 10_000,
+        env: {
+          ...process.env,
+          TASK_ID: id,
+          TASK_PLAN_FILE: `.local/tasks/${id}.md`,
+        },
+      },
+    ),
+    (error) => {
+      assert.match(error.stderr, /Host task dispatch BLOCKED/);
+      assert.match(error.stderr, /no validation workload was started/);
+      return true;
+    },
   );
-  assert.match(runOutput, /Failure Gate PASS/);
+  const localHarnessResult = await withTaskContext(
+    root,
+    id,
+    "test-standard",
+  );
+  assert.equal(localHarnessResult.result.completionState, "PASS");
   const { stdout: amendOutput } = await execFileAsync(
     process.execPath,
     [
@@ -340,7 +436,7 @@ test("wrong-tier execution is blocked and records a state without running a work
   ];
   await writeFile(tiersPath, JSON.stringify(tiers));
   const created = await provisionTask(root, provisionInput());
-  const { result, evidencePath } = await runTaskTier(
+  const { result, evidencePath } = await withTaskContext(
     root,
     created.id,
     "test-fast",
@@ -350,6 +446,31 @@ test("wrong-tier execution is blocked and records a state without running a work
   const evidence = JSON.parse(await readFile(evidencePath, "utf8"));
   assert.equal(evidence.completionState, "BLOCKED");
   assert.equal(evidence.executed, false);
+});
+
+test("stale task identity or plan context is blocked before workload execution", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput());
+  const { result, evidencePath } = await withTaskContext(
+    root,
+    created.id,
+    "test-standard",
+    { taskId: "stale-task-id" },
+  );
+  assert.equal(result.completionState, "BLOCKED");
+  assert.equal(result.outcome, "PLAN_CONTEXT_MISMATCH");
+  assert.equal(result.executed, false);
+  const evidence = JSON.parse(await readFile(evidencePath, "utf8"));
+  assert.equal(evidence.executed, false);
+  const stalePlan = await withTaskContext(
+    root,
+    created.id,
+    "test-standard",
+    { planFile: `.local/tasks/${created.id}-stale.md` },
+  );
+  assert.equal(stalePlan.result.completionState, "BLOCKED");
+  assert.equal(stalePlan.result.outcome, "PLAN_CONTEXT_MISMATCH");
+  assert.equal(stalePlan.result.executed, false);
 });
 
 test("a second simultaneous run is blocked without changing the active run state", async (t) => {
@@ -369,7 +490,7 @@ test("a second simultaneous run is blocked without changing the active run state
     path.join(lockDir, `${created.id}.lock`),
     JSON.stringify({ pid: 99999999, taskId: created.id }),
   );
-  const result = await runTaskTier(root, created.id, "test-standard");
+  const result = await withTaskContext(root, created.id, "test-standard");
   assert.equal(result.result.completionState, "BLOCKED");
   assert.equal(result.result.executed, false);
   assert.match(result.result.message, /already active or its lock needs owner repair/);
@@ -392,7 +513,7 @@ test("amendments preserve old plan, binding, evidence, and rationale", async (t)
   await writeFile(tiersPath, JSON.stringify(tiers));
   const created = await provisionTask(root, provisionInput());
   const first = await readSealedTask(root, created.id);
-  const oldEvidence = await runTaskTier(root, created.id, "test-standard");
+  const oldEvidence = await withTaskContext(root, created.id, "test-standard");
   assert.equal(oldEvidence.result.completionState, "PASS");
 
   const amendment = await amendTask(root, created.id, {
@@ -423,9 +544,9 @@ test("amendments preserve old plan, binding, evidence, and rationale", async (t)
     current.record.amendmentHistory[0].rationale,
     "The task now includes package build output.",
   );
-  const wrongTier = await runTaskTier(root, created.id, "test-standard");
+  const wrongTier = await withTaskContext(root, created.id, "test-standard");
   assert.equal(wrongTier.result.completionState, "BLOCKED");
-  const amendedRun = await runTaskTier(
+  const amendedRun = await withTaskContext(
     root,
     created.id,
     "test-standard-plus",
@@ -464,7 +585,7 @@ test("bound workload results map to explicit PASS and FAIL states", async (t) =>
   ];
   await writeFile(tiersPath, JSON.stringify(tiers));
   const passed = await provisionTask(root, provisionInput());
-  const passResult = await runTaskTier(root, passed.id, "test-standard");
+  const passResult = await withTaskContext(root, passed.id, "test-standard");
   assert.equal(passResult.result.completionState, "PASS");
   assert.equal(passResult.result.outcome, "PASSED");
 
@@ -475,7 +596,7 @@ test("bound workload results map to explicit PASS and FAIL states", async (t) =>
   ];
   await writeFile(tiersPath, JSON.stringify(tiers));
   const failed = await provisionTask(root, provisionInput());
-  const failResult = await runTaskTier(root, failed.id, "test-standard");
+  const failResult = await withTaskContext(root, failed.id, "test-standard");
   assert.equal(failResult.result.completionState, "FAIL");
   assert.equal(failResult.result.exitCode, 7);
 });
@@ -492,7 +613,7 @@ test("workload timeout is bounded and cannot be reported as PASS", async (t) => 
   tiers.tiers["test-standard"].timeoutMs = 1000;
   await writeFile(tiersPath, JSON.stringify(tiers));
   const created = await provisionTask(root, provisionInput());
-  const result = await runTaskTier(root, created.id, "test-standard");
+  const result = await withTaskContext(root, created.id, "test-standard");
   assert.equal(result.result.completionState, "FAIL");
   assert.equal(result.result.outcome, "TIMED_OUT");
 });

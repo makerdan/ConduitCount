@@ -174,6 +174,23 @@ export async function runTaskTier(root, id, tier) {
     return { result, evidencePath };
   }
   try {
+    const expectedPlan = path.resolve(root, record.localPlanPath);
+    const suppliedPlan = process.env.TASK_PLAN_FILE
+      ? path.resolve(root, process.env.TASK_PLAN_FILE)
+      : null;
+    if (process.env.TASK_ID !== id || suppliedPlan !== expectedPlan) {
+      const result = {
+        startedAt: new Date().toISOString(),
+        durationMs: 0,
+        exitCode: null,
+        outcome: "PLAN_CONTEXT_MISMATCH",
+        completionState: "BLOCKED",
+        message: `Task context must name TASK_ID=${id} and TASK_PLAN_FILE=${expectedPlan}; supplied TASK_ID=${process.env.TASK_ID ?? "missing"} and TASK_PLAN_FILE=${suppliedPlan ?? "missing"}.`,
+        executed: false,
+      };
+      const evidencePath = await persistResult(root, recordPath, record, result);
+      return { result, evidencePath };
+    }
     if (tier !== record.validation.tier) {
       const result = {
         startedAt: new Date().toISOString(),
@@ -186,23 +203,6 @@ export async function runTaskTier(root, id, tier) {
       };
       const evidencePath = await persistResult(root, recordPath, record, result);
       return { result, evidencePath };
-    }
-    if (process.env.TASK_PLAN_FILE) {
-      const supplied = path.resolve(root, process.env.TASK_PLAN_FILE);
-      const expected = path.resolve(root, record.localPlanPath);
-      if (supplied !== expected) {
-        const result = {
-          startedAt: new Date().toISOString(),
-          durationMs: 0,
-          exitCode: null,
-          outcome: "PLAN_CONTEXT_MISMATCH",
-          completionState: "BLOCKED",
-          message: `TASK_PLAN_FILE points to ${supplied}, expected ${expected}.`,
-          executed: false,
-        };
-        const evidencePath = await persistResult(root, recordPath, record, result);
-        return { result, evidencePath };
-      }
     }
     const result = await runCommand(root, record);
     const evidencePath = await persistResult(root, recordPath, record, result);
@@ -219,12 +219,19 @@ async function main() {
     path.dirname(fileURLToPath(import.meta.url)),
     "../..",
   );
-  const { result, evidencePath } = await runTaskTier(root, id, tier);
-  console.log(
-    `Failure Gate ${result.completionState}: ${id} / ${tier} — ${result.message}`,
+  await readSealedTask(root, id);
+  const expectedPlan = path.resolve(root, `.local/tasks/${id}.md`);
+  const suppliedPlan = process.env.TASK_PLAN_FILE
+    ? path.resolve(root, process.env.TASK_PLAN_FILE)
+    : null;
+  if (process.env.TASK_ID !== id || suppliedPlan !== expectedPlan) {
+    throw new GateError(
+      `Task context mismatch: expected TASK_ID=${id} and TASK_PLAN_FILE=${expectedPlan}; supplied TASK_ID=${process.env.TASK_ID ?? "missing"} and TASK_PLAN_FILE=${suppliedPlan ?? "missing"}.`,
+    );
+  }
+  throw new GateError(
+    `Host task dispatch BLOCKED for ${id}: no verified host interface is available to confirm the current task lifecycle, authorization, native revision, or association. The local sealed-plan checks do not provide that evidence; no validation workload was started.`,
   );
-  console.log(`Evidence: ${path.relative(root, evidencePath)}`);
-  if (result.completionState !== "PASS") process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
