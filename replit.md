@@ -17,6 +17,16 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Task planning and validation
 
+`pnpm run skills:audit` is an optional, read-only diagnostic, never a task
+admission, completion, build, or CI gate. Do not make its findings block future
+tasks. Missing package manifests are warnings with integrity unverified;
+hash mismatches, missing declared files, and other integrity problems remain
+reported errors, not passing checks. The command exits successfully even when
+it reports findings or cannot complete its scan; read its output rather than
+treating exit status as proof of integrity. No manifest is required merely to
+install an authorized exact-source skill package. This policy does not waive
+other validation or the Failure Gate's own contract-pin checks.
+
 Failure Gate Unified is active for project task planning and validation. Follow
 `.agents/skills/failure-gate-unified/SKILL.md` as the canonical contract and
 `docs/validation/failure-gate/README.md` for this repository's supported

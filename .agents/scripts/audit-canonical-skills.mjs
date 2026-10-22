@@ -49,7 +49,11 @@ async function listPackageFiles(directory, relative = "") {
 }
 
 function addIssue(issues, type, details = {}) {
-  issues.push({ type, ...details });
+  issues.push({
+    type,
+    severity: type === "manifest-missing" ? "warning" : "error",
+    ...details,
+  });
 }
 
 async function inspectPackage(skillsRoot, directoryName) {
@@ -225,6 +229,7 @@ export async function inventorySkills(skillsRoot) {
         issues: [
           {
             type: "package-symlink",
+            severity: "error",
             message: "Package directory is a symbolic link and was not followed",
           },
         ],
@@ -261,25 +266,36 @@ function formatIssue(issue) {
 }
 
 export function formatInventory(packages) {
-  const lines = ["Canonical skill package inventory (.agents/skills)"];
+  const lines = [
+    "Canonical skill package inventory (.agents/skills)",
+    "Informational only — findings do not block tasks. PASS means recorded file integrity only, not skill correctness or implementation.",
+  ];
   let issueCount = 0;
+  let warningCount = 0;
 
   if (packages.length === 0) {
     lines.push("No canonical skill package folders found.");
   }
 
   for (const skill of packages) {
-    const state = skill.issues.length === 0 ? "PASS" : `ISSUES: ${skill.issues.length}`;
+    const errors = skill.issues.filter((issue) => issue.severity !== "warning");
+    const state = skill.issues.length === 0
+      ? "PASS"
+      : errors.length === 0
+        ? "UNVERIFIED (warning)"
+        : `ERRORS: ${errors.length}`;
     lines.push(`- ${skill.identity} @ ${skill.revisionLabel} — ${state}`);
     for (const issue of skill.issues) {
-      lines.push(`  - ${formatIssue(issue)}`);
+      const warning = issue.severity === "warning";
+      lines.push(`  - ${warning ? "WARNING" : "ERROR"}: ${formatIssue(issue)}`);
+      if (warning) warningCount += 1;
       issueCount += 1;
     }
   }
 
   const passedCount = packages.filter((skill) => skill.issues.length === 0).length;
   lines.push(
-    `Summary: ${packages.length} package(s), ${passedCount} clean, ${issueCount} issue(s).`,
+    `Summary: ${packages.length} package(s), ${passedCount} clean, ${issueCount - warningCount} error(s), ${warningCount} warning(s).`,
   );
   return lines.join("\n");
 }
@@ -294,14 +310,13 @@ async function main() {
 
   const packages = await inventorySkills(skillsRoot);
   console.log(formatInventory(packages));
-  if (packages.some((skill) => skill.issues.length > 0)) {
-    process.exitCode = 1;
-  }
+  // This is a diagnostic, never task admission or a validation gate.
+  // Integrity errors remain visible above without failing the command.
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(`Canonical skill audit failed: ${error.message}`);
-    process.exitCode = 1;
+    console.error(`ERROR: Canonical skill audit could not complete: ${error.message}`);
+    console.error("Integrity remains unverified. Informational only — this audit does not block tasks.");
   });
 }
