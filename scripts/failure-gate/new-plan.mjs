@@ -2,6 +2,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GateError, provisionTask } from "./core.mjs";
+import { RegressionGuardError, validateRegressionGuard } from "./regression-guard.mjs";
 
 function parseArgs(args) {
   const values = {};
@@ -12,6 +13,16 @@ function parseArgs(args) {
       const value = args[++i];
       if (!value) throw new GateError("--baseline requires a value.");
       baselineDeclarations.push(value);
+      continue;
+    }
+    if (arg === "--regression-guard") {
+      const value = args[++i];
+      if (!value) throw new GateError("--regression-guard requires a JSON value.");
+      try {
+        values.regressionGuard = JSON.parse(value);
+      } catch (error) {
+        throw new GateError(`--regression-guard must be valid JSON: ${error.message}`);
+      }
       continue;
     }
     if (!arg.startsWith("--")) {
@@ -33,7 +44,18 @@ async function main() {
     path.dirname(fileURLToPath(import.meta.url)),
     "../..",
   );
-  const result = await provisionTask(root, parseArgs(process.argv.slice(2)));
+  const input = parseArgs(process.argv.slice(2));
+  try {
+    input.regressionGuard = validateRegressionGuard(input.regressionGuard);
+  } catch (error) {
+    if (error instanceof RegressionGuardError) {
+      throw new GateError(error.message);
+    }
+    throw error;
+  }
+  const result = await provisionTask(root, input, {
+    beforePublish: ({ announcement }) => console.log(announcement),
+  });
   console.log(`Admitted task ID: ${result.id}`);
   console.log(`Working plan: ${result.planPath}`);
   console.log(`Durable sealed plan: ${result.durablePlanPath}`);

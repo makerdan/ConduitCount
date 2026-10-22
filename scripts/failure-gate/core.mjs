@@ -8,6 +8,12 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import {
+  RegressionGuardError,
+  renderRegressionGuardAnnouncement,
+  renderRegressionGuardSection,
+  validateRegressionGuard,
+} from "./regression-guard.mjs";
 
 export const TIERS = [
   "test-fast",
@@ -22,6 +28,9 @@ export const pinPath =
 export const tiersPath = "docs/validation/tiers.json";
 export const baselinePath = "docs/validation/failure-baseline.json";
 export const stateRoot = "docs/validation/failure-gate";
+export const regressionGuardPath = ".agents/skills/regression-guard/SKILL.md";
+export const regressionGuardCutoverPath =
+  "docs/validation/regression-guard/cutover.json";
 
 export class GateError extends Error {
   constructor(message, state = "BLOCKED") {
@@ -79,7 +88,8 @@ async function readJson(root, relativePath, label) {
 }
 
 export async function readContract(root) {
-  const [skill, pin, tiers, baseline] = await Promise.all([
+  const [skill, pin, tiers, baseline, regressionGuardSkill, regressionGuardCutover] =
+    await Promise.all([
     readFile(path.join(root, canonicalSkillPath), "utf8").catch((error) => {
       throw new GateError(
         `Canonical Failure Gate source missing at ${canonicalSkillPath}: ${error.message}. Restore the installed canonical source.`,
@@ -88,6 +98,12 @@ export async function readContract(root) {
     readJson(root, pinPath, "canonical skill pin"),
     readJson(root, tiersPath, "validation tier catalog"),
     readJson(root, baselinePath, "failure baseline catalog"),
+    readFile(path.join(root, regressionGuardPath), "utf8").catch((error) => {
+      throw new GateError(
+        `Canonical Regression Guard source missing at ${regressionGuardPath}: ${error.message}. Restore the installed canonical source.`,
+      );
+    }),
+    readJson(root, regressionGuardCutoverPath, "Regression Guard cutover record"),
   ]);
 
   const actualSkillHash = sha256(skill);
@@ -146,7 +162,35 @@ export async function readContract(root) {
       `${baselinePath} contains duplicate entry IDs. Make each baseline record uniquely addressable.`,
     );
   }
-  return { skill, skillHash: actualSkillHash, tiers, baseline };
+  if (
+    regressionGuardCutover?.schemaVersion !== 1 ||
+    regressionGuardCutover.skill !== "regression-guard" ||
+    regressionGuardCutover.source !== regressionGuardPath ||
+    !/^[a-f0-9]{64}$/.test(regressionGuardCutover.adoptedRevision ?? "") ||
+    typeof regressionGuardCutover.adoptedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(regressionGuardCutover.adoptedAt) ||
+    !Array.isArray(regressionGuardCutover.legacyTaskIds) ||
+    regressionGuardCutover.legacyTaskIds.some(
+      (id) =>
+        typeof id !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
+    ) ||
+    new Set(regressionGuardCutover.legacyTaskIds).size !==
+      regressionGuardCutover.legacyTaskIds.length
+  ) {
+    throw new GateError(
+      `${regressionGuardCutoverPath} must contain a valid schemaVersion 1 adoption record and explicit legacy task-ID mappings. Missing metadata is not treated as proof of historical applicability.`,
+    );
+  }
+  return {
+    skill,
+    skillHash: actualSkillHash,
+    tiers,
+    baseline,
+    regressionGuardSkill,
+    regressionGuardHash: sha256(regressionGuardSkill),
+    regressionGuardCutover,
+  };
 }
 
 export function getRegisteredTier(tierCatalog, name) {
@@ -207,6 +251,8 @@ function sealedPayload(record) {
     validation: record.validation,
     baselineEntries: record.baselineEntries,
     draft: record.draft,
+    regressionGuardRevision: record.regressionGuardRevision,
+    regressionGuard: record.regressionGuard,
     amendmentHistory: record.amendmentHistory,
   });
 }
@@ -259,6 +305,8 @@ export function renderPlan({
   tier,
   why,
   baselineDeclarations,
+  regressionGuard,
+  regressionGuardRevision,
 }) {
   const baselineSection =
     baselineDeclarations.length === 0
@@ -271,11 +319,20 @@ export function renderPlan({
           .join("\n\n") +
         "\n\n**Flaky-test rule:** A passing retry establishes intermittency, not pre-existing provenance.";
   const invocation = `node scripts/failure-gate/run-tier.mjs ${id} --tier ${tierName}`;
+  const regressionGuardSection =
+    renderRegressionGuardSection(regressionGuard);
+  const regressionGuardClassification = [
+    regressionGuard.form,
+    ...regressionGuard.classification,
+  ].join("; ");
 
   return `# ${escapeMarkdown(title)}
 
 **Unified task ID:** \`${id}\`
 **Canonical skill revision:** \`${"sha256:"}${"(sealed by the provisioner)"}\`
+**Regression Guard revision:** \`sha256:${regressionGuardRevision}\`
+**Regression Guard classification:** \`${escapeMarkdown(regressionGuardClassification)}\`
+**Classification rationale:** ${escapeMarkdown(regressionGuard.rationale)}
 
 ## What & Why
 ${escapeMarkdown(objective)}
@@ -294,6 +351,7 @@ ${baselineSection}
 **Why:** ${escapeMarkdown(why)}
 **Coverage evidence:** \`${tier.definition}\`; ${escapeMarkdown(tier.coverage)} Supported invocation: \`${invocation}\`.
 **Do not switch tiers:** This task ID is strictly bound to this tier. Other tiers will block execution; use \`node scripts/failure-gate/amend-plan.mjs ${id} --reason "..." --tier <registered-tier> --why "coverage rationale"\` for an authorized tier change. The amendment creates a new sealed revision and preserves the old binding and evidence.
+${regressionGuardSection ? `\n${regressionGuardSection}\n` : ""}
 
 ## Execution boundary
 Run only after the relevant work is authorized through the project's normal task workflow. The local gate guards its own plans and runner; it does not intercept Replit's native Start button or arbitrary Agent edits.
@@ -372,13 +430,28 @@ async function persistContractSnapshot(root, skillHash, skill) {
   }
 }
 
-export async function provisionTask(root, input) {
-  const { skill, skillHash, tiers, baseline } = await readContract(root);
+export async function provisionTask(root, input, { beforePublish } = {}) {
+  const {
+    skill,
+    skillHash,
+    tiers,
+    baseline,
+    regressionGuardHash,
+  } = await readContract(root);
   const tier = getRegisteredTier(tiers, input.tier);
   const declarations = resolveBaselineDeclarations(
     baseline,
     input.baselineDeclarations,
   );
+  let regressionGuard;
+  try {
+    regressionGuard = validateRegressionGuard(input.regressionGuard);
+  } catch (error) {
+    if (error instanceof RegressionGuardError) {
+      throw new GateError(error.message);
+    }
+    throw error;
+  }
   await persistContractSnapshot(root, skillHash, skill);
   for (const [key, label] of [
     ["title", "title"],
@@ -407,6 +480,7 @@ export async function provisionTask(root, input) {
     state: "RESERVED",
     reservedAt: new Date().toISOString(),
     skillRevision: skillHash,
+    regressionGuardRevision: regressionGuardHash,
     tier: input.tier,
   };
   let handle;
@@ -430,6 +504,8 @@ export async function provisionTask(root, input) {
       tierName: input.tier,
       tier,
       baselineDeclarations: declarations,
+      regressionGuard,
+      regressionGuardRevision: regressionGuardHash,
     });
     plan = plan.replace(
       "**Canonical skill revision:** `sha256:(sealed by the provisioner)`",
@@ -443,6 +519,13 @@ export async function provisionTask(root, input) {
       plan,
       contract: { skillHash, tiers, baseline },
       expectedTier: input.tier,
+      regressionGuard,
+      regressionGuardRevision: regressionGuardHash,
+    });
+    await beforePublish?.({
+      id,
+      regressionGuard,
+      announcement: renderRegressionGuardAnnouncement(regressionGuard),
     });
     await atomicWrite(localPlanPath, plan);
     await atomicWrite(durablePlanPath, plan);
@@ -462,6 +545,8 @@ export async function provisionTask(root, input) {
         timeoutMs: tier.timeoutMs,
         rationale: escapeMarkdown(input.why),
       },
+      regressionGuardRevision: regressionGuardHash,
+      regressionGuard,
       baselineEntries: declarations.map(({ entry, ownership }) => ({
         id: entry.id,
         ownership,
@@ -475,6 +560,7 @@ export async function provisionTask(root, input) {
         scope: input.scope,
         done: input.done,
         why: input.why,
+        regressionGuard,
         baselineDeclarations: declarations.map(
           ({ entry, ownership }) => `${ownership}:${entry.id}`,
         ),
@@ -511,6 +597,9 @@ export function validatePlanText({
   contract,
   expectedTier,
   record,
+  regressionGuard,
+  regressionGuardRevision,
+  requireRegressionGuard = true,
 }) {
   const matches = [...plan.matchAll(/^## Validation\s*$/gm)];
   if (matches.length !== 1) {
@@ -615,6 +704,64 @@ export function validatePlanText({
       `Plan ${id} is missing its wrong-tier rejection declaration.`,
     );
   }
+  const guard = regressionGuard ?? record?.regressionGuard;
+  const guardRevision =
+    regressionGuardRevision ?? record?.regressionGuardRevision;
+  if (!guard && !guardRevision && !requireRegressionGuard) return;
+  if (!guard || !/^[a-f0-9]{64}$/.test(guardRevision ?? "")) {
+    throw new GateError(
+      `Plan ${id} is missing a revision-bound Regression Guard declaration.`,
+    );
+  }
+  let validGuard;
+  try {
+    validGuard = validateRegressionGuard(guard);
+  } catch (error) {
+    if (error instanceof RegressionGuardError) {
+      throw new GateError(
+        `Plan ${id} has an invalid Regression Guard declaration: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+  const declaredGuardRevision = plan.match(
+    /^\*\*Regression Guard revision:\*\*\s+`sha256:([a-f0-9]{64})`$/m,
+  )?.[1];
+  const expectedClassification = [
+    validGuard.form,
+    ...validGuard.classification,
+  ].join("; ");
+  if (
+    declaredGuardRevision !== guardRevision ||
+    !plan.includes(
+      `**Regression Guard classification:** \`${expectedClassification}\``,
+    ) ||
+    !plan.includes(
+      `**Classification rationale:** ${escapeMarkdown(validGuard.rationale)}`,
+    )
+  ) {
+    throw new GateError(
+      `Plan ${id} has a Regression Guard metadata/revision mismatch. Restore the sealed plan or use the supported amendment route.`,
+    );
+  }
+  const guardHeadings = [
+    ...plan.matchAll(/^## Regression Guard\s*$/gm),
+  ];
+  const expectedSection = renderRegressionGuardSection(validGuard);
+  if (validGuard.form === "excluded") {
+    if (guardHeadings.length !== 0) {
+      throw new GateError(
+        `Plan ${id} declares excluded work but also contains a Regression Guard section. Resolve the contradictory classification.`,
+      );
+    }
+  } else if (
+    guardHeadings.length !== 1 ||
+    !plan.includes(expectedSection)
+  ) {
+    throw new GateError(
+      `Plan ${id} must contain exactly one complete Regression Guard section matching its sealed declaration.`,
+    );
+  }
 }
 
 export async function readSealedTask(root, id, { allowCatalogDrift = false } = {}) {
@@ -641,6 +788,24 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
     );
   }
   const contract = await readContract(root);
+  const legacyRegressionGuardRecord =
+    !record.regressionGuardRevision &&
+    contract.regressionGuardCutover.legacyTaskIds.includes(id);
+  if (!record.regressionGuardRevision && !legacyRegressionGuardRecord) {
+    throw new GateError(
+      `Task ${id} has no Regression Guard revision and is not listed in the explicit cutover record. Preserve the record and reconcile its governing revision; missing metadata alone is not historical evidence.`,
+    );
+  }
+  if (record.regressionGuardRevision) {
+    if (
+      !/^[a-f0-9]{64}$/.test(record.regressionGuardRevision) ||
+      !record.regressionGuard
+    ) {
+      throw new GateError(
+        `Task ${id} has incomplete Regression Guard revision metadata. Preserve its history and reconcile the record through owner-directed maintenance.`,
+      );
+    }
+  }
   if (!allowCatalogDrift) {
     const currentTier = getRegisteredTier(
       contract.tiers,
@@ -747,6 +912,7 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
     contract: planContract,
     expectedTier: record.validation?.tier,
     record,
+    requireRegressionGuard: !legacyRegressionGuardRecord,
   });
   return { record, contract, plan, recordPath, planPath };
 }

@@ -2,6 +2,10 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { amendTask, GateError } from "./core.mjs";
+import {
+  RegressionGuardError,
+  validateRegressionGuard,
+} from "./regression-guard.mjs";
 
 function parseArgs(args) {
   const [id, ...options] = args;
@@ -26,6 +30,12 @@ function parseArgs(args) {
     if (!value) throw new GateError(`${arg} requires a value.`);
     if (key === "baseline") {
       values.baselineDeclarations.push(value);
+    } else if (key === "regression-guard") {
+      try {
+        values.regressionGuard = JSON.parse(value);
+      } catch (error) {
+        throw new GateError(`--regression-guard must be valid JSON: ${error.message}`);
+      }
     } else if (allowed.includes(key)) {
       values[key] = value;
     } else {
@@ -41,7 +51,19 @@ async function main() {
     "../..",
   );
   const { id, ...input } = parseArgs(process.argv.slice(2));
-  const result = await amendTask(root, id, input);
+  if (input.regressionGuard) {
+    try {
+      input.regressionGuard = validateRegressionGuard(input.regressionGuard);
+    } catch (error) {
+      if (error instanceof RegressionGuardError) {
+        throw new GateError(error.message);
+      }
+      throw error;
+    }
+  }
+  const result = await amendTask(root, id, input, {
+    beforePublish: ({ announcement }) => console.log(announcement),
+  });
   console.log(`Amended task ID: ${result.id}`);
   console.log(`New sealed revision: ${result.revision}`);
   console.log(`Bound tier: ${result.tier}`);
