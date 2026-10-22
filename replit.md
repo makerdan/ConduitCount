@@ -68,6 +68,43 @@ Failure Gate tier PASS. Use the dedicated follow-up proposal route only under
 its own instructions and limits; it is not ordinary task publication. Never
 blindly retry uncertain writes or retrofit historical native tasks.
 
+## Regression Guard
+
+Apply the canonical `.agents/skills/regression-guard/SKILL.md` to new work.
+Before implementation—including the executing Agent's first action after Start—
+inspect the actual scope, current authorization, admitted plan/revision and guard.
+Classify by substance, including every material component of mixed work; titles,
+filenames and an exclusion elsewhere in a document do not establish eligibility.
+The checker verifies declaration structure, not semantic adequacy. The Agent must
+review the triggering scenario, affected boundary, detecting assertion, and actual
+coverage of the assigned workload. A test path may be planned before it exists;
+delivery must identify the actual case and observed assertion.
+
+New local plans require `--regression-guard` JSON. Qualifying plans contain exactly
+one `## Regression Guard` section: normal coverage, a factually supported permitted
+N/A, or genuinely pure-test-only self-satisfaction. Wholly excluded work records
+its classification/rationale without that section. Deferral is blocked while
+committed follow-up scope and approval cannot be verified through a genuine host
+interface; a pasted reference or approval claim cannot waive coverage.
+
+Automatically prepare missing declarations through the supported creation or
+amendment route where existing authorization covers the scope. Scope-changing
+amendments require an explicit reassessed guard. If a gap appears mid-task, pause
+affected work, preserve observations, check no conflicting run is active, and amend
+before resuming. Renew approval only for uncovered scope; never claim retroactive
+authorization. Keep native descriptions and local sealed revisions consistent.
+Validation must not rewrite or restore plan files. Missing local copies require
+an explicit exact restoration. Historical records retain their governing revision;
+never retrofit archives or infer grandfathering from absent metadata.
+
+Maintain the required revision-bound requirement-to-delivery handoff outside the
+sealed plan, linking each recurrence/exception to actual files, cases, assertions,
+tested target, results and gaps. Separate read-only verification is **not selected**
+unless explicitly requested or already required; do not create a verifier task.
+See `docs/validation/regression-guard/README.md` for project routes and delivery
+instructions. These are cooperative Agent-first controls, not native Start or
+platform-completion interception. Do not change tier workloads to fit a guard.
+
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9

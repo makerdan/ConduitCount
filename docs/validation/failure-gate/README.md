@@ -52,9 +52,15 @@ normal form with `classification`, `rationale`, and `risks` entries containing
 Regression Guard and `scripts/failure-gate/regression-guard.mjs` define permitted
 forms and their exact inputs. Missing, malformed, placeholder or invalid
 declarations are rejected before reservation. Amendments preserve the existing
-declaration unless `--regression-guard '<complete JSON>'` replaces it; candidates
+declaration for unchanged scope unless `--regression-guard '<complete JSON>'`
+replaces it; scope-changing amendments require an explicit reassessed declaration.
+An unchanged declaration retains its governing revision. Candidates
 are checked before any admitted revision changes. An authorized amendment records
 the old/new declarations and governing revisions.
+Guards are read-only: a missing local plan copy must be explicitly restored from
+its exact durable revision, not regenerated during validation.
+The full operating and handoff guide is
+[`../regression-guard/README.md`](../regression-guard/README.md).
 
 The explicit Regression Guard adoption record is
 `docs/validation/regression-guard/cutover.json`. It pins the installed canonical

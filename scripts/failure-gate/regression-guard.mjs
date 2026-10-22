@@ -108,7 +108,7 @@ function validateRisks(risks, classification) {
   }
 }
 
-export function validateRegressionGuard(guard, { allowDeferred = false } = {}) {
+export function validateRegressionGuard(guard) {
   if (!guard || typeof guard !== "object" || Array.isArray(guard)) {
     throw new RegressionGuardError(
       "A Regression Guard declaration object is required.",
@@ -212,11 +212,9 @@ export function validateRegressionGuard(guard, { allowDeferred = false } = {}) {
     ]) {
       assertText(guard.followUp[field], `Deferred follow-up ${field}`);
     }
-    if (!allowDeferred) {
-      throw new RegressionGuardError(
-        "Deferral admission is blocked: this project has no verified host route to confirm the follow-up is committed, in scope, and approved. Do not treat a local reference or proposed follow-up as verified.",
-      );
-    }
+    throw new RegressionGuardError(
+      "Deferral admission is blocked: this project has no verified host route to confirm the follow-up is committed, in scope, and approved. Do not treat a local reference or proposed follow-up as verified.",
+    );
   } else {
     throw new RegressionGuardError(
       "Regression Guard form must be normal, not-applicable, self-satisfying, excluded, or deferred.",

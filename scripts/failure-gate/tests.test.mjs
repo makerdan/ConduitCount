@@ -24,6 +24,11 @@ import {
 import { runTaskTier } from "./run-tier.mjs";
 import { createFixtureRoot, runFixtureTaskTier } from "./testing/fixture-runner.mjs";
 import { acquireTaskLock, assertSameRevision, persistResult } from "./runner-state.mjs";
+import { validatePlanText } from "./core.mjs";
+import {
+  validateRegressionGuard,
+  renderRegressionGuardSection,
+} from "./regression-guard.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -79,6 +84,18 @@ const fixtureGuard = {
   assertion: "A sealed UUID retains its single tier and fixture evidence is explicitly labeled.",
 };
 
+const materialGuard = {
+  form: "normal",
+  classification: ["behavior", "compatibility"],
+  rationale: "Admission rejects invalid declarations without changing existing sealed revisions.",
+  risks: [{
+    categories: ["behavior", "compatibility"],
+    covers: "A malformed or mixed declaration must not be admitted as valid coverage.",
+    testLocation: "scripts/failure-gate/tests.test.mjs — strict declarations",
+    whatItChecks: "Reject the candidate and assert the previous seal and plan bytes remain unchanged.",
+  }],
+};
+
 function provisionInput(overrides = {}) {
   return {
     title: "Test a task gate",
@@ -92,6 +109,114 @@ function provisionInput(overrides = {}) {
     ...overrides,
   };
 }
+
+test("Regression Guard forms represent concrete coverage, factual exceptions and genuine exclusions", () => {
+  const na = {
+    form: "not-applicable",
+    classification: ["visual"],
+    rationale: "Only visual alignment changes; DOM state and behavior remain unchanged.",
+    naBasis: "pure-visual-no-automation",
+    whyNA: "The fixture host has no renderer or screenshot comparator for the affected visual surface.",
+    evidence: "This isolated host supplies only Node assertions, not visual rendering.",
+    alternatives: "DOM assertions cannot detect the visual alignment; no narrower pixel harness exists in this fixture.",
+    residualRisk: "Manual visual confirmation is still required; no automated visual PASS is claimed.",
+  };
+  for (const guard of [
+    materialGuard, na, fixtureGuard,
+    {
+      form: "excluded", classification: ["purely-additive"],
+      rationale: "An independent capability leaves every existing behavior and contract unchanged.",
+    },
+  ]) {
+    assert.deepEqual(validateRegressionGuard(guard), guard);
+  }
+  assert.equal(renderRegressionGuardSection({
+    form: "excluded", classification: ["cosmetic-copy-only"], rationale: "Only punctuation changes.",
+  }), "");
+  for (const guard of [
+    { ...materialGuard, classification: ["behavior", "purely-additive"] },
+    { ...materialGuard, risks: [{ ...materialGuard.risks[0], categories: ["behavior"] }] },
+    { ...materialGuard, risks: [{ ...materialGuard.risks[0], whatItChecks: "TODO" }] },
+    { ...fixtureGuard, classification: ["behavior"] },
+    { ...na, evidence: "" },
+    { ...na, naBasis: "hard-to-test" },
+    { form: "excluded", classification: ["security-privacy"], rationale: "The title calls it cleanup." },
+  ]) {
+    assert.throws(() => validateRegressionGuard(guard));
+  }
+  assert.throws(() => validateRegressionGuard({
+    ...materialGuard,
+    form: "deferred",
+    followUp: {
+      reference: "owner-described-follow-up", reason: "The guard needs another boundary.",
+      owner: "Project owner", dependency: "Deliver before affected release.",
+      risk: "The recurrence remains unguarded.", approvalEvidence: "Caller claims approval.",
+    },
+  }), /no verified host route/);
+});
+
+test("Regression Guard rejects mixed or duplicated plan sections without changing sealed bytes", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput({ regressionGuard: materialGuard }));
+  const original = await readSealedTask(root, created.id);
+  const before = await readFile(original.recordPath, "utf8");
+  for (const plan of [
+    original.plan.replace("\n## Execution boundary", "\n**N/A**\n\n## Execution boundary"),
+    `${original.plan}\n${renderRegressionGuardSection(materialGuard)}\n`,
+    original.plan.replace("**Classification rationale:**", "**Classification rationale:** extra\n**Classification rationale:**"),
+  ]) {
+    assert.throws(() => validatePlanText({
+      id: created.id, plan, contract: original.contract,
+      expectedTier: "test-standard", record: original.record,
+    }), /Regression Guard/);
+  }
+  assert.equal(await readFile(original.recordPath, "utf8"), before);
+  assert.equal(await readFile(original.planPath, "utf8"), original.plan);
+});
+
+test("changed scope requires explicit guard reassessment and preserves the last admitted revision on rejection", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput());
+  const original = await readSealedTask(root, created.id);
+  const before = await readFile(original.recordPath, "utf8");
+  await assert.rejects(amendTask(root, created.id, {
+    reason: "Expand to admission behavior.", scope: "Material admission behavior changes.",
+  }), /explicit reassessed Regression Guard/);
+  assert.equal(await readFile(original.recordPath, "utf8"), before);
+  assert.equal(await readFile(original.planPath, "utf8"), original.plan);
+  await amendTask(root, created.id, {
+    reason: "Expand to admission behavior with recurrence coverage.",
+    scope: "Material admission behavior changes.", regressionGuard: materialGuard,
+  });
+  const current = await readSealedTask(root, created.id);
+  assert.equal(current.record.revision, 2);
+  assert.deepEqual(current.record.regressionGuard, materialGuard);
+  assert.equal(await readFile(original.planPath, "utf8"), original.plan);
+});
+
+test("N/A and excluded declarations round-trip through the same sealed admission route", async (t) => {
+  const root = await fixture(t);
+  for (const guard of [{
+    form: "not-applicable", classification: ["visual"],
+    rationale: "The fixture models a purely visual defect, not a state change.",
+    naBasis: "pure-visual-no-automation",
+    whyNA: "This isolated fixture has no renderer for pixel alignment.",
+    evidence: "Only Node assertions are installed in the disposable fixture.",
+    alternatives: "A DOM-state assertion cannot detect the modeled pixel defect.",
+    residualRisk: "Manual visual review remains necessary; this is not automated visual coverage.",
+  }, {
+    form: "excluded", classification: ["cosmetic-copy-only"],
+    rationale: "Punctuation changes only, with no changed behavior or protected content.",
+  }]) {
+    const created = await provisionTask(root, provisionInput({ regressionGuard: guard }));
+    const admitted = await readSealedTask(root, created.id);
+    assert.deepEqual(admitted.record.regressionGuard, guard);
+    assert.equal(
+      [...admitted.plan.matchAll(/^## Regression Guard$/gm)].length,
+      guard.form === "excluded" ? 0 : 1,
+    );
+  }
+});
 
 async function withTaskContext(root, id, tier, overrides = {}) {
   const previousTaskId = process.env.TASK_ID;
@@ -468,12 +593,19 @@ test("edited task bindings fail the sealed-record integrity guard", async (t) =>
   );
 });
 
-test("missing local plan copies are recovered only from the sealed revision", async (t) => {
+test("missing local plan copies require explicit exact restoration; validation never rewrites them", async (t) => {
   const root = await fixture(t);
   const created = await provisionTask(root, provisionInput());
+  const admitted = await readSealedTask(root, created.id);
   const localPath = path.join(root, ".local/tasks", `${created.id}.md`);
   const original = await readFile(localPath, "utf8");
   await rm(localPath);
+  await assert.rejects(readSealedTask(root, created.id), /Validation is read-only/);
+  await assert.rejects(readFile(localPath), { code: "ENOENT" });
+  const durable = await readFile(admitted.planPath, "utf8");
+  assert.equal(durable, original);
+  // Explicit caller restoration, not a validation side effect.
+  await writeFile(localPath, durable);
   await readSealedTask(root, created.id);
   assert.equal(await readFile(localPath, "utf8"), original);
 });

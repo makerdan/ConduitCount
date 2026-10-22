@@ -736,7 +736,15 @@ export function validatePlanText({
     validGuard.form,
     ...validGuard.classification,
   ].join("; ");
+  const metadataUnique = [
+    "Regression Guard revision",
+    "Regression Guard classification",
+    "Classification rationale",
+  ].every((label) =>
+    plan.split("\n").filter((line) => line.startsWith(`**${label}:**`)).length === 1,
+  );
   if (
+    !metadataUnique ||
     declaredGuardRevision !== guardRevision ||
     !plan.includes(
       `**Regression Guard classification:** \`${expectedClassification}\``,
@@ -753,6 +761,13 @@ export function validatePlanText({
     ...plan.matchAll(/^## Regression Guard\s*$/gm),
   ];
   const expectedSection = renderRegressionGuardSection(validGuard);
+  const sectionTail = guardHeadings.length === 1
+    ? plan.slice(guardHeadings[0].index)
+    : "";
+  const nextHeading = sectionTail.indexOf("\n## ");
+  const actualSection = (nextHeading < 0
+    ? sectionTail
+    : sectionTail.slice(0, nextHeading)).trim();
   if (validGuard.form === "excluded") {
     if (guardHeadings.length !== 0) {
       throw new GateError(
@@ -761,7 +776,7 @@ export function validatePlanText({
     }
   } else if (
     guardHeadings.length !== 1 ||
-    !plan.includes(expectedSection)
+    actualSection !== expectedSection.trim()
   ) {
     throw new GateError(
       `Plan ${id} must contain exactly one complete Regression Guard section matching its sealed declaration.`,
@@ -875,7 +890,9 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
         `Local task plan cannot be read at ${record.localPlanPath}: ${error.message}. Restore it from the durable sealed revision.`,
       );
     }
-    await atomicWrite(localPlanPath, plan);
+    throw new GateError(
+      `Local task plan is missing at ${record.localPlanPath}. Validation is read-only; explicitly restore the exact durable sealed revision before retrying.`,
+    );
   }
   let planContract = contract;
   if (allowCatalogDrift) {
@@ -987,6 +1004,14 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       contract.baseline,
       declarationsInput,
     );
+    const scopeChanged = ["title", "objective", "scope", "done"].some(
+      (field) => input[field] !== undefined && input[field] !== record.draft[field],
+    );
+    if (scopeChanged && input.regressionGuard === undefined) {
+      throw new GateError(
+        "A scope-changing amendment requires an explicit reassessed Regression Guard declaration; do not silently carry coverage into changed work.",
+      );
+    }
     let regressionGuard;
     try {
       regressionGuard = validateRegressionGuard(
@@ -996,6 +1021,9 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       if (error instanceof RegressionGuardError) throw new GateError(error.message);
       throw error;
     }
+    const regressionGuardRevision = input.regressionGuard === undefined
+      ? record.regressionGuardRevision
+      : contract.regressionGuardHash;
     const draft = {
       title: input.title ?? record.draft.title,
       objective: input.objective ?? record.draft.objective,
@@ -1018,7 +1046,7 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       tier,
       baselineDeclarations: declarations,
       regressionGuard,
-      regressionGuardRevision: contract.regressionGuardHash,
+      regressionGuardRevision,
     }).replace(
       "**Canonical skill revision:** `sha256:(sealed by the provisioner)`",
       `**Canonical skill revision:** \`sha256:${contract.skillHash}\``,
@@ -1029,7 +1057,7 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       contract,
       expectedTier: nextTierName,
       regressionGuard,
-      regressionGuardRevision: contract.regressionGuardHash,
+      regressionGuardRevision,
     });
     await beforePublish?.({
       announcement: renderRegressionGuardAnnouncement(regressionGuard),
@@ -1056,7 +1084,7 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       sealedAt: new Date().toISOString(),
       skillRevision: contract.skillHash,
       regressionGuard,
-      regressionGuardRevision: contract.regressionGuardHash,
+      regressionGuardRevision,
       tier: nextTierName,
       planPath: nextPlanPath,
       planSha256: planHash,
@@ -1089,7 +1117,7 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
           oldSkillRevision: record.skillRevision,
           newSkillRevision: contract.skillHash,
           oldRegressionGuardRevision: record.regressionGuardRevision,
-          newRegressionGuardRevision: contract.regressionGuardHash,
+          newRegressionGuardRevision: regressionGuardRevision,
           oldRegressionGuard: record.regressionGuard,
           newRegressionGuard: regressionGuard,
           oldWorkload: record.validation,
