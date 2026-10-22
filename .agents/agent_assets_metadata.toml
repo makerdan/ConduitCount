@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "3hXBcYy7h-GJeOPsn2Aul"
+uri = "file://.local/generated/follow-up-tasks.zip"
+type = "unspecified"
+title = "Follow-Up Tasks skill"
+description = "Downloadable ZIP containing the updated SKILL.md at the archive root."
+logical_id = "d073a9c9-a2fd-4a78-aab7-4f6245cd0424"
+content_hash = "sha256:3278e74952c91115345d265bd637d83091d6f8b492b435ff4f03f76006cfb1dc"
+size = 4613
+mtime_ms = 1792700242414
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:da82db25-8657-4fee-a399-413654b3cec7/d073a9c9-a2fd-4a78-aab7-4f6245cd0424/29fdc451-a5ee-45c9-a9d4-cc02fdebeb2a"
+storage_version_token = "1792700246180887"
+content_type = "application/octet-stream"
