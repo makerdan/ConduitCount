@@ -82,6 +82,20 @@ try {
     assert.match(html, /140 pcs × 20 ft = 2800 ft per lift/);
   });
 
+  test('preset with multiple lift sizes renders every exact footage equivalent', () => {
+    const html = renderCard({
+      id: 'pvc-multiple-lifts',
+      sku: 'PVC2X20',
+      unitLength: 20,
+      liftSizes: [100, 140, 225],
+    });
+
+    assert.match(html, /100, 140, 225/);
+    assert.match(html, /100 pcs × 20 ft = 2000 ft per lift/);
+    assert.match(html, /140 pcs × 20 ft = 2800 ft per lift/);
+    assert.match(html, /225 pcs × 20 ft = 4500 ft per lift/);
+  });
+
   test('rigid conduit card renders its stock-label verification note', () => {
     const html = renderCard({
       id: 'rigid-note',
