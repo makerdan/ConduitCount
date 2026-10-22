@@ -17,6 +17,7 @@ import {
   useImportSuppliedCatalog,
   useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
   useRequestImageUploadUrl, useSaveCountLineForAccount, useUpdateCountSessionForAccount, useUpdateYardItemForAccount,
+  useSaveLocationCountLineForAccount,
   getListYardWorkspaceMembersQueryKey, getListYardWorkspacesQueryKey,
   useGetYardWorkspacePrivateCopy, useCopyYardWorkspacePrivateData,
   useAddYardWorkspaceMember, useCreateYardWorkspace, useListYardWorkspaceMembers,
@@ -427,23 +428,36 @@ function SessionsPage() {
   const [dialog, setDialog] = useState(false);
   const [title, setTitle] = useState('');
   const [countDate, setCountDate] = useState(new Date().toISOString().slice(0, 10));
+  const [countMethod, setCountMethod] = useState<'primary_only' | 'areas_first'>('primary_only');
+  const [areaNames, setAreaNames] = useState<string[]>(['']);
   const [error, setError] = useState('');
+  const openDialog = () => {
+    setTitle('');
+    setCountMethod('primary_only');
+    setAreaNames(['']);
+    setError('');
+    setDialog(true);
+  };
   const start = () => {
     if (!title.trim()) { setError('Give this count a name before starting.'); return; }
+    const names = areaNames.map(name => name.trim()).filter(Boolean);
+    if (countMethod === 'areas_first' && names.length === 0) { setError('Add at least one named area.'); return; }
+    if (countMethod === 'primary_only' && names.length > 0) { setError('Remove area names or choose the areas-first method.'); return; }
+    if (new Set(names.map(name => name.toLocaleLowerCase())).size !== names.length) { setError('Area names must be distinct.'); return; }
     setError('');
-    create.mutate({ data: { title: title.trim(), countDate } }, { onSuccess: async session => {
+    create.mutate({ data: { title: title.trim(), countDate, countMethod, ...(countMethod === 'areas_first' ? { areaNames: names } : {}) } }, { onSuccess: async session => {
       await Promise.all([client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
       setLocation(`/sessions/${session.id}`);
     }, onError: () => setError('The session could not be created. Check your connection and try again.') });
   };
   const active = (list.data ?? []).filter(s => s.status === 'in_progress');
   const complete = (list.data ?? []).filter(s => s.status === 'completed');
-  return <Shell eyebrow="Count workspace" title="Saved sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={() => setDialog(true)} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
+  return <Shell eyebrow="Count workspace" title="Saved sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={openDialog} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
     {summary.isLoading ? <div className="grid gap-3 sm:grid-cols-3"><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
       summary.isError ? <ErrorState message="Yard summary is temporarily unavailable." retry={() => summary.refetch()}/> : <div className="grid gap-3 sm:grid-cols-3"><Metric label="Catalog items" value={fmt(summary.data?.catalogItemCount ?? 0)} icon={Package}/><Metric label="Sessions in progress" value={fmt(summary.data?.activeSessionCount ?? 0)} icon={Clock3}/><Metric label="Pieces counted" value={fmt(summary.data?.totalPieces ?? 0)} icon={Check} accent/></div>}
     <section className="mt-8">
       <PageHeading detail="Counts are saved to the selected yard workspace. Open a session to continue where you left off.">In progress <span className="mono ml-2 text-sm text-[#8a918a]">{active.length}</span></PageHeading>
-      {list.isLoading ? <SessionSkeleton/> : list.isError ? <ErrorState message="Your saved sessions could not be reached." retry={() => list.refetch()}/> : active.length === 0 ? <EmptySessions onCreate={() => setDialog(true)}/> :
+      {list.isLoading ? <SessionSkeleton/> : list.isError ? <ErrorState message="Your saved sessions could not be reached." retry={() => list.refetch()}/> : active.length === 0 ? <EmptySessions onCreate={openDialog}/> :
         <div className="space-y-3">{active.map(s => <SessionRow key={s.id} session={s}/>)}</div>}
     </section>
     <section className="mt-9">
@@ -451,9 +465,18 @@ function SessionsPage() {
       {!list.isLoading && !list.isError && complete.length > 0 && <div className="overflow-hidden rounded-xl border border-[#dedbd1] bg-[#fbfaf6]">{complete.map(s => <SessionRow key={s.id} session={s} completed/>)}</div>}
       {!list.isLoading && !list.isError && complete.length === 0 && <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#7b827b]">Completed counts will appear here.</p>}
     </section>
-    {dialog && <Modal title="Start a count" close={() => setDialog(false)}><div className="space-y-4">
+    {dialog && <Modal title="Start a count" close={() => setDialog(false)} wide><div className="space-y-4">
       <label className="block text-sm font-semibold">Session name<input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. North yard — morning count" className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3 outline-none focus:border-[#537a5e] focus:ring-2 focus:ring-[#537a5e]/15" data-testid="input-session-title"/></label>
       <label className="block text-sm font-semibold">Count date<input type="date" value={countDate} onChange={e => setCountDate(e.target.value)} className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3" data-testid="input-session-date"/></label>
+      <fieldset className="space-y-2"><legend className="text-sm font-semibold">Counting method</legend>
+        <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'primary_only'} onChange={() => { setCountMethod('primary_only'); setAreaNames(['']); }} data-testid="radio-primary-only"/><span><span className="block text-sm font-bold">Primary location</span><span className="mt-0.5 block text-xs text-[#69736d]">Count the main location, as usual.</span></span></label>
+        <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'areas_first'} onChange={() => setCountMethod('areas_first')} data-testid="radio-areas-first"/><span><span className="block text-sm font-bold">Areas first, then primary</span><span className="mt-0.5 block text-xs text-[#69736d]">Record named staged areas before the primary location.</span></span></label>
+      </fieldset>
+      {countMethod === 'areas_first' && <section className="space-y-2 rounded-lg border border-[#dedbd1] bg-[#f7f6f0] p-3" aria-label="Count areas">
+        <div className="flex items-center justify-between gap-2"><p className="text-sm font-bold">Secondary areas</p><span className="text-xs text-[#69736d]">{areaNames.filter(name => name.trim()).length}/20</span></div>
+        {areaNames.map((name, index) => <div key={index} className="flex gap-2"><input value={name} maxLength={80} onChange={event => setAreaNames(current => current.map((value, i) => i === index ? event.target.value : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-area-name-${index}`}/><button type="button" aria-label={`Remove area ${index + 1}`} disabled={areaNames.length === 1} onClick={() => setAreaNames(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 text-[#86594d] disabled:opacity-40"><X size={16}/></button></div>)}
+        <button type="button" disabled={areaNames.length >= 20} onClick={() => setAreaNames(current => [...current, ''])} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40"><Plus size={14}/>Add area</button>
+      </section>}
       {!items.isLoading && (items.data?.length ?? 0) === 0 && <div className="rounded-lg bg-[#f3eee1] p-3 text-sm text-[#6a5a37]">Your catalog is empty. You can create this session now, then add items from Item catalog.</div>}
       {error && <p className="text-sm text-[#9b3d33]" role="alert">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button variant="outline" onClick={() => setDialog(false)}>Cancel</Button><Button onClick={start} disabled={create.isPending} className="bg-[#315e45] text-white" data-testid="button-create-session">{create.isPending ? 'Starting…' : 'Start counting'}</Button></div>
     </div></Modal>}
@@ -612,11 +635,43 @@ function SessionPage() {
   const client = useQueryClient();
   const [calculator, setCalculator] = useState(false);
   const [error, setError] = useState('');
+  const [selectedLocationId, setSelectedLocationId] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (detail.data) setSelectedLocationId(detail.data.currentLocationId ?? detail.data.locations[0]?.id ?? null);
+  }, [detail.data?.id]);
   const items = itemsQuery.data ?? [];
   const lines = detail.data?.lines ?? [];
-  const lineById = useMemo(() => new Map(lines.map(line => [line.itemId, line])), [lines]);
+  const locations = detail.data?.locations ?? [];
+  const activeLocationId = selectedLocationId === undefined
+    ? detail.data?.currentLocationId ?? locations[0]?.id ?? null
+    : selectedLocationId;
+  const activeLocation = locations.find(location => location.id === activeLocationId) ?? locations[0];
+  const lineKey = (locationId: string | null, itemId: string) => `${locationId ?? 'legacy-primary'}:${itemId}`;
+  const lineByLocationAndItem = useMemo(() => new Map(lines.map(line => [lineKey(line.locationId, line.itemId), line])), [lines]);
   const totalPieces = lines.reduce((sum, line) => sum + line.totalPieces, 0);
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
+  const countedItems = new Set(lines.filter(line => line.totalPieces > 0).map(line => line.itemId)).size;
+  const locationIndex = Math.max(0, locations.findIndex(location => location.id === activeLocation?.id));
+  const moveToLocation = (location: (typeof locations)[number]) => {
+    if (!detail.data || detail.data.status !== 'in_progress') {
+      setSelectedLocationId(location.id);
+      return;
+    }
+    const nextIndex = locations.findIndex(candidate => candidate.id === location.id);
+    if (nextIndex > locationIndex + 1) return;
+    setSelectedLocationId(location.id);
+    if (location.id !== null) {
+      updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: detail.data.status, currentLocationId: location.id } }, {
+        onSuccess: async () => {
+          await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() })]);
+        },
+        onError: () => {
+          setSelectedLocationId(activeLocationId);
+          setError('Could not save your place in this count. Please try again.');
+        }
+      });
+    }
+  };
   const finish = () => {
     if (!detail.data) return;
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'completed' } }, { onSuccess: async () => {
@@ -629,10 +684,13 @@ function SessionPage() {
       await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
     }, onError: () => setError('Could not reopen this session. Please try again.') });
   };
-  const exportRows = useMemo(() => items.map(item => {
-    const line = lineById.get(item.id);
-    return [item.vendor, item.sku, item.description, item.unitLength, line?.primarySingles ?? 0, line?.primaryBundleCount ?? 0, line?.primaryBundleSize ?? 5, line?.overstockSingles ?? 0, line?.overstockLifts.map(l => `${l.liftCount} × ${l.piecesPerLift}`).join('; ') ?? '', line?.totalPieces ?? 0, line?.totalLinearFeet ?? 0];
-  }), [items, lineById]);
+  const exportRows = useMemo(() => {
+    const rows = locations.flatMap(location => items.map(item => {
+      const line = lineByLocationAndItem.get(lineKey(location.id, item.id));
+      return [location.name, item.vendor, item.sku, item.description, item.unitLength, line?.primarySingles ?? 0, line?.primaryBundleCount ?? 0, line?.primaryBundleSize ?? 5, line?.overstockSingles ?? 0, line?.overstockLifts.map(l => `${l.liftCount} × ${l.piecesPerLift}`).join('; ') ?? '', line?.totalPieces ?? 0, line?.totalLinearFeet ?? 0];
+    }));
+    return [...rows, ['COMBINED SESSION TOTAL', '', '', '', '', '', '', '', '', '', `${fmt(totalPieces)} pieces`, `${fmt(totalFeet)} ft`]];
+  }, [items, lineByLocationAndItem, locations, totalFeet, totalPieces]);
   return <Shell eyebrow="Count session" title={detail.data?.title ?? 'Loading session'} actions={<Link href="/sessions" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#4e5d55] hover:bg-[#e8e7de]" data-testid="link-back-sessions"><ArrowLeft size={16}/><span className="hidden sm:inline">All sessions</span></Link>}>
     {detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : detail.isError ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : detail.data && <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] px-4 py-3">
@@ -641,16 +699,32 @@ function SessionPage() {
       </div>
       {calculator && <CalculatorPanel onClose={() => setCalculator(false)}/>}
       {error && <div role="alert" className="mb-4 rounded-lg border border-[#ddb9ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#8e3b32]">{error}</div>}
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Total pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Linear feet" value={fmt(totalFeet)} icon={ArrowRight}/><Metric label="Items counted" value={fmt(lines.filter(l => l.totalPieces > 0).length)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>
-      {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? <CatalogEmpty onAdd={() => setLocation('/catalog')}/> : <div className="space-y-4">{items.map(item => <CountCard key={item.id} item={item} existing={lineById.get(item.id)} sessionId={id} readOnly={detail.data?.status === 'completed'}/>)}</div>}
-      <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)}</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Vendor','SKU','Description','Length','Primary singles','Bundles','Bundle size','Overstock singles','Lifts','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Combined pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Combined linear feet" value={fmt(totalFeet)} icon={ArrowRight}/><Metric label="Items counted" value={fmt(countedItems)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>
+      <section className="mb-6 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Location totals">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="brand font-bold">Count locations</h2><p className="mt-1 text-xs text-[#69736d]">{detail.data.countMethod === 'areas_first' ? 'Work through each area before the primary location. Your place is saved as you move.' : 'Counts are recorded at the primary location.'}</p></div><span className="text-xs font-semibold text-[#69736d]">Step {locationIndex + 1} of {locations.length}</span></div>
+        <div className="flex flex-wrap gap-2">{locations.map((location, index) => {
+          const locationLines = lines.filter(line => line.locationId === location.id);
+          const pieces = locationLines.reduce((sum, line) => sum + line.totalPieces, 0);
+          const feet = locationLines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
+          const isAhead = detail.data.status === 'in_progress' && index > locationIndex;
+          return <button key={location.id ?? 'legacy-primary'} type="button" disabled={isAhead || updateSession.isPending} onClick={() => moveToLocation(location)} className={cx('min-w-[145px] rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50', activeLocation?.id === location.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-location-${location.id ?? 'primary'}`}>
+            <span className="block text-xs font-bold">{location.name}</span><span className="mono mt-1 block text-[10px] text-[#69736d]">{fmt(pieces)} pcs · {fmt(feet)} ft</span>
+          </button>;
+        })}</div>
+      </section>
+      {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? <CatalogEmpty onAdd={() => setLocation('/catalog')}/> : <>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{locations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(locations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= locations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(locations[locationIndex + 1])} className="bg-[#315e45] text-white">{locationIndex === locations.length - 2 ? 'Continue to primary' : 'Next area'}<ArrowRight size={15}/></Button></div>}</div>
+        <div className="space-y-4">{items.map(item => <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} existing={lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id))} sessionId={id} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} readOnly={detail.data?.status === 'completed'}/>)}</div>
+      </>}
+      <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)} · Combined: {fmt(totalPieces)} pieces · {fmt(totalFeet)} linear feet</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Location','Vendor','SKU','Description','Length','Singles','Bundles','Bundle size','Additional singles','Lifts','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
     </>}
   </Shell>;
 }
 
 const initialLine = (): CountLineInput => ({ primarySingles: 0, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0, overstockLifts: [] });
-function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem; existing?: CountLine; sessionId: string; readOnly: boolean }) {
+function CountCard({ item, existing, sessionId, locationId, locationName, readOnly }: { item: CatalogItem; existing?: CountLine; sessionId: string; locationId: string | null; locationName: string; readOnly: boolean }) {
   const saveLine = useSaveCountLineForAccount();
+  const saveLocationLine = useSaveLocationCountLineForAccount();
   const client = useQueryClient();
   const [line, setLine] = useState<CountLineInput>(() => existing ? {
     primarySingles: existing.primarySingles, primaryBundleCount: existing.primaryBundleCount, primaryBundleSize: existing.primaryBundleSize,
@@ -663,11 +737,15 @@ function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem;
   }, [existing]);
   const pieces = line.primarySingles + line.primaryBundleCount * line.primaryBundleSize + line.overstockSingles + line.overstockLifts.reduce((s, lift) => s + lift.liftCount * lift.piecesPerLift, 0);
   const feet = pieces * item.unitLength;
+  const saving = saveLine.isPending || saveLocationLine.isPending;
   const save = () => {
-    saveLine.mutate({ sessionId, itemId: item.id, data: line }, { onSuccess: async persisted => {
+    const onSuccess = async (persisted: CountLine) => {
       setMessage(`Saved · ${fmt(persisted.totalPieces)} pieces`); window.setTimeout(() => setMessage(''), 2500);
       await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(sessionId) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
-    }, onError: () => setMessage('Could not save. Try again.') });
+    };
+    const onError = () => setMessage('Could not save. Try again.');
+    if (locationId) saveLocationLine.mutate({ sessionId, locationId, itemId: item.id, data: line }, { onSuccess, onError });
+    else saveLine.mutate({ sessionId, itemId: item.id, data: line }, { onSuccess, onError });
   };
   const setNumber = (key: 'primarySingles' | 'primaryBundleCount' | 'overstockSingles', value: string) => setLine(current => ({ ...current, [key]: Math.max(0, Math.floor(Number(value) || 0)) }));
   const allLiftSizes = [...new Set([...item.liftSizes, ...line.overstockLifts.map(l => l.piecesPerLift)])];
@@ -677,14 +755,14 @@ function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem;
   };
   return <article className="overflow-hidden rounded-xl border border-[#dcd9cf] bg-[#fbfaf6] shadow-[0_2px_9px_#23332c08]" data-testid={`card-count-item-${item.id}`}>
     <div className="flex flex-col gap-3 border-b border-[#e8e5dc] bg-[#f8f7f1] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-      <div className="flex gap-3">{item.images[0] ? <img src={imageUrl(item.images[0])} alt={`${item.vendor} ${item.sku}`} className="h-14 w-16 rounded-md object-cover"/> : <span className="flex h-14 w-16 items-center justify-center rounded-md bg-[#e7e8df] text-[#748477]"><Package size={21}/></span>}<div><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#e8e6dd] px-2 py-0.5 text-[11px]">{item.sku}</span></div><p className="mt-1 text-sm text-[#59655e]">{item.description}</p>{item.idNotes && <details className="mt-1.5 text-xs text-[#657168]"><summary className="flex cursor-pointer list-none items-center gap-1 font-semibold"><CircleHelp size={13}/>ID notes<ChevronDown size={12}/></summary><p className="mt-1 max-w-xl pl-4 leading-5">{item.idNotes}</p></details>}</div></div>
+       <div className="flex gap-3">{item.images[0] ? <img src={imageUrl(item.images[0])} alt={`${item.vendor} ${item.sku}`} className="h-14 w-16 rounded-md object-cover"/> : <span className="flex h-14 w-16 items-center justify-center rounded-md bg-[#e7e8df] text-[#748477]"><Package size={21}/></span>}<div><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold">{item.vendor}</h3><span className="mono rounded bg-[#e8e6dd] px-2 py-0.5 text-[11px]">{item.sku}</span><span className="rounded-full bg-[#e6eee4] px-2 py-0.5 text-[10px] font-bold text-[#315e45]">{locationName}</span></div><p className="mt-1 text-sm text-[#59655e]">{item.description}</p>{item.idNotes && <details className="mt-1.5 text-xs text-[#657168]"><summary className="flex cursor-pointer list-none items-center gap-1 font-semibold"><CircleHelp size={13}/>ID notes<ChevronDown size={12}/></summary><p className="mt-1 max-w-xl pl-4 leading-5">{item.idNotes}</p></details>}</div></div>
       <div className="flex items-center gap-4 sm:text-right"><div><span className="mono text-[10px] uppercase tracking-wider text-[#7c857d]">Piece length</span><p className="mono font-semibold">{item.unitLength} ft</p></div><div className="min-w-[105px] rounded-lg bg-[#315e45] px-3 py-2 text-right text-white"><span className="mono text-[9px] uppercase tracking-wider text-[#cfddcf]">Count total</span><p className="mono text-lg font-semibold text-[#f4c66c]">{fmt(pieces)} <span className="text-xs text-white">pcs</span></p><p className="mono text-[11px] text-[#d7e2d6]">{fmt(feet)} linear ft</p></div></div>
     </div>
     <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
-      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#e7eee5] text-[#315e45]">1</span>Primary location</h4>
+      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#e7eee5] text-[#315e45]">1</span>Singles & bundles</h4>
         <div className="grid grid-cols-2 gap-3"><NumberField label="Individual pieces" value={line.primarySingles} onChange={v => setNumber('primarySingles', v)} disabled={readOnly} testId={`input-primary-singles-${item.id}`}/><div><label className="block text-xs font-semibold text-[#69736d]">Bundle size</label><select value={line.primaryBundleSize} disabled={readOnly} onChange={e => setLine({ ...line, primaryBundleSize: Number(e.target.value) as 5 | 10 })} className="form-field mt-1.5" data-testid={`select-bundle-size-${item.id}`}><option value={5}>5 pieces</option><option value={10}>10 pieces</option></select></div><NumberField label="Bundles" value={line.primaryBundleCount} onChange={v => setNumber('primaryBundleCount', v)} disabled={readOnly} testId={`input-primary-bundles-${item.id}`}/><div className="rounded-md bg-[#f3f2eb] px-3 py-2"><span className="text-[11px] text-[#788079]">Bundle subtotal</span><p className="mono mt-1 font-semibold">{fmt(line.primaryBundleCount * line.primaryBundleSize)} pcs</p></div></div>
       </section>
-      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f4ead4] text-[#8c6525]">2</span>Overstock</h4>
+      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f4ead4] text-[#8c6525]">2</span>Loose pieces & lifts</h4>
         <NumberField label="Individual pieces" value={line.overstockSingles} onChange={v => setNumber('overstockSingles', v)} disabled={readOnly} testId={`input-overstock-singles-${item.id}`}/>
         <div className="mt-3 border-t border-[#e9e6dc] pt-3"><div className="mb-2 flex items-center justify-between gap-2"><span className="text-xs font-semibold text-[#69736d]">Lifts · pieces per lift</span><span className="mono text-[10px] text-[#858b83]">{allLiftSizes.length ? `${allLiftSizes.length} sizes` : 'No sizes set'}</span></div>
           <div className="space-y-2">{line.overstockLifts.map((lift, index) => <div key={lift.piecesPerLift} className="grid grid-cols-[1fr_90px_30px] items-center gap-2"><span className="mono text-xs font-semibold">{lift.piecesPerLift} pc / lift</span><input type="number" min="0" max="1000000" step="1" value={lift.liftCount} disabled={readOnly} onChange={e => setLine({ ...line, overstockLifts: line.overstockLifts.map((l, i) => i === index ? { ...l, liftCount: Math.min(1000000, Math.max(0, Math.floor(Number(e.target.value) || 0))) } : l) })} className="count-input h-9" aria-label={`${lift.piecesPerLift} piece lifts`} data-testid={`input-lift-count-${item.id}-${lift.piecesPerLift}`}/><button disabled={readOnly} onClick={() => setLine({ ...line, overstockLifts: line.overstockLifts.filter((_, i) => i !== index) })} className="rounded p-1 text-[#8b6b61] hover:bg-[#f7e9e5]" aria-label={`Remove ${lift.piecesPerLift} piece lift size`}><Minus size={15}/></button></div>)}</div>
@@ -692,7 +770,7 @@ function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem;
           {!readOnly && <form className="mt-2 flex gap-2" onSubmit={e => { e.preventDefault(); addLiftSize(Number(extraSize)); setExtraSize(''); }}><input type="number" min="1" max="10000" value={extraSize} onChange={e => setExtraSize(e.target.value)} placeholder="Other pieces per lift" className="h-9 min-w-0 flex-1 rounded-md border border-[#d9d6cc] bg-[#fffefa] px-2.5 text-xs" aria-label="Other lift size" data-testid={`input-other-lift-size-${item.id}`}/><button className="rounded-md border border-[#d6d9ce] px-2.5 text-xs font-bold text-[#42634d]" data-testid={`button-add-other-lift-${item.id}`}>Add size</button></form>}
         </div>
       </section>
-      {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span aria-live="polite" className={cx('text-xs', message.startsWith('Could') ? 'text-[#9d3c32]' : 'text-[#54705a]')}>{saveLine.isPending ? 'Saving to your session…' : message || (existing ? `Last saved ${dateLabel(existing.updatedAt)}` : 'Not saved yet')}</span><Button onClick={save} disabled={saveLine.isPending} className="bg-[#315e45] text-white" data-testid={`button-save-line-${item.id}`}><Save size={15}/>{saveLine.isPending ? 'Saving…' : 'Save count'}</Button></div>}
+      {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span aria-live="polite" className={cx('text-xs', message.startsWith('Could') ? 'text-[#9d3c32]' : 'text-[#54705a]')}>{saving ? 'Saving to your session…' : message || (existing ? `Last saved ${dateLabel(existing.updatedAt)}` : 'Not saved yet')}</span><Button onClick={save} disabled={saving} className="bg-[#315e45] text-white" data-testid={`button-save-line-${item.id}`}><Save size={15}/>{saving ? 'Saving…' : 'Save count'}</Button></div>}
     </div>
   </article>;
 }
@@ -730,7 +808,7 @@ function CalculatorPanel({ onClose }: { onClose: () => void }) {
 
 function ExportMenu({ rows, title }: { rows: Array<Array<string | number>>; title: string }) {
   const [open, setOpen] = useState(false);
-  const headers = ['Vendor', 'SKU', 'Description', 'Length (ft)', 'Primary singles', 'Bundle count', 'Bundle size', 'Overstock singles', 'Overstock lifts', 'Total pieces', 'Linear feet'];
+  const headers = ['Location', 'Vendor', 'SKU', 'Description', 'Length (ft)', 'Singles', 'Bundle count', 'Bundle size', 'Additional singles', 'Lifts', 'Total pieces', 'Linear feet'];
   const exportSheet = (kind: 'xlsx' | 'ods') => {
     const allRows = [headers, ...rows];
     const safeTitle = title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'yard-count';

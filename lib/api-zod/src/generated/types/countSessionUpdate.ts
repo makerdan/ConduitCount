@@ -14,4 +14,6 @@ export interface CountSessionUpdate {
      */
   title: string;
   status: CountSessionUpdateStatus;
+  /** @nullable */
+  currentLocationId?: string | null;
 }

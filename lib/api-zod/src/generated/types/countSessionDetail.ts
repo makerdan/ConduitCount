@@ -6,8 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CountLine } from './countLine';
+import type { CountLocation } from './countLocation';
 import type { CountSession } from './countSession';
 
 export type CountSessionDetail = CountSession & {
   lines: CountLine[];
+  locations: CountLocation[];
 };

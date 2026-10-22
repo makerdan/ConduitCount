@@ -12,6 +12,7 @@ export type CountLineValues = {
 export type CountLineWithUnitLength = {
   line: CountLineValues;
   unitLength: number;
+  itemId?: string;
 };
 
 export type CountTotals = {
@@ -46,13 +47,17 @@ export function calculateCountLineTotals(
 export function calculateCountSessionTotals(
   rows: CountLineWithUnitLength[],
 ): CountSessionTotals {
-  return rows.reduce<CountSessionTotals>(
-    (totals, { line, unitLength }) => {
+  const itemTotals = new Map<string, CountTotals>();
+  const result = rows.reduce<CountSessionTotals>(
+    (totals, { line, unitLength, itemId }, index) => {
       const lineTotals = calculateCountLineTotals(line, unitLength);
-      totals.catalogItemCount += 1;
-      totals.countedItemCount += lineTotals.totalPieces > 0 ? 1 : 0;
       totals.totalPieces += lineTotals.totalPieces;
       totals.totalLinearFeet += lineTotals.totalLinearFeet;
+      const key = itemId ?? `row-${index}`;
+      const item = itemTotals.get(key) ?? { totalPieces: 0, totalLinearFeet: 0 };
+      item.totalPieces += lineTotals.totalPieces;
+      item.totalLinearFeet += lineTotals.totalLinearFeet;
+      itemTotals.set(key, item);
       return totals;
     },
     {
@@ -62,4 +67,9 @@ export function calculateCountSessionTotals(
       totalLinearFeet: 0,
     },
   );
+  result.catalogItemCount = itemTotals.size;
+  result.countedItemCount = [...itemTotals.values()].filter(
+    (item) => item.totalPieces > 0,
+  ).length;
+  return result;
 }

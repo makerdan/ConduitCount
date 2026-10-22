@@ -315,6 +315,8 @@ export const ListCountSessionsResponseItem = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
+  "countMethod": zod.enum(['primary_only', 'areas_first']),
+  "currentLocationId": zod.string().uuid().nullable(),
   "countDate": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -340,17 +342,25 @@ export const CreateCountSessionHeader = zod.object({
 
 export const createCountSessionBodyTitleMax = 120;
 
+export const createCountSessionBodyAreaNamesItemMax = 80;
+
+export const createCountSessionBodyAreaNamesMax = 20;
+
 
 
 export const CreateCountSessionBody = zod.object({
   "title": zod.string().min(1).max(createCountSessionBodyTitleMax),
-  "countDate": zod.coerce.date()
+  "countDate": zod.coerce.date(),
+  "countMethod": zod.enum(['primary_only', 'areas_first']),
+  "areaNames": zod.array(zod.string().min(1).max(createCountSessionBodyAreaNamesItemMax)).max(createCountSessionBodyAreaNamesMax).optional()
 })
 
 export const CreateCountSessionResponse = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
+  "countMethod": zod.enum(['primary_only', 'areas_first']),
+  "currentLocationId": zod.string().uuid().nullable(),
   "countDate": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -384,12 +394,16 @@ export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemL
 
 export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax = 20;
 
+export const getCountSessionForAccountResponseTwoLocationsItemPositionMin = 0;
+
 
 
 export const GetCountSessionForAccountResponse = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
+  "countMethod": zod.enum(['primary_only', 'areas_first']),
+  "currentLocationId": zod.string().uuid().nullable(),
   "countDate": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -405,10 +419,19 @@ export const GetCountSessionForAccountResponse = zod.object({
 })).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "locationName": zod.string(),
+  "locationKind": zod.enum(['area', 'primary']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "updatedAt": zod.coerce.date()
-})))
+}))),
+  "locations": zod.array(zod.object({
+  "id": zod.string().uuid().nullable(),
+  "name": zod.string(),
+  "kind": zod.enum(['area', 'primary']),
+  "position": zod.number().int().min(getCountSessionForAccountResponseTwoLocationsItemPositionMin)
+}))
 }))
 
 
@@ -429,13 +452,16 @@ export const updateCountSessionForAccountBodyTitleMax = 120;
 
 export const UpdateCountSessionForAccountBody = zod.object({
   "title": zod.string().min(1).max(updateCountSessionForAccountBodyTitleMax),
-  "status": zod.enum(['in_progress', 'completed'])
+  "status": zod.enum(['in_progress', 'completed']),
+  "currentLocationId": zod.string().uuid().nullish()
 })
 
 export const UpdateCountSessionForAccountResponse = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
+  "countMethod": zod.enum(['primary_only', 'areas_first']),
+  "currentLocationId": zod.string().uuid().nullable(),
   "countDate": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -526,6 +552,9 @@ export const SaveCountLineForAccountResponse = zod.object({
 })).max(saveCountLineForAccountResponseOneOverstockLiftsMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "locationName": zod.string(),
+  "locationKind": zod.enum(['area', 'primary']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "updatedAt": zod.coerce.date()
@@ -548,6 +577,102 @@ export const DeleteCountLineForAccountResponse = zod.void()
 
 
 /**
+ * @summary Save a catalog item's count at one session location
+ */
+export const SaveLocationCountLineForAccountParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "locationId": zod.coerce.string().uuid(),
+  "itemId": zod.coerce.string().uuid()
+})
+
+export const SaveLocationCountLineForAccountHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const saveLocationCountLineForAccountBodyPrimarySinglesMin = 0;
+export const saveLocationCountLineForAccountBodyPrimarySinglesMax = 1000000;
+
+export const saveLocationCountLineForAccountBodyPrimaryBundleCountMin = 0;
+export const saveLocationCountLineForAccountBodyPrimaryBundleCountMax = 1000000;
+
+export const saveLocationCountLineForAccountBodyOverstockSinglesMin = 0;
+export const saveLocationCountLineForAccountBodyOverstockSinglesMax = 1000000;
+
+export const saveLocationCountLineForAccountBodyOverstockLiftsItemPiecesPerLiftMax = 10000;
+
+export const saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMin = 0;
+export const saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMax = 1000000;
+
+export const saveLocationCountLineForAccountBodyOverstockLiftsMax = 20;
+
+
+
+export const SaveLocationCountLineForAccountBody = zod.object({
+  "primarySingles": zod.number().int().min(saveLocationCountLineForAccountBodyPrimarySinglesMin).max(saveLocationCountLineForAccountBodyPrimarySinglesMax),
+  "primaryBundleCount": zod.number().int().min(saveLocationCountLineForAccountBodyPrimaryBundleCountMin).max(saveLocationCountLineForAccountBodyPrimaryBundleCountMax),
+  "primaryBundleSize": zod.union([zod.literal(5),zod.literal(10)]),
+  "overstockSingles": zod.number().int().min(saveLocationCountLineForAccountBodyOverstockSinglesMin).max(saveLocationCountLineForAccountBodyOverstockSinglesMax),
+  "overstockLifts": zod.array(zod.object({
+  "piecesPerLift": zod.number().int().min(1).max(saveLocationCountLineForAccountBodyOverstockLiftsItemPiecesPerLiftMax),
+  "liftCount": zod.number().int().min(saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMin).max(saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMax)
+})).max(saveLocationCountLineForAccountBodyOverstockLiftsMax)
+})
+
+export const saveLocationCountLineForAccountResponseOnePrimarySinglesMin = 0;
+export const saveLocationCountLineForAccountResponseOnePrimarySinglesMax = 1000000;
+
+export const saveLocationCountLineForAccountResponseOnePrimaryBundleCountMin = 0;
+export const saveLocationCountLineForAccountResponseOnePrimaryBundleCountMax = 1000000;
+
+export const saveLocationCountLineForAccountResponseOneOverstockSinglesMin = 0;
+export const saveLocationCountLineForAccountResponseOneOverstockSinglesMax = 1000000;
+
+export const saveLocationCountLineForAccountResponseOneOverstockLiftsItemPiecesPerLiftMax = 10000;
+
+export const saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCountMin = 0;
+export const saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax = 1000000;
+
+export const saveLocationCountLineForAccountResponseOneOverstockLiftsMax = 20;
+
+
+
+export const SaveLocationCountLineForAccountResponse = zod.object({
+  "primarySingles": zod.number().int().min(saveLocationCountLineForAccountResponseOnePrimarySinglesMin).max(saveLocationCountLineForAccountResponseOnePrimarySinglesMax),
+  "primaryBundleCount": zod.number().int().min(saveLocationCountLineForAccountResponseOnePrimaryBundleCountMin).max(saveLocationCountLineForAccountResponseOnePrimaryBundleCountMax),
+  "primaryBundleSize": zod.union([zod.literal(5),zod.literal(10)]),
+  "overstockSingles": zod.number().int().min(saveLocationCountLineForAccountResponseOneOverstockSinglesMin).max(saveLocationCountLineForAccountResponseOneOverstockSinglesMax),
+  "overstockLifts": zod.array(zod.object({
+  "piecesPerLift": zod.number().int().min(1).max(saveLocationCountLineForAccountResponseOneOverstockLiftsItemPiecesPerLiftMax),
+  "liftCount": zod.number().int().min(saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCountMin).max(saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax)
+})).max(saveLocationCountLineForAccountResponseOneOverstockLiftsMax)
+}).and(zod.object({
+  "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "locationName": zod.string(),
+  "locationKind": zod.enum(['area', 'primary']),
+  "totalPieces": zod.number().int(),
+  "totalLinearFeet": zod.number().int(),
+  "updatedAt": zod.coerce.date()
+}))
+
+
+/**
+ * @summary Delete a catalog item's count line at one session location
+ */
+export const DeleteLocationCountLineForAccountParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "locationId": zod.coerce.string().uuid(),
+  "itemId": zod.coerce.string().uuid()
+})
+
+export const DeleteLocationCountLineForAccountHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const DeleteLocationCountLineForAccountResponse = zod.void()
+
+
+/**
  * @summary Get an overview of the catalog and recent counts
  */
 export const GetYardSummaryQueryParams = zod.object({
@@ -565,6 +690,8 @@ export const GetYardSummaryResponse = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
+  "countMethod": zod.enum(['primary_only', 'areas_first']),
+  "currentLocationId": zod.string().uuid().nullable(),
   "countDate": zod.coerce.date(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()

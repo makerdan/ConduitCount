@@ -360,6 +360,63 @@ paths:
           description: Deleted count line
         "404":
           description: Count session or catalog item not found
+  /yard/sessions/{sessionId}/locations/{locationId}/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    put:
+      operationId: saveLocationCountLineForAccount
+      tags: [pipeyard]
+      summary: Save a catalog item's count at one session location
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: locationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CountLineInput"
+      responses:
+        "200":
+          description: Saved count line at the selected location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CountLine"
+        "404":
+          description: Session, location, or catalog item not found
+    delete:
+      operationId: deleteLocationCountLineForAccount
+      tags: [pipeyard]
+      summary: Delete a catalog item's count line at one session location
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: locationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Deleted location count line
+        "404":
+          description: Session, location, or catalog item not found
   /yard/summary:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -670,11 +727,13 @@ components:
             $ref: "#/components/schemas/CatalogImportRowResult"
     CountSession:
       type: object
-      required: [id, title, status, countDate, createdAt, updatedAt]
+      required: [id, title, status, countMethod, currentLocationId, countDate, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
         status: { type: string, enum: [in_progress, completed] }
+        countMethod: { type: string, enum: [primary_only, areas_first] }
+        currentLocationId: { type: [string, "null"], format: uuid }
         countDate: { type: string, format: date }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -690,16 +749,22 @@ components:
             totalLinearFeet: { type: integer }
     CountSessionInput:
       type: object
-      required: [title, countDate]
+      required: [title, countDate, countMethod]
       properties:
         title: { type: string, minLength: 1, maxLength: 120 }
         countDate: { type: string, format: date }
+        countMethod: { type: string, enum: [primary_only, areas_first] }
+        areaNames:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 80 }
     CountSessionUpdate:
       type: object
       required: [title, status]
       properties:
         title: { type: string, minLength: 1, maxLength: 120 }
         status: { type: string, enum: [in_progress, completed] }
+        currentLocationId: { type: [string, "null"], format: uuid }
     LiftCount:
       type: object
       required: [piecesPerLift, liftCount]
@@ -723,22 +788,37 @@ components:
       allOf:
         - $ref: "#/components/schemas/CountLineInput"
         - type: object
-          required: [itemId, totalPieces, totalLinearFeet, updatedAt]
+          required: [itemId, locationId, locationName, locationKind, totalPieces, totalLinearFeet, updatedAt]
           properties:
             itemId: { type: string, format: uuid }
+            locationId: { type: [string, "null"], format: uuid }
+            locationName: { type: string }
+            locationKind: { type: string, enum: [area, primary] }
             totalPieces: { type: integer }
             totalLinearFeet: { type: integer }
             updatedAt: { type: string, format: date-time }
+    CountLocation:
+      type: object
+      required: [id, name, kind, position]
+      properties:
+        id: { type: [string, "null"], format: uuid }
+        name: { type: string }
+        kind: { type: string, enum: [area, primary] }
+        position: { type: integer, minimum: 0 }
     CountSessionDetail:
       allOf:
         - $ref: "#/components/schemas/CountSession"
         - type: object
-          required: [lines]
+          required: [lines, locations]
           properties:
             lines:
               type: array
               items:
                 $ref: "#/components/schemas/CountLine"
+            locations:
+              type: array
+              items:
+                $ref: "#/components/schemas/CountLocation"
     YardSummary:
       type: object
       required: [catalogItemCount, activeSessionCount, latestSession, totalPieces]

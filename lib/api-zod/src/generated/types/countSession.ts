@@ -5,12 +5,16 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { CountSessionCountMethod } from './countSessionCountMethod';
 import type { CountSessionStatus } from './countSessionStatus';
 
 export interface CountSession {
   id: string;
   title: string;
   status: CountSessionStatus;
+  countMethod: CountSessionCountMethod;
+  /** @nullable */
+  currentLocationId: string | null;
   countDate: Date;
   createdAt: Date;
   updatedAt: Date;

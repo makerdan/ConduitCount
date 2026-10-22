@@ -6,10 +6,15 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CountLineInput } from './countLineInput';
+import type { CountLineLocationKind } from './countLineLocationKind';
 
-export type CountLine = CountLineInput & {
+export type CountLine = CountLineInput & ({
   itemId: string;
+  /** @nullable */
+  locationId: string | null;
+  locationName: string;
+  locationKind: CountLineLocationKind;
   totalPieces: number;
   totalLinearFeet: number;
   updatedAt: Date;
-};
+});

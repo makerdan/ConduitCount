@@ -76,6 +76,8 @@ export const countSessionsTable = pgTable(
     workspaceId: uuid("workspace_id").references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     status: text("status").notNull().default("in_progress"),
+    countMethod: text("count_method").notNull().default("primary_only"),
+    currentLocationId: uuid("current_location_id"),
     countDate: date("count_date", { mode: "string" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -86,6 +88,22 @@ export const countSessionsTable = pgTable(
   ],
 );
 
+export const countLocationsTable = pgTable(
+  "yard_count_locations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => countSessionsTable.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("area"),
+    position: integer("position").notNull(),
+  },
+  (table) => [
+    uniqueIndex("yard_count_locations_session_position_idx").on(table.sessionId, table.position),
+    index("yard_count_locations_session_idx").on(table.sessionId),
+  ],
+);
 export const countLinesTable = pgTable(
   "yard_count_lines",
   {
@@ -144,3 +162,25 @@ export const yardWorkspacePrivateImportsTable = pgTable(
 export type YardItem = typeof yardItemsTable.$inferSelect;
 export type CountSession = typeof countSessionsTable.$inferSelect;
 export type CountLine = typeof countLinesTable.$inferSelect;
+
+export const countLocationLinesTable = pgTable(
+  "yard_count_location_lines",
+  {
+    locationId: uuid("location_id")
+      .notNull()
+      .references(() => countLocationsTable.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => yardItemsTable.id, { onDelete: "cascade" }),
+    primarySingles: integer("primary_singles").notNull().default(0),
+    primaryBundleCount: integer("primary_bundle_count").notNull().default(0),
+    primaryBundleSize: integer("primary_bundle_size").notNull().default(5),
+    overstockSingles: integer("overstock_singles").notNull().default(0),
+    overstockLifts: jsonb("overstock_lifts").$type<LiftCount[]>().notNull().default(sql`'[]'::jsonb`),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [
+    primaryKey({ columns: [table.locationId, table.itemId] }),
+    index("yard_count_location_lines_location_idx").on(table.locationId),
+  ],
+);

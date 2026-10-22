@@ -170,6 +170,52 @@ test("saved lift counts and session totals use each imported item's stock length
   });
 });
 
+test("area and primary location quantities combine exactly and count each item once", () => {
+  const areaOne = {
+    primarySingles: 2,
+    primaryBundleCount: 1,
+    primaryBundleSize: 5,
+    overstockSingles: 3,
+    overstockLifts: [{ piecesPerLift: 10, liftCount: 2 }],
+  };
+  const areaTwo = {
+    primarySingles: 4,
+    primaryBundleCount: 0,
+    primaryBundleSize: 10,
+    overstockSingles: 1,
+    overstockLifts: [{ piecesPerLift: 20, liftCount: 1 }],
+  };
+  const primary = {
+    primarySingles: 1,
+    primaryBundleCount: 2,
+    primaryBundleSize: 10,
+    overstockSingles: 0,
+    overstockLifts: [{ piecesPerLift: 10, liftCount: 1 }],
+  };
+  const secondItem = {
+    primarySingles: 3,
+    primaryBundleCount: 0,
+    primaryBundleSize: 5,
+    overstockSingles: 0,
+    overstockLifts: [],
+  };
+
+  assert.deepEqual(
+    calculateCountSessionTotals([
+      { itemId: "same-item", line: areaOne, unitLength: 10 },
+      { itemId: "same-item", line: areaTwo, unitLength: 10 },
+      { itemId: "same-item", line: primary, unitLength: 10 },
+      { itemId: "another-item", line: secondItem, unitLength: 20 },
+    ]),
+    {
+      catalogItemCount: 2,
+      countedItemCount: 2,
+      totalPieces: 89,
+      totalLinearFeet: 920,
+    },
+  );
+});
+
 test("lift presets expose the source basis and retain stock-label verification notes", () => {
   const bySku = new Map(suppliedCatalog.map((item) => [item.sku, item]));
   const pvc20 = bySku.get("PVC2X20");

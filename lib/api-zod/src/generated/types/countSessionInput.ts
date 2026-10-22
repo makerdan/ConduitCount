@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { CountSessionInputCountMethod } from './countSessionInputCountMethod';
 
 export interface CountSessionInput {
   /**
@@ -13,4 +14,11 @@ export interface CountSessionInput {
      */
   title: string;
   countDate: Date;
+  countMethod: CountSessionInputCountMethod;
+  /**
+     * @maxItems 20
+     * @items.minLength 1
+     * @items.maxLength 80
+     */
+  areaNames?: string[];
 }

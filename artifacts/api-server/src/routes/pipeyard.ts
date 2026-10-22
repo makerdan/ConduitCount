@@ -15,6 +15,7 @@ import {
   CreateCountSessionResponse,
   CreateYardItemBody,
   CreateYardItemResponse,
+  DeleteLocationCountLineForAccountParams,
   DeleteYardItemForAccountParams,
   GetCountSessionForAccountParams,
   GetCountSessionForAccountResponse,
@@ -23,6 +24,8 @@ import {
   SaveCountLineForAccountBody,
   SaveCountLineForAccountParams,
   SaveCountLineForAccountResponse,
+  SaveLocationCountLineForAccountParams,
+  SaveLocationCountLineForAccountResponse,
   UpdateCountSessionForAccountBody,
   UpdateCountSessionForAccountParams,
   UpdateCountSessionForAccountResponse,
@@ -44,6 +47,8 @@ import {
 } from "@workspace/api-zod";
 import {
   countLinesTable,
+  countLocationsTable,
+  countLocationLinesTable,
   countSessionsTable,
   db,
   imageUploadsTable,
@@ -61,6 +66,7 @@ import { seedAdminCatalogDefaultsOnOwnCatalog } from "./pipeyardAdminDefaults";
 import {
   calculateCountLineTotals,
   calculateCountSessionTotals,
+  type CountLineValues,
 } from "./pipeyardCountTotals";
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
 import {
@@ -207,6 +213,8 @@ type PrivateYardSnapshot = {
   items: typeof yardItemsTable.$inferSelect[];
   sessions: typeof countSessionsTable.$inferSelect[];
   lines: typeof countLinesTable.$inferSelect[];
+  locations: typeof countLocationsTable.$inferSelect[];
+  locationLines: typeof countLocationLinesTable.$inferSelect[];
   uploads: typeof imageUploadsTable.$inferSelect[];
 };
 
@@ -232,13 +240,19 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
   ]);
   const sessionIds = sessions.map((session) => session.id);
   const photoPaths = [...new Set(items.flatMap((item) => item.images))];
-  const [lines, uploads] = await Promise.all([
+  const [lines, locations, uploads] = await Promise.all([
     sessionIds.length > 0
       ? db
           .select()
           .from(countLinesTable)
           .where(inArray(countLinesTable.sessionId, sessionIds))
       : Promise.resolve([] as typeof countLinesTable.$inferSelect[]),
+    sessionIds.length > 0
+      ? db
+          .select()
+          .from(countLocationsTable)
+          .where(inArray(countLocationsTable.sessionId, sessionIds))
+      : Promise.resolve([] as typeof countLocationsTable.$inferSelect[]),
     photoPaths.length > 0
       ? db
           .select()
@@ -252,17 +266,24 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
           )
       : Promise.resolve([] as typeof imageUploadsTable.$inferSelect[]),
   ]);
-  return { items, sessions, lines, uploads };
+  const locationIds = locations.map((location) => location.id);
+  const locationLines = locationIds.length > 0
+    ? await db
+        .select()
+        .from(countLocationLinesTable)
+        .where(inArray(countLocationLinesTable.locationId, locationIds))
+    : [];
+  return { items, sessions, lines, locations, locationLines, uploads };
 }
 
 function privateCopyResponse(
-  snapshot: Pick<PrivateYardSnapshot, "items" | "sessions" | "lines" | "uploads">,
+  snapshot: Pick<PrivateYardSnapshot, "items" | "sessions" | "lines" | "locationLines" | "uploads">,
   imported: boolean,
 ) {
   return {
     items: snapshot.items.length,
     sessions: snapshot.sessions.length,
-    countLines: snapshot.lines.length,
+    countLines: snapshot.lines.length + snapshot.locationLines.length,
     photos: snapshot.uploads.length,
     imported,
   };
@@ -573,6 +594,7 @@ router.post(
 
     const itemIds = new Map(snapshot.items.map((item) => [item.id, randomUUID()]));
     const sessionIds = new Map(snapshot.sessions.map((session) => [session.id, randomUUID()]));
+    const locationIds = new Map(snapshot.locations.map((location) => [location.id, randomUUID()]));
     const copiedObjectPaths: string[] = [];
     const imagePaths = new Map<string, string>();
 
@@ -585,7 +607,7 @@ router.post(
             sourceUserId: userId,
             itemCount: snapshot.items.length,
             sessionCount: snapshot.sessions.length,
-            countLineCount: snapshot.lines.length,
+            countLineCount: snapshot.lines.length + snapshot.locationLines.length,
             photoCount: snapshot.uploads.length,
           })
           .onConflictDoNothing()
@@ -639,8 +661,23 @@ router.post(
               title: session.title,
               status: session.status,
               countDate: session.countDate,
+              countMethod: session.countMethod,
+              currentLocationId: session.currentLocationId
+                ? locationIds.get(session.currentLocationId) ?? null
+                : null,
               createdAt: session.createdAt,
               updatedAt: session.updatedAt,
+            })),
+          );
+        }
+        if (snapshot.locations.length > 0) {
+          await tx.insert(countLocationsTable).values(
+            snapshot.locations.map((location) => ({
+              id: locationIds.get(location.id)!,
+              sessionId: sessionIds.get(location.sessionId)!,
+              name: location.name,
+              kind: location.kind,
+              position: location.position,
             })),
           );
         }
@@ -661,6 +698,29 @@ router.post(
               updatedAt: line.updatedAt,
             })),
           );
+        }
+        if (snapshot.locationLines.length > 0) {
+          const remappedLocationLines = snapshot.locationLines.map((line) => {
+            const locationId = locationIds.get(line.locationId);
+            const itemId = itemIds.get(line.itemId);
+            if (!locationId || !itemId) {
+              throw new PrivateYardCopyError(
+                409,
+                "A private location count references data that is not being copied.",
+              );
+            }
+            return {
+              locationId,
+              itemId,
+              primarySingles: line.primarySingles,
+              primaryBundleCount: line.primaryBundleCount,
+              primaryBundleSize: line.primaryBundleSize,
+              overstockSingles: line.overstockSingles,
+              overstockLifts: line.overstockLifts,
+              updatedAt: line.updatedAt,
+            };
+          });
+          await tx.insert(countLocationLinesTable).values(remappedLocationLines);
         }
         if (snapshot.uploads.length > 0) {
           await tx.insert(imageUploadsTable).values(
@@ -852,7 +912,12 @@ router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
     .from(countLinesTable)
     .where(eq(countLinesTable.itemId, params.data.itemId))
     .limit(1);
-  if (usedInCount) {
+  const [usedInLocationCount] = await db
+    .select({ itemId: countLocationLinesTable.itemId })
+    .from(countLocationLinesTable)
+    .where(eq(countLocationLinesTable.itemId, params.data.itemId))
+    .limit(1);
+  if (usedInCount || usedInLocationCount) {
     res.status(409).json({
       error: "This item is in a saved count session and cannot be deleted.",
     });
@@ -882,19 +947,32 @@ router.get("/yard/sessions", async (req, res): Promise<void> => {
     .from(countSessionsTable)
     .where(sessionScope(scope))
     .orderBy(desc(countSessionsTable.countDate), desc(countSessionsTable.createdAt));
-  const lineRows = await db
+  const legacyRows = await db
     .select({
       line: countLinesTable,
+      itemId: countLinesTable.itemId,
+      sessionId: countLinesTable.sessionId,
       unitLength: yardItemsTable.unitLength,
     })
     .from(countLinesTable)
     .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
     .where(itemScope(scope));
-  const linesBySession = new Map<string, typeof lineRows>();
-  for (const row of lineRows) {
-    const sessionLines = linesBySession.get(row.line.sessionId) ?? [];
-    sessionLines.push(row);
-    linesBySession.set(row.line.sessionId, sessionLines);
+  const locatedRows = await db
+    .select({
+      line: countLocationLinesTable,
+      itemId: countLocationLinesTable.itemId,
+      sessionId: countLocationsTable.sessionId,
+      unitLength: yardItemsTable.unitLength,
+    })
+    .from(countLocationLinesTable)
+    .innerJoin(countLocationsTable, eq(countLocationLinesTable.locationId, countLocationsTable.id))
+    .innerJoin(yardItemsTable, eq(countLocationLinesTable.itemId, yardItemsTable.id))
+    .where(itemScope(scope));
+  const linesBySession = new Map<string, Array<{ line: CountLineValues; itemId: string; unitLength: number }>>();
+  for (const row of [...legacyRows, ...locatedRows]) {
+    const sessionLines = linesBySession.get(row.sessionId) ?? [];
+    sessionLines.push({ line: row.line, itemId: row.itemId, unitLength: row.unitLength });
+    linesBySession.set(row.sessionId, sessionLines);
   }
   const totals = new Map<string, ReturnType<typeof calculateCountSessionTotals>>();
   for (const session of sessions) {
@@ -923,29 +1001,63 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  const areaNames = (parsed.data.areaNames ?? []).map((name) => name.trim());
+  const uniqueAreaNames = new Set(areaNames.map((name) => name.toLocaleLowerCase()));
+  if (
+    (parsed.data.countMethod === "areas_first" && areaNames.length === 0) ||
+    (parsed.data.countMethod === "primary_only" && areaNames.length > 0) ||
+    areaNames.some((name) => !name) ||
+    uniqueAreaNames.size !== areaNames.length
+  ) {
+    res.status(400).json({ error: "Choose a valid count method and distinct, non-empty area names" });
+    return;
+  }
   const session = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(countSessionsTable)
       .values({
-        ...parsed.data,
+        title: parsed.data.title,
+        countMethod: parsed.data.countMethod,
         countDate: parsed.data.countDate.toISOString().slice(0, 10),
         userId: scope.userId,
         workspaceId: scope.workspaceId,
       })
+      .returning();
+    const locations = await tx.insert(countLocationsTable).values([
+      ...areaNames.map((name, position) => ({
+        sessionId: created.id,
+        name,
+        kind: "area",
+        position,
+      })),
+      {
+        sessionId: created.id,
+        name: "Primary location",
+        kind: "primary",
+        position: areaNames.length,
+      },
+    ]).returning();
+    const firstLocation = locations[0];
+    const [sessionWithLocation] = await tx
+      .update(countSessionsTable)
+      .set({ currentLocationId: firstLocation.id })
+      .where(eq(countSessionsTable.id, created.id))
       .returning();
     const items = await tx
       .select({ id: yardItemsTable.id })
       .from(yardItemsTable)
       .where(itemScope(scope));
     if (items.length > 0) {
-      await tx.insert(countLinesTable).values(
-        items.map((item) => ({
-          sessionId: created.id,
-          itemId: item.id,
-        })),
+      await tx.insert(countLocationLinesTable).values(
+        locations.flatMap((location) =>
+          items.map((item) => ({
+            locationId: location.id,
+            itemId: item.id,
+          })),
+        ),
       );
     }
-    return created;
+    return sessionWithLocation;
   });
   res.status(201).json(CreateCountSessionResponse.parse(session));
 });
@@ -967,7 +1079,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
   }
   const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
   if (!scope) return;
-  const rows = await db
+  const legacyRows = await db
     .select({
       line: countLinesTable,
       unitLength: yardItemsTable.unitLength,
@@ -981,14 +1093,49 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       ),
     )
     .orderBy(asc(yardItemsTable.vendor), asc(yardItemsTable.sku));
-  const lines = rows.map(({ line, unitLength }) => {
-    return {
+  const locations = await db
+    .select()
+    .from(countLocationsTable)
+    .where(eq(countLocationsTable.sessionId, session.id))
+    .orderBy(asc(countLocationsTable.position));
+  const locatedRows = locations.length > 0
+    ? await db
+        .select({
+          line: countLocationLinesTable,
+          location: countLocationsTable,
+          unitLength: yardItemsTable.unitLength,
+        })
+        .from(countLocationLinesTable)
+        .innerJoin(countLocationsTable, eq(countLocationLinesTable.locationId, countLocationsTable.id))
+        .innerJoin(yardItemsTable, eq(countLocationLinesTable.itemId, yardItemsTable.id))
+        .where(and(eq(countLocationsTable.sessionId, session.id), itemScope(scope)))
+        .orderBy(asc(yardItemsTable.vendor), asc(yardItemsTable.sku))
+    : [];
+  const lines = [
+    ...legacyRows.map(({ line, unitLength }) => ({
       ...line,
       itemId: line.itemId,
+      locationId: null,
+      locationName: "Primary location",
+      locationKind: "primary" as const,
       ...calculateCountLineTotals(line, unitLength),
-    };
-  });
-  res.json(GetCountSessionForAccountResponse.parse({ ...session, lines }));
+    })),
+    ...locatedRows.map(({ line, location, unitLength }) => ({
+      ...line,
+      itemId: line.itemId,
+      locationId: location.id,
+      locationName: location.name,
+      locationKind: location.kind as "area" | "primary",
+      ...calculateCountLineTotals(line, unitLength),
+    })),
+  ];
+  res.json(GetCountSessionForAccountResponse.parse({
+    ...session,
+    lines,
+    locations: locations.length > 0
+      ? locations.map(({ id, name, kind, position }) => ({ id, name, kind, position }))
+      : [{ id: null, name: "Primary location", kind: "primary", position: 0 }],
+  }));
 });
 
 router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
@@ -1001,7 +1148,11 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     return;
   }
   const [existing] = await db
-    .select({ userId: countSessionsTable.userId, workspaceId: countSessionsTable.workspaceId })
+    .select({
+      id: countSessionsTable.id,
+      userId: countSessionsTable.userId,
+      workspaceId: countSessionsTable.workspaceId,
+    })
     .from(countSessionsTable)
     .where(eq(countSessionsTable.id, params.data.sessionId))
     .limit(1);
@@ -1011,12 +1162,33 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
   }
   const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
   if (!scope) return;
+  if (parsed.data.currentLocationId) {
+    const [location] = await db
+      .select({ id: countLocationsTable.id })
+      .from(countLocationsTable)
+      .where(
+        and(
+          eq(countLocationsTable.id, parsed.data.currentLocationId),
+          eq(countLocationsTable.sessionId, existing.id),
+        ),
+      );
+    if (!location) {
+      res.status(404).json({ error: "Session location not found" });
+      return;
+    }
+  }
   const [session] = await db
     .update(countSessionsTable)
-    .set(parsed.data)
+    .set({
+      title: parsed.data.title,
+      status: parsed.data.status,
+      ...(parsed.data.currentLocationId !== undefined
+        ? { currentLocationId: parsed.data.currentLocationId }
+        : {}),
+    })
     .where(
       and(
-        eq(countSessionsTable.id, params.data.sessionId),
+        eq(countSessionsTable.id, existing.id),
         sessionScope(scope),
       ),
     )
@@ -1075,6 +1247,7 @@ router.put(
         id: countSessionsTable.id,
         userId: countSessionsTable.userId,
         workspaceId: countSessionsTable.workspaceId,
+        status: countSessionsTable.status,
       })
       .from(countSessionsTable)
       .where(eq(countSessionsTable.id, params.data.sessionId))
@@ -1098,6 +1271,19 @@ router.put(
       res.status(404).json({ error: "Count session or catalog item not found" });
       return;
     }
+    if (session.status !== "in_progress") {
+      res.status(409).json({ error: "Completed count sessions are read-only" });
+      return;
+    }
+    const [hasLocationRecords] = await db
+      .select({ id: countLocationsTable.id })
+      .from(countLocationsTable)
+      .where(eq(countLocationsTable.sessionId, session.id))
+      .limit(1);
+    if (hasLocationRecords) {
+      res.status(409).json({ error: "Save this count with its session location" });
+      return;
+    }
     const [line] = await db
       .insert(countLinesTable)
       .values({
@@ -1113,9 +1299,139 @@ router.put(
     res.json(
       SaveCountLineForAccountResponse.parse({
         ...line,
+        locationId: null,
+        locationName: "Primary location",
+        locationKind: "primary",
         ...calculateCountLineTotals(line, item.unitLength),
       }),
     );
+  },
+);
+
+router.put(
+  "/yard/sessions/:sessionId/locations/:locationId/items/:itemId",
+  async (req, res): Promise<void> => {
+    const params = SaveLocationCountLineForAccountParams.safeParse(req.params);
+    const parsed = SaveCountLineForAccountBody.safeParse(req.body);
+    if (!params.success || !parsed.success) {
+      res.status(400).json({
+        error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
+      });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+        status: countSessionsTable.status,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, params.data.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Count session, location, or catalog item not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const [location] = await db
+      .select()
+      .from(countLocationsTable)
+      .where(
+        and(
+          eq(countLocationsTable.id, params.data.locationId),
+          eq(countLocationsTable.sessionId, params.data.sessionId),
+        ),
+      );
+    const [item] = await db
+      .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
+      .from(yardItemsTable)
+      .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)));
+    if (!session || !location || !item) {
+      res.status(404).json({ error: "Count session, location, or catalog item not found" });
+      return;
+    }
+    if (session.status !== "in_progress") {
+      res.status(409).json({ error: "Completed count sessions are read-only" });
+      return;
+    }
+    const [line] = await db
+      .insert(countLocationLinesTable)
+      .values({ ...parsed.data, locationId: location.id, itemId: item.id })
+      .onConflictDoUpdate({
+        target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
+        set: { ...parsed.data, updatedAt: new Date() },
+      })
+      .returning();
+    res.json(
+      SaveLocationCountLineForAccountResponse.parse({
+        ...line,
+        locationId: location.id,
+        locationName: location.name,
+        locationKind: location.kind,
+        ...calculateCountLineTotals(line, item.unitLength),
+      }),
+    );
+  },
+);
+
+router.delete(
+  "/yard/sessions/:sessionId/locations/:locationId/items/:itemId",
+  async (req, res): Promise<void> => {
+    const params = DeleteLocationCountLineForAccountParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+        status: countSessionsTable.status,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, params.data.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Count session, location, or catalog item not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const [location] = await db
+      .select({ id: countLocationsTable.id })
+      .from(countLocationsTable)
+      .where(
+        and(
+          eq(countLocationsTable.id, params.data.locationId),
+          eq(countLocationsTable.sessionId, session.id),
+        ),
+      )
+      .limit(1);
+    const [item] = await db
+      .select({ id: yardItemsTable.id })
+      .from(yardItemsTable)
+      .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)))
+      .limit(1);
+    if (!location || !item) {
+      res.status(404).json({ error: "Count session, location, or catalog item not found" });
+      return;
+    }
+    if (session.status !== "in_progress") {
+      res.status(409).json({ error: "Completed count sessions are read-only" });
+      return;
+    }
+    await db
+      .delete(countLocationLinesTable)
+      .where(
+        and(
+          eq(countLocationLinesTable.locationId, location.id),
+          eq(countLocationLinesTable.itemId, item.id),
+        ),
+      );
+    res.sendStatus(204);
   },
 );
 
@@ -1132,6 +1448,7 @@ router.delete(
         id: countSessionsTable.id,
         userId: countSessionsTable.userId,
         workspaceId: countSessionsTable.workspaceId,
+        status: countSessionsTable.status,
       })
       .from(countSessionsTable)
       .where(eq(countSessionsTable.id, params.data.sessionId))
@@ -1142,6 +1459,10 @@ router.delete(
     }
     const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
     if (!scope) return;
+    if (session.status !== "in_progress") {
+      res.status(409).json({ error: "Completed count sessions are read-only" });
+      return;
+    }
     const [item] = await db
       .select({ id: yardItemsTable.id })
       .from(yardItemsTable)
@@ -1183,22 +1504,22 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
       .orderBy(desc(countSessionsTable.countDate), desc(countSessionsTable.createdAt)),
   ]);
   const latestSession = sessions[0] ?? null;
-  const [latestLineRows, activeSessions] = await Promise.all([
+  const [legacyRows, locatedRows, activeSessions] = await Promise.all([
     latestSession
       ? db
-          .select({
-            line: countLinesTable,
-            unitLength: yardItemsTable.unitLength,
-          })
+          .select({ line: countLinesTable, itemId: countLinesTable.itemId, unitLength: yardItemsTable.unitLength })
           .from(countLinesTable)
           .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
-          .where(eq(countLinesTable.sessionId, latestSession.id))
-      : Promise.resolve(
-          [] as Array<{
-            line: CountLine;
-            unitLength: number;
-          }>,
-        ),
+          .where(and(eq(countLinesTable.sessionId, latestSession.id), itemScope(scope)))
+      : Promise.resolve([]),
+    latestSession
+      ? db
+          .select({ line: countLocationLinesTable, itemId: countLocationLinesTable.itemId, unitLength: yardItemsTable.unitLength })
+          .from(countLocationLinesTable)
+          .innerJoin(countLocationsTable, eq(countLocationLinesTable.locationId, countLocationsTable.id))
+          .innerJoin(yardItemsTable, eq(countLocationLinesTable.itemId, yardItemsTable.id))
+          .where(and(eq(countLocationsTable.sessionId, latestSession.id), itemScope(scope)))
+      : Promise.resolve([]),
     db
       .select({ id: countSessionsTable.id })
       .from(countSessionsTable)
@@ -1209,7 +1530,10 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
         ),
       ),
   ]);
-  const sessionTotals = calculateCountSessionTotals(latestLineRows);
+  const sessionTotals = calculateCountSessionTotals([
+    ...legacyRows,
+    ...locatedRows,
+  ]);
   const catalogItemCount = latestSession
     ? sessionTotals.catalogItemCount
     : items.length;

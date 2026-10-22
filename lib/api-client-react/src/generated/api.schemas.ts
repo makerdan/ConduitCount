@@ -195,10 +195,21 @@ export const CountSessionStatus = {
   completed: 'completed',
 } as const;
 
+export type CountSessionCountMethod = typeof CountSessionCountMethod[keyof typeof CountSessionCountMethod];
+
+
+export const CountSessionCountMethod = {
+  primary_only: 'primary_only',
+  areas_first: 'areas_first',
+} as const;
+
 export interface CountSession {
   id: string;
   title: string;
   status: CountSessionStatus;
+  countMethod: CountSessionCountMethod;
+  /** @nullable */
+  currentLocationId: string | null;
   countDate: string;
   createdAt: string;
   updatedAt: string;
@@ -211,6 +222,14 @@ export type CountSessionSummary = CountSession & {
   totalLinearFeet: number;
 };
 
+export type CountSessionInputCountMethod = typeof CountSessionInputCountMethod[keyof typeof CountSessionInputCountMethod];
+
+
+export const CountSessionInputCountMethod = {
+  primary_only: 'primary_only',
+  areas_first: 'areas_first',
+} as const;
+
 export interface CountSessionInput {
   /**
      * @minLength 1
@@ -218,6 +237,13 @@ export interface CountSessionInput {
      */
   title: string;
   countDate: string;
+  countMethod: CountSessionInputCountMethod;
+  /**
+     * @maxItems 20
+     * @items.minLength 1
+     * @items.maxLength 80
+     */
+  areaNames?: string[];
 }
 
 export type CountSessionUpdateStatus = typeof CountSessionUpdateStatus[keyof typeof CountSessionUpdateStatus];
@@ -235,6 +261,8 @@ export interface CountSessionUpdate {
      */
   title: string;
   status: CountSessionUpdateStatus;
+  /** @nullable */
+  currentLocationId?: string | null;
 }
 
 export interface LiftCount {
@@ -279,15 +307,45 @@ export interface CountLineInput {
   overstockLifts: LiftCount[];
 }
 
-export type CountLine = CountLineInput & {
+export type CountLineLocationKind = typeof CountLineLocationKind[keyof typeof CountLineLocationKind];
+
+
+export const CountLineLocationKind = {
+  area: 'area',
+  primary: 'primary',
+} as const;
+
+export type CountLine = CountLineInput & ({
   itemId: string;
+  /** @nullable */
+  locationId: string | null;
+  locationName: string;
+  locationKind: CountLineLocationKind;
   totalPieces: number;
   totalLinearFeet: number;
   updatedAt: string;
-};
+});
+
+export type CountLocationKind = typeof CountLocationKind[keyof typeof CountLocationKind];
+
+
+export const CountLocationKind = {
+  area: 'area',
+  primary: 'primary',
+} as const;
+
+export interface CountLocation {
+  /** @nullable */
+  id: string | null;
+  name: string;
+  kind: CountLocationKind;
+  /** @minimum 0 */
+  position: number;
+}
 
 export type CountSessionDetail = CountSession & {
   lines: CountLine[];
+  locations: CountLocation[];
 };
 
 export interface YardSummary {
@@ -458,4 +516,3 @@ export type RequestImageUploadUrlParams = {
  */
 userId?: TargetUserIdQueryParameter;
 };
-
