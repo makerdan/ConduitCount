@@ -726,6 +726,9 @@ function SessionPage() {
   const [error, setError] = useState('');
   const [suppliedPickerOpen, setSuppliedPickerOpen] = useState(false);
   const [pickerError, setPickerError] = useState('');
+  const [areaEditorOpen, setAreaEditorOpen] = useState(false);
+  const [areaDraft, setAreaDraft] = useState<string[]>([]);
+  const [areaEditorError, setAreaEditorError] = useState('');
   const suppliedQuery = useListSuppliedCatalog({
     query: {
       queryKey: getListSuppliedCatalogQueryKey(),
@@ -734,17 +737,26 @@ function SessionPage() {
   });
   const [selectedLocationId, setSelectedLocationId] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    if (detail.data) setSelectedLocationId(detail.data.currentLocationId ?? detail.data.locations[0]?.id ?? null);
+    if (detail.data) {
+      const fallbackLocation = detail.data.locations.find(location => location.kind === 'primary')
+        ?? detail.data.locations[0];
+      setSelectedLocationId(detail.data.currentLocationId !== null
+        ? detail.data.currentLocationId
+        : fallbackLocation?.id ?? null);
+    }
   }, [detail.data?.id]);
   const items = itemsQuery.data ?? [];
   const lines = detail.data?.lines ?? [];
   const locations = detail.data?.locations ?? [];
+  const primaryLocation = locations.find(location => location.kind === 'primary');
   const suppliedGroups = useMemo(
     () => groupSuppliedCatalogByVendor(suppliedQuery.data ?? []),
     [suppliedQuery.data],
   );
   const activeLocationId = selectedLocationId === undefined
-    ? detail.data?.currentLocationId ?? locations[0]?.id ?? null
+    ? detail.data?.currentLocationId !== null && detail.data?.currentLocationId !== undefined
+      ? detail.data.currentLocationId
+      : primaryLocation?.id ?? locations[0]?.id ?? null
     : selectedLocationId;
   const activeLocation = locations.find(location => location.id === activeLocationId) ?? locations[0];
   const lineKey = (locationId: string | null, itemId: string) => `${locationId ?? 'legacy-primary'}:${itemId}`;
@@ -774,17 +786,15 @@ function SessionPage() {
     const nextIndex = locations.findIndex(candidate => candidate.id === location.id);
     if (nextIndex > locationIndex + 1) return;
     setSelectedLocationId(location.id);
-    if (location.id !== null) {
-      updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: detail.data.status, currentLocationId: location.id } }, {
-        onSuccess: async () => {
-          await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() })]);
-        },
-        onError: () => {
-          setSelectedLocationId(activeLocationId);
-          setError('Could not save your place in this count. Please try again.');
-        }
-      });
-    }
+    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: detail.data.status, currentLocationId: location.id } }, {
+      onSuccess: async () => {
+        await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() })]);
+      },
+      onError: () => {
+        setSelectedLocationId(activeLocationId);
+        setError('Could not save your place in this count. Please try again.');
+      }
+    });
   };
   const finish = () => {
     if (!detail.data) return;
@@ -797,6 +807,41 @@ function SessionPage() {
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'in_progress' } }, { onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
     }, onError: () => setError('Could not reopen this session. Please try again.') });
+  };
+  const openAreaEditor = () => {
+    setAreaDraft(locations.filter(location => location.kind === 'area').map(location => location.name));
+    setAreaEditorError('');
+    setAreaEditorOpen(true);
+  };
+  const saveAreas = () => {
+    if (!detail.data) return;
+    const names = areaDraft.map(name => name.trim());
+    if (names.some(name => !name)) {
+      setAreaEditorError('Enter a name for each area before saving.');
+      return;
+    }
+    if (names.length > 20) {
+      setAreaEditorError('A count can have up to 20 areas.');
+      return;
+    }
+    if (new Set(names.map(name => name.toLocaleLowerCase())).size !== names.length) {
+      setAreaEditorError('Area names must be distinct.');
+      return;
+    }
+    setAreaEditorError('');
+    updateSession.mutate({
+      sessionId: id,
+      data: { title: detail.data.title, status: detail.data.status, areaNames: names },
+    }, {
+      onSuccess: async () => {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }),
+          client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }),
+        ]);
+        setAreaEditorOpen(false);
+      },
+      onError: () => setAreaEditorError('Could not save these areas. Your saved counts are unchanged; try again.'),
+    });
   };
   const exportRows = useMemo(() => {
     const rows = locations.flatMap(location => items.map(item => {
@@ -815,7 +860,7 @@ function SessionPage() {
       {error && <div role="alert" className="mb-4 rounded-lg border border-[#ddb9ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#8e3b32]">{error}</div>}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Combined pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Combined linear feet" value={fmt(totalFeet)} icon={ArrowRight}/><Metric label="Items counted" value={fmt(countedItems)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>
       <section className="mb-6 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Location totals">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="brand font-bold">Count locations</h2><p className="mt-1 text-xs text-[#69736d]">{detail.data.countMethod === 'areas_first' ? 'Work through each area before the primary location. Your place is saved as you move.' : 'Counts are recorded at the primary location.'}</p></div><span className="text-xs font-semibold text-[#69736d]">Step {locationIndex + 1} of {locations.length}</span></div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="brand font-bold">Count locations</h2><p className="mt-1 text-xs text-[#69736d]">{detail.data.countMethod === 'areas_first' ? 'Work through each area before the primary location. Your place is saved as you move.' : 'Counts are recorded at the primary location.'}</p></div><div className="flex items-center gap-3"><span className="text-xs font-semibold text-[#69736d]">Step {locationIndex + 1} of {locations.length}</span>{detail.data.status === 'in_progress' && <button type="button" onClick={openAreaEditor} className="inline-flex items-center gap-1 rounded-lg border border-[#d8d5ca] bg-white px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-edit-areas"><Plus size={14}/>Edit areas</button>}</div></div>
         <div className="flex flex-wrap gap-2">{locations.map((location, index) => {
           const locationLines = lines.filter(line => line.locationId === location.id);
           const pieces = locationLines.reduce((sum, line) => sum + line.totalPieces, 0);
@@ -826,6 +871,10 @@ function SessionPage() {
           </button>;
         })}</div>
       </section>
+      {areaEditorOpen && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename areas or add up to 20. Saved quantities stay with each area, and Primary location remains the final step.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((name, index) => {
+        const isExistingArea = index < locations.filter(location => location.kind === 'area').length;
+        return <div key={index} className="flex items-center gap-2"><span className="w-16 shrink-0 text-xs font-semibold text-[#69736d]">{isExistingArea ? `Area ${index + 1}` : 'New area'}</span><input value={name} maxLength={80} onChange={event => setAreaDraft(current => current.map((value, i) => i === index ? event.target.value : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-edit-area-${index}`}/>{!isExistingArea && <button type="button" aria-label={`Remove new area ${index + 1}`} disabled={updateSession.isPending} onClick={() => setAreaDraft(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 py-2 text-[#86594d] disabled:opacity-40" data-testid={`button-remove-new-area-${index}`}><X size={15}/></button>}</div>;
+      })}</div><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => setAreaDraft(current => [...current, ''])} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-session-area"><Plus size={14}/>Add area</button>{areaEditorError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{areaEditorError}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setAreaEditorOpen(false)} disabled={updateSession.isPending}>Cancel</Button><Button onClick={saveAreas} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-save-session-areas">{updateSession.isPending ? 'Saving…' : 'Save areas'}</Button></div></Modal>}
       {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? detail.data.status === 'completed' ? <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={() => { setPickerError(''); setSuppliedPickerOpen(true); }}/> : <>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{locations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(locations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= locations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(locations[locationIndex + 1])} className="bg-[#315e45] text-white">{locationIndex === locations.length - 2 ? 'Continue to primary' : 'Next area'}<ArrowRight size={15}/></Button></div>}</div>
         <div className="space-y-4">{items.map(item => <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} existing={lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id))} sessionId={id} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} readOnly={detail.data?.status === 'completed'}/>)}</div>

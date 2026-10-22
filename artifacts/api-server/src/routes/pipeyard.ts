@@ -97,6 +97,7 @@ import {
   hasVerifiedInvitationEmail,
   normalizeInvitationEmail,
 } from "../lib/pipeyardInvitations";
+import { planCountAreaUpdate } from "./pipeyardAreaUpdate";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -1436,7 +1437,17 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     ...session,
     lines,
     locations: locations.length > 0
-      ? locations.map(({ id, name, kind, position }) => ({ id, name, kind, position }))
+      ? [
+          ...locations.map(({ id, name, kind, position }) => ({ id, name, kind, position })),
+          ...(locations.some((location) => location.kind === "primary")
+            ? []
+            : [{
+                id: null,
+                name: "Primary location",
+                kind: "primary" as const,
+                position: locations.length,
+              }]),
+        ]
       : [{ id: null, name: "Primary location", kind: "primary", position: 0 }],
   }));
 });
@@ -1465,41 +1476,111 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
   }
   const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
   if (!scope) return;
-  if (parsed.data.currentLocationId) {
-    const [location] = await db
-      .select({ id: countLocationsTable.id })
-      .from(countLocationsTable)
+  const result = await db.transaction(async (tx) => {
+    const [lockedSession] = await tx
+      .select()
+      .from(countSessionsTable)
+      .where(and(eq(countSessionsTable.id, existing.id), sessionScope(scope)))
+      .for("update")
+      .limit(1);
+    if (!lockedSession) return { ok: false as const, error: "Count session not found", status: 404 as const };
+    if (parsed.data.areaNames !== undefined && lockedSession.status !== "in_progress") {
+      return { ok: false as const, error: "Completed count sessions are read-only", status: 409 as const };
+    }
+    if (parsed.data.areaNames !== undefined && parsed.data.status !== "in_progress") {
+      return { ok: false as const, error: "Update areas before completing this count", status: 409 as const };
+    }
+    if (parsed.data.currentLocationId) {
+      const [location] = await tx
+        .select({ id: countLocationsTable.id })
+        .from(countLocationsTable)
+        .where(
+          and(
+            eq(countLocationsTable.id, parsed.data.currentLocationId),
+            eq(countLocationsTable.sessionId, existing.id),
+          ),
+        );
+      if (!location) return { ok: false as const, error: "Session location not found", status: 404 as const };
+    }
+
+    if (parsed.data.areaNames !== undefined) {
+      const areaNames = parsed.data.areaNames.map((name) => name.trim());
+      const uniqueAreaNames = new Set(areaNames.map((name) => name.toLocaleLowerCase()));
+      if (
+        areaNames.some((name) => !name) ||
+        uniqueAreaNames.size !== areaNames.length
+      ) {
+        return { ok: false as const, error: "Area names must be distinct and non-empty", status: 400 as const };
+      }
+
+      const locations = await tx
+        .select()
+        .from(countLocationsTable)
+        .where(eq(countLocationsTable.sessionId, existing.id))
+        .orderBy(asc(countLocationsTable.position));
+      const plan = planCountAreaUpdate(locations, areaNames);
+      if (!plan.ok) return { ...plan };
+
+      // Keep every existing area and the primary row's stable ID. Moving the
+      // primary row to a temporary position frees the unique position index
+      // while appended areas are inserted immediately before it.
+      for (const location of locations) {
+        await tx
+          .update(countLocationsTable)
+          .set({ position: -location.position - 1 })
+          .where(eq(countLocationsTable.id, location.id));
+      }
+      for (const area of plan.renamedAreas) {
+        await tx
+          .update(countLocationsTable)
+          .set({ name: area.name, position: area.position })
+          .where(eq(countLocationsTable.id, area.id));
+      }
+      if (plan.addedAreaNames.length > 0) {
+        await tx.insert(countLocationsTable).values(
+          plan.addedAreaNames.map((name, index) => ({
+            sessionId: existing.id,
+            name,
+            kind: "area",
+            position: plan.renamedAreas.length + index,
+          })),
+        );
+      }
+      if (plan.primaryLocationId) {
+        await tx
+          .update(countLocationsTable)
+          .set({ position: plan.primaryPosition })
+          .where(eq(countLocationsTable.id, plan.primaryLocationId));
+      }
+    }
+
+    const [session] = await tx
+      .update(countSessionsTable)
+      .set({
+        title: parsed.data.title,
+        status: parsed.data.status,
+        ...(parsed.data.currentLocationId !== undefined
+          ? { currentLocationId: parsed.data.currentLocationId }
+          : {}),
+        ...(parsed.data.areaNames !== undefined && parsed.data.areaNames.length > 0
+          ? { countMethod: "areas_first" }
+          : {}),
+      })
       .where(
         and(
-          eq(countLocationsTable.id, parsed.data.currentLocationId),
-          eq(countLocationsTable.sessionId, existing.id),
+          eq(countSessionsTable.id, existing.id),
+          sessionScope(scope),
         ),
-      );
-    if (!location) {
-      res.status(404).json({ error: "Session location not found" });
-      return;
-    }
-  }
-  const [session] = await db
-    .update(countSessionsTable)
-    .set({
-      title: parsed.data.title,
-      status: parsed.data.status,
-      ...(parsed.data.currentLocationId !== undefined
-        ? { currentLocationId: parsed.data.currentLocationId }
-        : {}),
-    })
-    .where(
-      and(
-        eq(countSessionsTable.id, existing.id),
-        sessionScope(scope),
-      ),
-    )
-    .returning();
-  if (!session) {
-    res.status(404).json({ error: "Count session not found" });
+      )
+      .returning();
+    if (!session) return { ok: false as const, error: "Count session not found", status: 404 as const };
+    return { ok: true as const, session };
+  });
+  if (!result.ok) {
+    res.status(result.status).json({ error: result.error });
     return;
   }
+  const { session } = result;
   res.json(UpdateCountSessionForAccountResponse.parse(session));
 });
 

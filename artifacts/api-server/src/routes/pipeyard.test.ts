@@ -9,6 +9,7 @@ import {
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
 import { getCountSessionTitle } from "./countSessionTitle";
 import { listSuppliedCatalog } from "../data/suppliedCatalog";
+import { planCountAreaUpdate } from "./pipeyardAreaUpdate";
 
 type ImportItem = {
   vendor: string;
@@ -213,4 +214,46 @@ test("supplied catalog choices validate and are sorted by vendor and SKU", () =>
     ...first,
     images: [],
   }).success, true);
+});
+
+test("area edits preserve existing location IDs and keep primary location last", () => {
+  const plan = planCountAreaUpdate([
+    { id: "area-1", name: "Receiving", kind: "area", position: 0 },
+    { id: "area-2", name: "North rack", kind: "area", position: 1 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 2 },
+  ], ["Inbound", "North rack", "Overflow"]);
+
+  assert.deepEqual(plan, {
+    ok: true,
+    renamedAreas: [
+      { id: "area-1", name: "Inbound", position: 0 },
+      { id: "area-2", name: "North rack", position: 1 },
+    ],
+    addedAreaNames: ["Overflow"],
+    primaryLocationId: "primary",
+    primaryPosition: 3,
+  });
+});
+
+test("area edits reject deleting existing areas or exceeding the area limit", () => {
+  const locations = [
+    { id: "area-1", name: "Receiving", kind: "area", position: 0 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 1 },
+  ];
+  assert.equal(planCountAreaUpdate(locations, []).ok, false);
+  assert.equal(planCountAreaUpdate(locations, Array.from({ length: 21 }, (_, index) => `Area ${index}`)).ok, false);
+  assert.equal(planCountAreaUpdate(locations, ["Receiving", " receiving "]).ok, false);
+});
+
+test("area edits preserve legacy primary counts by keeping the primary step virtual", () => {
+  const plan = planCountAreaUpdate([
+    { id: "area-1", name: "Receiving", kind: "area", position: 0 },
+  ], ["Receiving", "Overflow"]);
+  assert.deepEqual(plan, {
+    ok: true,
+    renamedAreas: [{ id: "area-1", name: "Receiving", position: 0 }],
+    addedAreaNames: ["Overflow"],
+    primaryLocationId: null,
+    primaryPosition: 2,
+  });
 });

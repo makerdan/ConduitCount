@@ -303,6 +303,8 @@ paths:
                 $ref: "#/components/schemas/CountSession"
         "404":
           description: Count session not found
+        "409":
+          description: Completed count sessions are read-only or the stored location list cannot be changed
     delete:
       operationId: deleteCountSessionForAccount
       tags: [pipeyard]
@@ -873,6 +875,10 @@ components:
         title: { type: string, minLength: 1, maxLength: 120 }
         status: { type: string, enum: [in_progress, completed] }
         currentLocationId: { type: [string, "null"], format: uuid }
+        areaNames:
+          type: array
+          maxItems: 20
+          items: { type: string, minLength: 1, maxLength: 80 }
     LiftCount:
       type: object
       required: [piecesPerLift, liftCount]

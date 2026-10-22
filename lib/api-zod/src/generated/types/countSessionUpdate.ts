@@ -16,4 +16,10 @@ export interface CountSessionUpdate {
   status: CountSessionUpdateStatus;
   /** @nullable */
   currentLocationId?: string | null;
+  /**
+     * @maxItems 20
+     * @items.minLength 1
+     * @items.maxLength 80
+     */
+  areaNames?: string[];
 }
