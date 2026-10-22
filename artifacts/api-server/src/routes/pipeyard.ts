@@ -57,6 +57,7 @@ import {
   importSuppliedCatalogForUser,
   suppliedCatalog,
 } from "../data/suppliedCatalog";
+import { seedAdminCatalogDefaultsOnOwnCatalog } from "./pipeyardAdminDefaults";
 import {
   calculateCountLineTotals,
   calculateCountSessionTotals,
@@ -694,6 +695,22 @@ router.post(
 router.get("/yard/items", async (req, res): Promise<void> => {
   const scope = await requireScope(req, res);
   if (!scope) return;
+  const actorId = currentUserId(req);
+  if (actorId) {
+    await seedAdminCatalogDefaultsOnOwnCatalog({
+      actorId,
+      scope,
+      isAdministrator: isPipeyardAdministrator,
+      insertIfMissing: (rows) =>
+        db
+          .insert(yardItemsTable)
+          .values(rows.map((row) => ({ ...row, workspaceId: null })))
+          .onConflictDoNothing({
+            target: [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
+          })
+          .returning({ id: yardItemsTable.id }),
+    });
+  }
   const items = await db
     .select()
     .from(yardItemsTable)
