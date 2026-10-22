@@ -47,3 +47,8 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Small, manifest-required package evidence and this task's raw observations.
+# Override the host's global *.log ignore; these are not server log captures.
+!/.agents/skills/port-authority/validation/*.log
+!/docs/validation/port-authority/*.log
