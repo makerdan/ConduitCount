@@ -9,6 +9,48 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Get the authenticated user's Pipeyard access level
+ */
+export const GetPipeyardAccessResponse = zod.object({
+  "role": zod.enum(['user', 'admin'])
+})
+
+
+/**
+ * @summary Search Clerk accounts for Pipeyard administration
+ */
+export const searchPipeyardUsersQueryQueryMin = 2;
+export const searchPipeyardUsersQueryQueryMax = 120;
+
+
+
+export const SearchPipeyardUsersQueryParams = zod.object({
+  "query": zod.coerce.string().min(searchPipeyardUsersQueryQueryMin).max(searchPipeyardUsersQueryQueryMax)
+})
+
+export const SearchPipeyardUsersResponseItem = zod.object({
+  "userId": zod.string(),
+  "email": zod.string(),
+  "name": zod.string()
+})
+export const SearchPipeyardUsersResponse = zod.array(SearchPipeyardUsersResponseItem)
+
+
+/**
+ * @summary Get a Clerk account for Pipeyard administration
+ */
+export const GetPipeyardUserParams = zod.object({
+  "userId": zod.coerce.string()
+})
+
+export const GetPipeyardUserResponse = zod.object({
+  "userId": zod.string(),
+  "email": zod.string(),
+  "name": zod.string()
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */
@@ -20,9 +62,15 @@ export const HealthCheckResponse = zod.object({
 /**
  * @summary List catalog items
  */
+export const ListYardItemsQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const ListYardItemsHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
+
+
 
 
 export const ListYardItemsResponseItem = zod.object({
@@ -44,6 +92,10 @@ export const ListYardItemsResponse = zod.array(ListYardItemsResponseItem)
 /**
  * @summary Create a catalog item
  */
+export const CreateYardItemQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const CreateYardItemHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
@@ -65,6 +117,7 @@ export const createYardItemBodyImagesItemMax = 500;
 export const createYardItemBodyImagesMax = 12;
 
 
+
 export const CreateYardItemBody = zod.object({
   "vendor": zod.string().min(1).max(createYardItemBodyVendorMax),
   "sku": zod.string().min(1).max(createYardItemBodySkuMax),
@@ -75,6 +128,8 @@ export const CreateYardItemBody = zod.object({
   "idNotes": zod.string().max(createYardItemBodyIdNotesMax).nullish(),
   "images": zod.array(zod.string().max(createYardItemBodyImagesItemMax)).max(createYardItemBodyImagesMax)
 })
+
+
 
 
 export const CreateYardItemResponse = zod.object({
@@ -96,6 +151,10 @@ export const CreateYardItemResponse = zod.object({
  * Adds missing catalog entries from the provided vendor list and preserves existing matches.
  * @summary Add the supplied pipeyard catalog to the signed-in account
  */
+export const ImportSuppliedCatalogQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const ImportSuppliedCatalogHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
@@ -107,58 +166,112 @@ export const importSuppliedCatalogResponseCreatedMin = 0;
 export const importSuppliedCatalogResponseExistingMin = 0;
 
 
+
 export const ImportSuppliedCatalogResponse = zod.object({
   "total": zod.number().int().min(importSuppliedCatalogResponseTotalMin),
   "created": zod.number().int().min(importSuppliedCatalogResponseCreatedMin),
   "existing": zod.number().int().min(importSuppliedCatalogResponseExistingMin)
 })
 
+
 /**
  * Validates and imports up to 500 catalog rows in requests up to 1 MB. Existing vendor/SKU matches are left unchanged.
  * @summary Import catalog items for the signed-in user
  */
 export const importCatalogItemsBodyItemsItemVendorMax = 20;
+
+export const importCatalogItemsBodyItemsItemSkuMax = 100;
+
+export const importCatalogItemsBodyItemsItemDescriptionMax = 1000;
+
+export const importCatalogItemsBodyItemsItemExpandedDescriptionMax = 2000;
+
+export const importCatalogItemsBodyItemsItemLiftSizesItemMax = 10000;
+
+export const importCatalogItemsBodyItemsItemIdNotesMax = 5000;
+
+export const importCatalogItemsBodyItemsMax = 500;
+
+
+
+export const ImportCatalogItemsBody = zod.object({
+  "items": zod.array(zod.object({
+  "vendor": zod.string().min(1).max(importCatalogItemsBodyItemsItemVendorMax),
+  "sku": zod.string().min(1).max(importCatalogItemsBodyItemsItemSkuMax),
+  "description": zod.string().min(1).max(importCatalogItemsBodyItemsItemDescriptionMax),
+  "expandedDescription": zod.string().max(importCatalogItemsBodyItemsItemExpandedDescriptionMax).nullish(),
+  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
+  "liftSizes": zod.array(zod.number().int().min(1).max(importCatalogItemsBodyItemsItemLiftSizesItemMax)),
+  "idNotes": zod.string().max(importCatalogItemsBodyItemsItemIdNotesMax).nullish()
+})).min(1).max(importCatalogItemsBodyItemsMax)
+})
+
+export const importCatalogItemsResponseTotalMin = 0;
+
+export const importCatalogItemsResponseCreatedMin = 0;
+
+export const importCatalogItemsResponseExistingMin = 0;
+
+
+
+
+export const ImportCatalogItemsResponse = zod.object({
+  "total": zod.number().int().min(importCatalogItemsResponseTotalMin),
+  "created": zod.number().int().min(importCatalogItemsResponseCreatedMin),
+  "existing": zod.number().int().min(importCatalogItemsResponseExistingMin),
+  "rows": zod.array(zod.object({
+  "row": zod.number().int().min(1),
+  "vendor": zod.string(),
+  "sku": zod.string(),
+  "status": zod.enum(['created', 'existing'])
+}))
+})
+
+
 /**
  * @summary Update a catalog item
  */
-export const UpdateYardItemParams = zod.object({
+export const UpdateYardItemForAccountParams = zod.object({
   "itemId": zod.coerce.string().uuid()
 })
 
-export const UpdateYardItemHeader = zod.object({
+export const UpdateYardItemForAccountHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
-export const updateYardItemBodyVendorMax = 20;
+export const updateYardItemForAccountBodyVendorMax = 20;
 
-export const updateYardItemBodySkuMax = 100;
+export const updateYardItemForAccountBodySkuMax = 100;
 
-export const updateYardItemBodyDescriptionMax = 1000;
+export const updateYardItemForAccountBodyDescriptionMax = 1000;
 
-export const updateYardItemBodyExpandedDescriptionMax = 2000;
+export const updateYardItemForAccountBodyExpandedDescriptionMax = 2000;
 
-export const updateYardItemBodyLiftSizesItemMax = 10000;
+export const updateYardItemForAccountBodyLiftSizesItemMax = 10000;
 
-export const updateYardItemBodyIdNotesMax = 5000;
+export const updateYardItemForAccountBodyIdNotesMax = 5000;
 
-export const updateYardItemBodyImagesItemMax = 500;
+export const updateYardItemForAccountBodyImagesItemMax = 500;
 
-export const updateYardItemBodyImagesMax = 12;
+export const updateYardItemForAccountBodyImagesMax = 12;
 
 
-export const UpdateYardItemBody = zod.object({
-  "vendor": zod.string().min(1).max(updateYardItemBodyVendorMax),
-  "sku": zod.string().min(1).max(updateYardItemBodySkuMax),
-  "description": zod.string().min(1).max(updateYardItemBodyDescriptionMax),
-  "expandedDescription": zod.string().max(updateYardItemBodyExpandedDescriptionMax).nullish(),
+
+export const UpdateYardItemForAccountBody = zod.object({
+  "vendor": zod.string().min(1).max(updateYardItemForAccountBodyVendorMax),
+  "sku": zod.string().min(1).max(updateYardItemForAccountBodySkuMax),
+  "description": zod.string().min(1).max(updateYardItemForAccountBodyDescriptionMax),
+  "expandedDescription": zod.string().max(updateYardItemForAccountBodyExpandedDescriptionMax).nullish(),
   "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
-  "liftSizes": zod.array(zod.number().int().min(1).max(updateYardItemBodyLiftSizesItemMax)),
-  "idNotes": zod.string().max(updateYardItemBodyIdNotesMax).nullish(),
-  "images": zod.array(zod.string().max(updateYardItemBodyImagesItemMax)).max(updateYardItemBodyImagesMax)
+  "liftSizes": zod.array(zod.number().int().min(1).max(updateYardItemForAccountBodyLiftSizesItemMax)),
+  "idNotes": zod.string().max(updateYardItemForAccountBodyIdNotesMax).nullish(),
+  "images": zod.array(zod.string().max(updateYardItemForAccountBodyImagesItemMax)).max(updateYardItemForAccountBodyImagesMax)
 })
 
 
-export const UpdateYardItemResponse = zod.object({
+
+
+export const UpdateYardItemForAccountResponse = zod.object({
   "id": zod.string().uuid(),
   "vendor": zod.string(),
   "sku": zod.string(),
@@ -176,20 +289,24 @@ export const UpdateYardItemResponse = zod.object({
 /**
  * @summary Delete a catalog item
  */
-export const DeleteYardItemParams = zod.object({
+export const DeleteYardItemForAccountParams = zod.object({
   "itemId": zod.coerce.string().uuid()
 })
 
-export const DeleteYardItemHeader = zod.object({
+export const DeleteYardItemForAccountHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
-export const DeleteYardItemResponse = zod.void()
+export const DeleteYardItemForAccountResponse = zod.void()
 
 
 /**
  * @summary List count sessions
  */
+export const ListCountSessionsQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const ListCountSessionsHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
@@ -213,11 +330,16 @@ export const ListCountSessionsResponse = zod.array(ListCountSessionsResponseItem
 /**
  * @summary Start a count session
  */
+export const CreateCountSessionQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const CreateCountSessionHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
 export const createCountSessionBodyTitleMax = 120;
+
 
 
 export const CreateCountSessionBody = zod.object({
@@ -238,32 +360,33 @@ export const CreateCountSessionResponse = zod.object({
 /**
  * @summary Get a count session and its item counts
  */
-export const GetCountSessionParams = zod.object({
+export const GetCountSessionForAccountParams = zod.object({
   "sessionId": zod.coerce.string().uuid()
 })
 
-export const GetCountSessionHeader = zod.object({
+export const GetCountSessionForAccountHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
-export const getCountSessionResponseTwoLinesItemOnePrimarySinglesMin = 0;
-export const getCountSessionResponseTwoLinesItemOnePrimarySinglesMax = 1000000;
+export const getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMin = 0;
+export const getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMax = 1000000;
 
-export const getCountSessionResponseTwoLinesItemOnePrimaryBundleCountMin = 0;
-export const getCountSessionResponseTwoLinesItemOnePrimaryBundleCountMax = 1000000;
+export const getCountSessionForAccountResponseTwoLinesItemOnePrimaryBundleCountMin = 0;
+export const getCountSessionForAccountResponseTwoLinesItemOnePrimaryBundleCountMax = 1000000;
 
-export const getCountSessionResponseTwoLinesItemOneOverstockSinglesMin = 0;
-export const getCountSessionResponseTwoLinesItemOneOverstockSinglesMax = 1000000;
+export const getCountSessionForAccountResponseTwoLinesItemOneOverstockSinglesMin = 0;
+export const getCountSessionForAccountResponseTwoLinesItemOneOverstockSinglesMax = 1000000;
 
-export const getCountSessionResponseTwoLinesItemOneOverstockLiftsItemPiecesPerLiftMax = 10000;
+export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemPiecesPerLiftMax = 10000;
 
-export const getCountSessionResponseTwoLinesItemOneOverstockLiftsItemLiftCountMin = 0;
-export const getCountSessionResponseTwoLinesItemOneOverstockLiftsItemLiftCountMax = 1000000;
+export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemLiftCountMin = 0;
+export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemLiftCountMax = 1000000;
 
-export const getCountSessionResponseTwoLinesItemOneOverstockLiftsMax = 20;
+export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax = 20;
 
 
-export const GetCountSessionResponse = zod.object({
+
+export const GetCountSessionForAccountResponse = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
@@ -272,14 +395,14 @@ export const GetCountSessionResponse = zod.object({
   "updatedAt": zod.coerce.date()
 }).and(zod.object({
   "lines": zod.array(zod.object({
-  "primarySingles": zod.number().int().min(getCountSessionResponseTwoLinesItemOnePrimarySinglesMin).max(getCountSessionResponseTwoLinesItemOnePrimarySinglesMax),
-  "primaryBundleCount": zod.number().int().min(getCountSessionResponseTwoLinesItemOnePrimaryBundleCountMin).max(getCountSessionResponseTwoLinesItemOnePrimaryBundleCountMax),
+  "primarySingles": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMin).max(getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMax),
+  "primaryBundleCount": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOnePrimaryBundleCountMin).max(getCountSessionForAccountResponseTwoLinesItemOnePrimaryBundleCountMax),
   "primaryBundleSize": zod.union([zod.literal(5),zod.literal(10)]),
-  "overstockSingles": zod.number().int().min(getCountSessionResponseTwoLinesItemOneOverstockSinglesMin).max(getCountSessionResponseTwoLinesItemOneOverstockSinglesMax),
+  "overstockSingles": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOneOverstockSinglesMin).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockSinglesMax),
   "overstockLifts": zod.array(zod.object({
-  "piecesPerLift": zod.number().int().min(1).max(getCountSessionResponseTwoLinesItemOneOverstockLiftsItemPiecesPerLiftMax),
-  "liftCount": zod.number().int().min(getCountSessionResponseTwoLinesItemOneOverstockLiftsItemLiftCountMin).max(getCountSessionResponseTwoLinesItemOneOverstockLiftsItemLiftCountMax)
-})).max(getCountSessionResponseTwoLinesItemOneOverstockLiftsMax)
+  "piecesPerLift": zod.number().int().min(1).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemPiecesPerLiftMax),
+  "liftCount": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemLiftCountMin).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemLiftCountMax)
+})).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
   "totalPieces": zod.number().int(),
@@ -292,23 +415,24 @@ export const GetCountSessionResponse = zod.object({
 /**
  * @summary Update a count session
  */
-export const UpdateCountSessionParams = zod.object({
+export const UpdateCountSessionForAccountParams = zod.object({
   "sessionId": zod.coerce.string().uuid()
 })
 
-export const UpdateCountSessionHeader = zod.object({
+export const UpdateCountSessionForAccountHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
-export const updateCountSessionBodyTitleMax = 120;
+export const updateCountSessionForAccountBodyTitleMax = 120;
 
 
-export const UpdateCountSessionBody = zod.object({
-  "title": zod.string().min(1).max(updateCountSessionBodyTitleMax),
+
+export const UpdateCountSessionForAccountBody = zod.object({
+  "title": zod.string().min(1).max(updateCountSessionForAccountBodyTitleMax),
   "status": zod.enum(['in_progress', 'completed'])
 })
 
-export const UpdateCountSessionResponse = zod.object({
+export const UpdateCountSessionForAccountResponse = zod.object({
   "id": zod.string().uuid(),
   "title": zod.string(),
   "status": zod.enum(['in_progress', 'completed']),
@@ -319,71 +443,87 @@ export const UpdateCountSessionResponse = zod.object({
 
 
 /**
+ * @summary Delete a count session and its lines
+ */
+export const DeleteCountSessionForAccountParams = zod.object({
+  "sessionId": zod.coerce.string().uuid()
+})
+
+export const DeleteCountSessionForAccountHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const DeleteCountSessionForAccountResponse = zod.void()
+
+
+/**
  * @summary Save a catalog item's count in a session
  */
-export const SaveCountLineParams = zod.object({
+export const SaveCountLineForAccountParams = zod.object({
   "sessionId": zod.coerce.string().uuid(),
   "itemId": zod.coerce.string().uuid()
 })
 
-export const SaveCountLineHeader = zod.object({
+export const SaveCountLineForAccountHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
-export const saveCountLineBodyPrimarySinglesMin = 0;
-export const saveCountLineBodyPrimarySinglesMax = 1000000;
+export const saveCountLineForAccountBodyPrimarySinglesMin = 0;
+export const saveCountLineForAccountBodyPrimarySinglesMax = 1000000;
 
-export const saveCountLineBodyPrimaryBundleCountMin = 0;
-export const saveCountLineBodyPrimaryBundleCountMax = 1000000;
+export const saveCountLineForAccountBodyPrimaryBundleCountMin = 0;
+export const saveCountLineForAccountBodyPrimaryBundleCountMax = 1000000;
 
-export const saveCountLineBodyOverstockSinglesMin = 0;
-export const saveCountLineBodyOverstockSinglesMax = 1000000;
+export const saveCountLineForAccountBodyOverstockSinglesMin = 0;
+export const saveCountLineForAccountBodyOverstockSinglesMax = 1000000;
 
-export const saveCountLineBodyOverstockLiftsItemPiecesPerLiftMax = 10000;
+export const saveCountLineForAccountBodyOverstockLiftsItemPiecesPerLiftMax = 10000;
 
-export const saveCountLineBodyOverstockLiftsItemLiftCountMin = 0;
-export const saveCountLineBodyOverstockLiftsItemLiftCountMax = 1000000;
+export const saveCountLineForAccountBodyOverstockLiftsItemLiftCountMin = 0;
+export const saveCountLineForAccountBodyOverstockLiftsItemLiftCountMax = 1000000;
 
-export const saveCountLineBodyOverstockLiftsMax = 20;
+export const saveCountLineForAccountBodyOverstockLiftsMax = 20;
 
 
-export const SaveCountLineBody = zod.object({
-  "primarySingles": zod.number().int().min(saveCountLineBodyPrimarySinglesMin).max(saveCountLineBodyPrimarySinglesMax),
-  "primaryBundleCount": zod.number().int().min(saveCountLineBodyPrimaryBundleCountMin).max(saveCountLineBodyPrimaryBundleCountMax),
+
+export const SaveCountLineForAccountBody = zod.object({
+  "primarySingles": zod.number().int().min(saveCountLineForAccountBodyPrimarySinglesMin).max(saveCountLineForAccountBodyPrimarySinglesMax),
+  "primaryBundleCount": zod.number().int().min(saveCountLineForAccountBodyPrimaryBundleCountMin).max(saveCountLineForAccountBodyPrimaryBundleCountMax),
   "primaryBundleSize": zod.union([zod.literal(5),zod.literal(10)]),
-  "overstockSingles": zod.number().int().min(saveCountLineBodyOverstockSinglesMin).max(saveCountLineBodyOverstockSinglesMax),
+  "overstockSingles": zod.number().int().min(saveCountLineForAccountBodyOverstockSinglesMin).max(saveCountLineForAccountBodyOverstockSinglesMax),
   "overstockLifts": zod.array(zod.object({
-  "piecesPerLift": zod.number().int().min(1).max(saveCountLineBodyOverstockLiftsItemPiecesPerLiftMax),
-  "liftCount": zod.number().int().min(saveCountLineBodyOverstockLiftsItemLiftCountMin).max(saveCountLineBodyOverstockLiftsItemLiftCountMax)
-})).max(saveCountLineBodyOverstockLiftsMax)
+  "piecesPerLift": zod.number().int().min(1).max(saveCountLineForAccountBodyOverstockLiftsItemPiecesPerLiftMax),
+  "liftCount": zod.number().int().min(saveCountLineForAccountBodyOverstockLiftsItemLiftCountMin).max(saveCountLineForAccountBodyOverstockLiftsItemLiftCountMax)
+})).max(saveCountLineForAccountBodyOverstockLiftsMax)
 })
 
-export const saveCountLineResponseOnePrimarySinglesMin = 0;
-export const saveCountLineResponseOnePrimarySinglesMax = 1000000;
+export const saveCountLineForAccountResponseOnePrimarySinglesMin = 0;
+export const saveCountLineForAccountResponseOnePrimarySinglesMax = 1000000;
 
-export const saveCountLineResponseOnePrimaryBundleCountMin = 0;
-export const saveCountLineResponseOnePrimaryBundleCountMax = 1000000;
+export const saveCountLineForAccountResponseOnePrimaryBundleCountMin = 0;
+export const saveCountLineForAccountResponseOnePrimaryBundleCountMax = 1000000;
 
-export const saveCountLineResponseOneOverstockSinglesMin = 0;
-export const saveCountLineResponseOneOverstockSinglesMax = 1000000;
+export const saveCountLineForAccountResponseOneOverstockSinglesMin = 0;
+export const saveCountLineForAccountResponseOneOverstockSinglesMax = 1000000;
 
-export const saveCountLineResponseOneOverstockLiftsItemPiecesPerLiftMax = 10000;
+export const saveCountLineForAccountResponseOneOverstockLiftsItemPiecesPerLiftMax = 10000;
 
-export const saveCountLineResponseOneOverstockLiftsItemLiftCountMin = 0;
-export const saveCountLineResponseOneOverstockLiftsItemLiftCountMax = 1000000;
+export const saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMin = 0;
+export const saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax = 1000000;
 
-export const saveCountLineResponseOneOverstockLiftsMax = 20;
+export const saveCountLineForAccountResponseOneOverstockLiftsMax = 20;
 
 
-export const SaveCountLineResponse = zod.object({
-  "primarySingles": zod.number().int().min(saveCountLineResponseOnePrimarySinglesMin).max(saveCountLineResponseOnePrimarySinglesMax),
-  "primaryBundleCount": zod.number().int().min(saveCountLineResponseOnePrimaryBundleCountMin).max(saveCountLineResponseOnePrimaryBundleCountMax),
+
+export const SaveCountLineForAccountResponse = zod.object({
+  "primarySingles": zod.number().int().min(saveCountLineForAccountResponseOnePrimarySinglesMin).max(saveCountLineForAccountResponseOnePrimarySinglesMax),
+  "primaryBundleCount": zod.number().int().min(saveCountLineForAccountResponseOnePrimaryBundleCountMin).max(saveCountLineForAccountResponseOnePrimaryBundleCountMax),
   "primaryBundleSize": zod.union([zod.literal(5),zod.literal(10)]),
-  "overstockSingles": zod.number().int().min(saveCountLineResponseOneOverstockSinglesMin).max(saveCountLineResponseOneOverstockSinglesMax),
+  "overstockSingles": zod.number().int().min(saveCountLineForAccountResponseOneOverstockSinglesMin).max(saveCountLineForAccountResponseOneOverstockSinglesMax),
   "overstockLifts": zod.array(zod.object({
-  "piecesPerLift": zod.number().int().min(1).max(saveCountLineResponseOneOverstockLiftsItemPiecesPerLiftMax),
-  "liftCount": zod.number().int().min(saveCountLineResponseOneOverstockLiftsItemLiftCountMin).max(saveCountLineResponseOneOverstockLiftsItemLiftCountMax)
-})).max(saveCountLineResponseOneOverstockLiftsMax)
+  "piecesPerLift": zod.number().int().min(1).max(saveCountLineForAccountResponseOneOverstockLiftsItemPiecesPerLiftMax),
+  "liftCount": zod.number().int().min(saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMin).max(saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax)
+})).max(saveCountLineForAccountResponseOneOverstockLiftsMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
   "totalPieces": zod.number().int(),
@@ -393,8 +533,27 @@ export const SaveCountLineResponse = zod.object({
 
 
 /**
+ * @summary Delete a catalog item's count line
+ */
+export const DeleteCountLineForAccountParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "itemId": zod.coerce.string().uuid()
+})
+
+export const DeleteCountLineForAccountHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const DeleteCountLineForAccountResponse = zod.void()
+
+
+/**
  * @summary Get an overview of the catalog and recent counts
  */
+export const GetYardSummaryQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const GetYardSummaryHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
@@ -422,6 +581,10 @@ export const GetYardSummaryResponse = zod.object({
 /**
  * @summary Request a protected image upload URL
  */
+export const RequestImageUploadUrlQueryParams = zod.object({
+  "userId": zod.coerce.string().optional().describe('Target account ID, honored only for a verified administrator')
+})
+
 export const RequestImageUploadUrlHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
@@ -429,6 +592,7 @@ export const RequestImageUploadUrlHeader = zod.object({
 export const requestImageUploadUrlBodyNameMax = 255;
 
 export const requestImageUploadUrlBodySizeMax = 10485760;
+
 
 
 export const RequestImageUploadUrlBody = zod.object({
@@ -462,6 +626,7 @@ export const GetProtectedImageAssetResponse = zod.unknown()
  */
 
 
+
 export const ListYardWorkspacesResponseItem = zod.object({
   "id": zod.string().uuid(),
   "name": zod.string(),
@@ -478,9 +643,12 @@ export const ListYardWorkspacesResponse = zod.array(ListYardWorkspacesResponseIt
 export const createYardWorkspaceBodyNameMax = 120;
 
 
+
 export const CreateYardWorkspaceBody = zod.object({
   "name": zod.string().min(1).max(createYardWorkspaceBodyNameMax)
 })
+
+
 
 
 export const CreateYardWorkspaceResponse = zod.object({
@@ -515,6 +683,8 @@ export const AddYardWorkspaceMemberParams = zod.object({
 })
 
 
+
+
 export const AddYardWorkspaceMemberBody = zod.object({
   "userId": zod.string().min(1),
   "role": zod.enum(['admin', 'member'])
@@ -538,44 +708,3 @@ export const RemoveYardWorkspaceMemberParams = zod.object({
 export const RemoveYardWorkspaceMemberResponse = zod.void()
 
 
-export const importCatalogItemsResponseTotalMin = 0;
-
-export const importCatalogItemsBodyItemsItemDescriptionMax = 1000;
-
-export const importCatalogItemsBodyItemsItemExpandedDescriptionMax = 2000;
-
-export const importCatalogItemsBodyItemsMax = 500;
-
-export const importCatalogItemsResponseCreatedMin = 0;
-
-export const importCatalogItemsBodyItemsItemSkuMax = 100;
-
-export const importCatalogItemsBodyItemsItemLiftSizesItemMax = 10000;
-
-export const importCatalogItemsBodyItemsItemIdNotesMax = 5000;
-
-export const ImportCatalogItemsBody = zod.object({
-  "items": zod.array(zod.object({
-  "vendor": zod.string().min(1).max(importCatalogItemsBodyItemsItemVendorMax),
-  "sku": zod.string().min(1).max(importCatalogItemsBodyItemsItemSkuMax),
-  "description": zod.string().min(1).max(importCatalogItemsBodyItemsItemDescriptionMax),
-  "expandedDescription": zod.string().max(importCatalogItemsBodyItemsItemExpandedDescriptionMax).nullish(),
-  "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
-  "liftSizes": zod.array(zod.number().int().min(1).max(importCatalogItemsBodyItemsItemLiftSizesItemMax)),
-  "idNotes": zod.string().max(importCatalogItemsBodyItemsItemIdNotesMax).nullish()
-})).min(1).max(importCatalogItemsBodyItemsMax)
-})
-
-export const importCatalogItemsResponseExistingMin = 0;
-
-export const ImportCatalogItemsResponse = zod.object({
-  "total": zod.number().int().min(importCatalogItemsResponseTotalMin),
-  "created": zod.number().int().min(importCatalogItemsResponseCreatedMin),
-  "existing": zod.number().int().min(importCatalogItemsResponseExistingMin),
-  "rows": zod.array(zod.object({
-  "row": zod.number().int().min(1),
-  "vendor": zod.string(),
-  "sku": zod.string(),
-  "status": zod.enum(['created', 'existing'])
-}))
-})

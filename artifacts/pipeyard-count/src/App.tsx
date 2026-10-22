@@ -11,11 +11,11 @@ import {
   Trash2, X
 } from 'lucide-react';
 import {
-  getGetCountSessionQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
-  getListYardItemsQueryKey, useCreateCountSession, useCreateYardItem, useDeleteYardItem,
+  getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
+  getListYardItemsQueryKey, useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
   useImportSuppliedCatalog,
-  useGetCountSession, useGetYardSummary, useListCountSessions, useListYardItems,
-  useRequestImageUploadUrl, useSaveCountLine, useUpdateCountSession, useUpdateYardItem,
+  useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
+  useRequestImageUploadUrl, useSaveCountLineForAccount, useUpdateCountSessionForAccount, useUpdateYardItemForAccount,
   getListYardWorkspaceMembersQueryKey, getListYardWorkspacesQueryKey,
   useAddYardWorkspaceMember, useCreateYardWorkspace, useListYardWorkspaceMembers,
   useListYardWorkspaces, useRemoveYardWorkspaceMember
@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
+import { AdminRouter } from './Admin';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -121,6 +122,10 @@ function ClerkRoutes() {
         <Route path="/catalog" component={ProtectedCatalog}/>
         <Route path="/sessions" component={ProtectedSessions}/>
         <Route path="/sessions/:sessionId" component={ProtectedSession}/>
+        <Route path="/admin" component={ProtectedAdmin}/>
+        <Route path="/admin/:userId/catalog" component={ProtectedAdmin}/>
+        <Route path="/admin/:userId/sessions" component={ProtectedAdmin}/>
+        <Route path="/admin/:userId/sessions/:sessionId" component={ProtectedAdmin}/>
         <Route component={NotFound}/>
       </Switch>
     </QueryClientProvider>
@@ -140,6 +145,7 @@ function Protect({ children }: { children: ReactNode }) {
 function ProtectedCatalog() { return <Protect><CatalogPage/></Protect>; }
 function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
 function ProtectedSession() { return <Protect><SessionPage/></Protect>; }
+function ProtectedAdmin() { return <Protect><AdminRouter/></Protect>; }
 
 function Welcome() {
   return <div className="viewport-fill bg-[#f1f0e9] text-[#26332f]">
@@ -182,10 +188,12 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
   const [path] = useLocation();
   const { signOut } = useClerk();
   const [mobileNav, setMobileNav] = useState(false);
+  const access = useGetPipeyardAccess();
   const active = path.startsWith('/catalog') ? 'catalog' : path.startsWith('/sessions') ? 'sessions' : 'home';
   const nav = <nav className="space-y-1">
     <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count sessions</Link>
     <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item catalog</Link>
+    {access.data?.role === 'admin' && <Link href="/admin" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-admin-workbench"><ShieldCheck size={17}/>Admin workbench</Link>}
   </nav>;
   return <div className="viewport-fill bg-[#f0efe8] text-[#26332f]">
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col bg-[#202f2d] p-5 md:flex">
@@ -412,8 +420,8 @@ const blankDraft = (): ItemDraft => ({ vendor: '', sku: '', description: '', exp
 function CatalogPage() {
   const items = useListYardItems();
   const create = useCreateYardItem();
-  const update = useUpdateYardItem();
-  const remove = useDeleteYardItem();
+  const update = useUpdateYardItemForAccount();
+  const remove = useDeleteYardItemForAccount();
   const importProvided = useImportSuppliedCatalog();
   const uploadUrl = useRequestImageUploadUrl();
   const client = useQueryClient();
@@ -468,7 +476,7 @@ function CatalogPage() {
       setDeleteTarget(null); setNotice('Item removed from the catalog.');
      }, onError: () => setNotice('This item is part of a saved count session. Edit it instead of removing it so its count history stays intact.') });
   };
-  const importCatalog = () => importProvided.mutate(undefined, {
+  const importCatalog = () => importProvided.mutate({ params: {} }, {
     onSuccess: async result => {
       await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
       setImportOpen(false);
@@ -535,9 +543,9 @@ function SessionPage() {
   const [, params] = useRoute('/sessions/:sessionId');
   const [, setLocation] = useLocation();
   const id = params?.sessionId ?? '';
-  const detail = useGetCountSession(id, { query: { queryKey: getGetCountSessionQueryKey(id), enabled: !!id } });
+  const detail = useGetCountSessionForAccount(id, { query: { queryKey: getGetCountSessionForAccountQueryKey(id), enabled: !!id } });
   const itemsQuery = useListYardItems();
-  const updateSession = useUpdateCountSession();
+  const updateSession = useUpdateCountSessionForAccount();
   const client = useQueryClient();
   const [calculator, setCalculator] = useState(false);
   const [error, setError] = useState('');
@@ -549,13 +557,13 @@ function SessionPage() {
   const finish = () => {
     if (!detail.data) return;
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'completed' } }, { onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
     }, onError: () => setError('Could not complete this count. Your saved lines are still safe; try again.') });
   };
   const reopen = () => {
     if (!detail.data) return;
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'in_progress' } }, { onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
     }, onError: () => setError('Could not reopen this session. Please try again.') });
   };
   const exportRows = useMemo(() => items.map(item => {
@@ -579,7 +587,7 @@ function SessionPage() {
 
 const initialLine = (): CountLineInput => ({ primarySingles: 0, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0, overstockLifts: [] });
 function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem; existing?: CountLine; sessionId: string; readOnly: boolean }) {
-  const saveLine = useSaveCountLine();
+  const saveLine = useSaveCountLineForAccount();
   const client = useQueryClient();
   const [line, setLine] = useState<CountLineInput>(() => existing ? {
     primarySingles: existing.primarySingles, primaryBundleCount: existing.primaryBundleCount, primaryBundleSize: existing.primaryBundleSize,
@@ -595,7 +603,7 @@ function CountCard({ item, existing, sessionId, readOnly }: { item: CatalogItem;
   const save = () => {
     saveLine.mutate({ sessionId, itemId: item.id, data: line }, { onSuccess: async persisted => {
       setMessage(`Saved · ${fmt(persisted.totalPieces)} pieces`); window.setTimeout(() => setMessage(''), 2500);
-      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionQueryKey(sessionId) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(sessionId) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
     }, onError: () => setMessage('Could not save. Try again.') });
   };
   const setNumber = (key: 'primarySingles' | 'primaryBundleCount' | 'overstockSingles', value: string) => setLine(current => ({ ...current, [key]: Math.max(0, Math.floor(Number(value) || 0)) }));

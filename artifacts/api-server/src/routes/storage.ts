@@ -1,5 +1,4 @@
-import { getAuth } from "@clerk/express";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { Router, type IRouter } from "express";
 import {
@@ -12,15 +11,21 @@ import {
   ObjectNotFoundError,
   ObjectStorageService,
 } from "../lib/objectStorage";
+import {
+  authorizePipeyardOwner,
+  currentUserId,
+  isPipeyardAdministrator,
+  resolvePipeyardUserId,
+} from "../lib/pipeyardAdmin";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
-  const userId = getAuth(req).userId;
+  const targetSelected = req.query.userId !== undefined;
+  const userId = await resolvePipeyardUserId(req, res);
   if (!userId) {
-    res.status(401).json({ error: "Unauthorized" });
     return;
   }
   const parsed = RequestImageUploadUrlBody.safeParse(req.body);
@@ -29,7 +34,10 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
     return;
   }
   const { name, size, contentType } = parsed.data;
-  const workspaceId = req.get("x-workspace-id") ?? null;
+  const workspaceId = targetSelected
+    ? null
+    : req.get("x-workspace-id") ??
+      (typeof req.query.workspaceId === "string" ? req.query.workspaceId : null);
   if (workspaceId) {
     if (!UUID_PATTERN.test(workspaceId)) {
       res.status(404).json({ error: "Workspace not found" });
@@ -69,8 +77,8 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
 });
 
 router.get("/storage/objects/*path", async (req, res): Promise<void> => {
-  const userId = getAuth(req).userId;
-  if (!userId) {
+  const actorId = currentUserId(req);
+  if (!actorId) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
@@ -91,7 +99,7 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
       .where(
         and(
           eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
-          eq(yardWorkspaceMembersTable.userId, userId),
+          eq(yardWorkspaceMembersTable.userId, actorId),
         ),
       )
       .limit(1);
@@ -100,20 +108,33 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
       return;
     }
   }
-  const [ownedUpload] = await db
-    .select({ objectPath: imageUploadsTable.objectPath })
+  const [upload] = await db
+    .select({
+      objectPath: imageUploadsTable.objectPath,
+      userId: imageUploadsTable.userId,
+      workspaceId: imageUploadsTable.workspaceId,
+    })
     .from(imageUploadsTable)
-    .where(
-      and(
-        eq(imageUploadsTable.objectPath, objectPath),
-        workspaceId
-          ? eq(imageUploadsTable.workspaceId, workspaceId)
-          : and(isNull(imageUploadsTable.workspaceId), eq(imageUploadsTable.userId, userId)),
-      ),
-    );
-  if (!ownedUpload) {
+    .where(eq(imageUploadsTable.objectPath, objectPath))
+    .limit(1);
+  if (!upload) {
     res.status(404).json({ error: "Image not found" });
     return;
+  }
+  if (upload.workspaceId) {
+    if (
+      workspaceId !== upload.workspaceId &&
+      !(await isPipeyardAdministrator(actorId))
+    ) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+  } else {
+    if (workspaceId && !(await isPipeyardAdministrator(actorId))) {
+      res.status(404).json({ error: "Image not found" });
+      return;
+    }
+    if (!(await authorizePipeyardOwner(req, res, upload.userId))) return;
   }
   try {
     const file = await objectStorageService.getObjectEntityFile(objectPath);

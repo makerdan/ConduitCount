@@ -14,20 +14,20 @@ import {
   CreateCountSessionResponse,
   CreateYardItemBody,
   CreateYardItemResponse,
-  DeleteYardItemParams,
-  GetCountSessionParams,
-  GetCountSessionResponse,
+  DeleteYardItemForAccountParams,
+  GetCountSessionForAccountParams,
+  GetCountSessionForAccountResponse,
   ListCountSessionsResponse,
   ListYardItemsResponse,
-  SaveCountLineBody,
-  SaveCountLineParams,
-  SaveCountLineResponse,
-  UpdateCountSessionBody,
-  UpdateCountSessionParams,
-  UpdateCountSessionResponse,
-  UpdateYardItemBody,
-  UpdateYardItemParams,
-  UpdateYardItemResponse,
+  SaveCountLineForAccountBody,
+  SaveCountLineForAccountParams,
+  SaveCountLineForAccountResponse,
+  UpdateCountSessionForAccountBody,
+  UpdateCountSessionForAccountParams,
+  UpdateCountSessionForAccountResponse,
+  UpdateYardItemForAccountBody,
+  UpdateYardItemForAccountParams,
+  UpdateYardItemForAccountResponse,
   GetYardSummaryResponse,
   ImportSuppliedCatalogResponse,
   ListYardWorkspacesResponse,
@@ -56,6 +56,14 @@ import {
   calculateCountSessionTotals,
 } from "./pipeyardCountTotals";
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
+import {
+  authorizePipeyardOwner,
+  getPipeyardAccount,
+  isPipeyardAdministrator,
+  requirePipeyardAdministrator,
+  resolvePipeyardUserId,
+  searchPipeyardAccounts,
+} from "../lib/pipeyardAdmin";
 
 const router: IRouter = Router();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -77,6 +85,10 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
   if (!userId) {
     res.status(401).json({ error: "Unauthorized" });
     return null;
+  }
+  if (req.query.userId !== undefined) {
+    const targetUserId = await resolvePipeyardUserId(req, res);
+    return targetUserId ? { userId: targetUserId, workspaceId: null } : null;
   }
   const queryWorkspaceId = typeof req.query.workspaceId === "string"
     ? req.query.workspaceId
@@ -151,10 +163,69 @@ async function getWorkspaceRole(userId: string, workspaceId: string) {
   return membership?.role ?? null;
 }
 
+async function requireRecordScope(
+  req: Request,
+  res: Response,
+  ownerId: string,
+  workspaceId: string | null,
+): Promise<DataScope | null> {
+  const actorId = currentUserId(req);
+  if (!actorId) {
+    res.status(401).json({ error: "Unauthorized" });
+    return null;
+  }
+  if (workspaceId) {
+    if (await getWorkspaceRole(actorId, workspaceId)) {
+      return { userId: actorId, workspaceId };
+    }
+    if (await isPipeyardAdministrator(actorId)) {
+      return { userId: ownerId, workspaceId };
+    }
+    res.status(404).json({ error: "Pipeyard record not found" });
+    return null;
+  }
+  if (!(await authorizePipeyardOwner(req, res, ownerId))) return null;
+  return { userId: ownerId, workspaceId: null };
+}
+
 function workspaceParam(req: Request): string {
   const raw = req.params.workspaceId;
   return Array.isArray(raw) ? raw[0] ?? "" : raw ?? "";
 }
+
+router.get("/yard/me", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  res.json({ role: (await isPipeyardAdministrator(userId)) ? "admin" : "user" });
+});
+
+router.get("/yard/admin/users", async (req, res): Promise<void> => {
+  if (!(await requirePipeyardAdministrator(req, res))) return;
+  const query = typeof req.query.query === "string" ? req.query.query.trim() : "";
+  if (query.length < 2 || query.length > 120) {
+    res.status(400).json({ error: "Search query must be between 2 and 120 characters" });
+    return;
+  }
+  try {
+    res.json(await searchPipeyardAccounts(query));
+  } catch (error) {
+    req.log.error({ err: error }, "Pipeyard account search failed");
+    res.status(502).json({ error: "Account search is temporarily unavailable" });
+  }
+});
+
+router.get("/yard/admin/users/:userId", async (req, res): Promise<void> => {
+  if (!(await requirePipeyardAdministrator(req, res))) return;
+  const userId = Array.isArray(req.params.userId)
+    ? req.params.userId[0] ?? ""
+    : req.params.userId;
+  const account = await getPipeyardAccount(userId);
+  if (!account) {
+    res.status(404).json({ error: "Account not found" });
+    return;
+  }
+  res.json(account);
+});
 
 router.get("/yard/workspaces", async (req, res): Promise<void> => {
   const userId = requireUserId(req, res);
@@ -418,16 +489,25 @@ router.post(
 );
 
 router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
-  const scope = await requireScope(req, res);
-  if (!scope) return;
-  const params = UpdateYardItemParams.safeParse(req.params);
-  const parsed = UpdateYardItemBody.safeParse(req.body);
+  const params = UpdateYardItemForAccountParams.safeParse(req.params);
+  const parsed = UpdateYardItemForAccountBody.safeParse(req.body);
   if (!params.success || !parsed.success) {
     res.status(400).json({
       error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
     });
     return;
   }
+  const [existing] = await db
+    .select({ userId: yardItemsTable.userId, workspaceId: yardItemsTable.workspaceId })
+    .from(yardItemsTable)
+    .where(eq(yardItemsTable.id, params.data.itemId))
+    .limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "Catalog item not found" });
+    return;
+  }
+  const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
+  if (!scope) return;
   if (!(await validateOwnedImages(scope, parsed.data.images))) {
     res.status(403).json({ error: "One or more images are not owned by you" });
     return;
@@ -446,26 +526,35 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Catalog item not found" });
     return;
   }
-  res.json(UpdateYardItemResponse.parse(item));
+  res.json(UpdateYardItemForAccountResponse.parse(item));
 });
 
 router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
-  const scope = await requireScope(req, res);
-  if (!scope) return;
-  const params = DeleteYardItemParams.safeParse(req.params);
+  const params = DeleteYardItemForAccountParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
     return;
   }
   const [itemToDelete] = await db
-    .select({ id: yardItemsTable.id })
+    .select({
+      id: yardItemsTable.id,
+      userId: yardItemsTable.userId,
+      workspaceId: yardItemsTable.workspaceId,
+    })
     .from(yardItemsTable)
-    .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)))
+    .where(eq(yardItemsTable.id, params.data.itemId))
     .limit(1);
   if (!itemToDelete) {
     res.status(404).json({ error: "Catalog item not found" });
     return;
   }
+  const scope = await requireRecordScope(
+    req,
+    res,
+    itemToDelete.userId,
+    itemToDelete.workspaceId,
+  );
+  if (!scope) return;
   const [usedInCount] = await db
     .select({ sessionId: countLinesTable.sessionId })
     .from(countLinesTable)
@@ -570,9 +659,7 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
 });
 
 router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
-  const scope = await requireScope(req, res);
-  if (!scope) return;
-  const params = GetCountSessionParams.safeParse(req.params);
+  const params = GetCountSessionForAccountParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
     return;
@@ -580,16 +667,14 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
   const [session] = await db
     .select()
     .from(countSessionsTable)
-    .where(
-      and(
-        eq(countSessionsTable.id, params.data.sessionId),
-        sessionScope(scope),
-      ),
-    );
+    .where(eq(countSessionsTable.id, params.data.sessionId))
+    .limit(1);
   if (!session) {
     res.status(404).json({ error: "Count session not found" });
     return;
   }
+  const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+  if (!scope) return;
   const rows = await db
     .select({
       line: countLinesTable,
@@ -611,20 +696,29 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       ...calculateCountLineTotals(line, unitLength),
     };
   });
-  res.json(GetCountSessionResponse.parse({ ...session, lines }));
+  res.json(GetCountSessionForAccountResponse.parse({ ...session, lines }));
 });
 
 router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
-  const scope = await requireScope(req, res);
-  if (!scope) return;
-  const params = UpdateCountSessionParams.safeParse(req.params);
-  const parsed = UpdateCountSessionBody.safeParse(req.body);
+  const params = UpdateCountSessionForAccountParams.safeParse(req.params);
+  const parsed = UpdateCountSessionForAccountBody.safeParse(req.body);
   if (!params.success || !parsed.success) {
     res.status(400).json({
       error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
     });
     return;
   }
+  const [existing] = await db
+    .select({ userId: countSessionsTable.userId, workspaceId: countSessionsTable.workspaceId })
+    .from(countSessionsTable)
+    .where(eq(countSessionsTable.id, params.data.sessionId))
+    .limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "Count session not found" });
+    return;
+  }
+  const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
+  if (!scope) return;
   const [session] = await db
     .update(countSessionsTable)
     .set(parsed.data)
@@ -639,16 +733,45 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Count session not found" });
     return;
   }
-  res.json(UpdateCountSessionResponse.parse(session));
+  res.json(UpdateCountSessionForAccountResponse.parse(session));
+});
+
+router.delete("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
+  const params = GetCountSessionForAccountParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const [existing] = await db
+    .select({ userId: countSessionsTable.userId, workspaceId: countSessionsTable.workspaceId })
+    .from(countSessionsTable)
+    .where(eq(countSessionsTable.id, params.data.sessionId))
+    .limit(1);
+  if (!existing) {
+    res.status(404).json({ error: "Count session not found" });
+    return;
+  }
+  const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
+  if (!scope) return;
+  await db.transaction(async (tx) => {
+    await tx.delete(countLinesTable).where(eq(countLinesTable.sessionId, params.data.sessionId));
+    await tx
+      .delete(countSessionsTable)
+      .where(
+        and(
+          eq(countSessionsTable.id, params.data.sessionId),
+          sessionScope(scope),
+        ),
+      );
+  });
+  res.sendStatus(204);
 });
 
 router.put(
   "/yard/sessions/:sessionId/items/:itemId",
   async (req, res): Promise<void> => {
-    const scope = await requireScope(req, res);
-    if (!scope) return;
-    const params = SaveCountLineParams.safeParse(req.params);
-    const parsed = SaveCountLineBody.safeParse(req.body);
+    const params = SaveCountLineForAccountParams.safeParse(req.params);
+    const parsed = SaveCountLineForAccountBody.safeParse(req.body);
     if (!params.success || !parsed.success) {
       res.status(400).json({
         error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
@@ -656,14 +779,20 @@ router.put(
       return;
     }
     const [session] = await db
-      .select({ id: countSessionsTable.id })
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
       .from(countSessionsTable)
-      .where(
-        and(
-          eq(countSessionsTable.id, params.data.sessionId),
-          sessionScope(scope),
-        ),
-      );
+      .where(eq(countSessionsTable.id, params.data.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Count session or catalog item not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
     const [item] = await db
       .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
       .from(yardItemsTable)
@@ -690,11 +819,60 @@ router.put(
       })
       .returning();
     res.json(
-      SaveCountLineResponse.parse({
+      SaveCountLineForAccountResponse.parse({
         ...line,
         ...calculateCountLineTotals(line, item.unitLength),
       }),
     );
+  },
+);
+
+router.delete(
+  "/yard/sessions/:sessionId/items/:itemId",
+  async (req, res): Promise<void> => {
+    const params = SaveCountLineForAccountParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, params.data.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Count session or catalog item not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const [item] = await db
+      .select({ id: yardItemsTable.id })
+      .from(yardItemsTable)
+      .where(
+        and(
+          eq(yardItemsTable.id, params.data.itemId),
+          itemScope(scope),
+        ),
+      )
+      .limit(1);
+    if (!item) {
+      res.status(404).json({ error: "Count session or catalog item not found" });
+      return;
+    }
+    await db
+      .delete(countLinesTable)
+      .where(
+        and(
+          eq(countLinesTable.sessionId, params.data.sessionId),
+          eq(countLinesTable.itemId, params.data.itemId),
+        ),
+      );
+    res.sendStatus(204);
   },
 );
 

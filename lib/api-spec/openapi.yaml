@@ -15,6 +15,60 @@ tags:
   - name: storage
     description: Protected image uploads
 paths:
+  /yard/me:
+    get:
+      operationId: getPipeyardAccess
+      tags: [pipeyard]
+      summary: Get the authenticated user's Pipeyard access level
+      responses:
+        "200":
+          description: Effective access level
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipeyardAccess"
+  /yard/admin/users:
+    get:
+      operationId: searchPipeyardUsers
+      tags: [pipeyard]
+      summary: Search Clerk accounts for Pipeyard administration
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 120
+      responses:
+        "200":
+          description: Matching user accounts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PipeyardAccount"
+        "403":
+          description: Administrator access required
+  /yard/admin/users/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/UserIdPath"
+    get:
+      operationId: getPipeyardUser
+      tags: [pipeyard]
+      summary: Get a Clerk account for Pipeyard administration
+      responses:
+        "200":
+          description: Account identity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipeyardAccount"
+        "403":
+          description: Administrator access required
+        "404":
+          description: Account not found
   /healthz:
     get:
       operationId: healthCheck
@@ -31,6 +85,7 @@ paths:
   /yard/items:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/TargetUserIdQuery"
     get:
       operationId: listYardItems
       tags: [pipeyard]
@@ -64,6 +119,7 @@ paths:
   /yard/items/import-supplied:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/TargetUserIdQuery"
     post:
       operationId: importSuppliedCatalog
       tags: [pipeyard]
@@ -105,7 +161,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
     patch:
-      operationId: updateYardItem
+      operationId: updateYardItemForAccount
       tags: [pipeyard]
       summary: Update a catalog item
       parameters:
@@ -131,7 +187,7 @@ paths:
         "404":
           description: Catalog item not found
     delete:
-      operationId: deleteYardItem
+      operationId: deleteYardItemForAccount
       tags: [pipeyard]
       summary: Delete a catalog item
       parameters:
@@ -151,6 +207,7 @@ paths:
   /yard/sessions:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/TargetUserIdQuery"
     get:
       operationId: listCountSessions
       tags: [pipeyard]
@@ -185,7 +242,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
     get:
-      operationId: getCountSession
+      operationId: getCountSessionForAccount
       tags: [pipeyard]
       summary: Get a count session and its item counts
       parameters:
@@ -205,7 +262,7 @@ paths:
         "404":
           description: Count session not found
     patch:
-      operationId: updateCountSession
+      operationId: updateCountSessionForAccount
       tags: [pipeyard]
       summary: Update a count session
       parameters:
@@ -230,11 +287,27 @@ paths:
                 $ref: "#/components/schemas/CountSession"
         "404":
           description: Count session not found
+    delete:
+      operationId: deleteCountSessionForAccount
+      tags: [pipeyard]
+      summary: Delete a count session and its lines
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted count session
+        "404":
+          description: Count session not found
   /yard/sessions/{sessionId}/items/{itemId}:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
     put:
-      operationId: saveCountLine
+      operationId: saveCountLineForAccount
       tags: [pipeyard]
       summary: Save a catalog item's count in a session
       parameters:
@@ -265,9 +338,32 @@ paths:
                 $ref: "#/components/schemas/CountLine"
         "404":
           description: Count session or catalog item not found
+    delete:
+      operationId: deleteCountLineForAccount
+      tags: [pipeyard]
+      summary: Delete a catalog item's count line
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted count line
+        "404":
+          description: Count session or catalog item not found
   /yard/summary:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/TargetUserIdQuery"
     get:
       operationId: getYardSummary
       tags: [pipeyard]
@@ -282,6 +378,7 @@ paths:
   /storage/uploads/request-url:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
+      - $ref: "#/components/parameters/TargetUserIdQuery"
     post:
       operationId: requestImageUploadUrl
       tags: [storage]
@@ -403,6 +500,19 @@ paths:
           description: Owner or admin access required
 components:
   parameters:
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+    TargetUserIdQuery:
+      name: userId
+      in: query
+      required: false
+      description: Target account ID, honored only for a verified administrator
+      schema:
+        type: string
     WorkspaceId:
       name: X-Workspace-Id
       in: header
@@ -410,6 +520,18 @@ components:
       description: Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
       schema: { type: string, format: uuid }
   schemas:
+    PipeyardAccess:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [user, admin] }
+    PipeyardAccount:
+      type: object
+      required: [userId, email, name]
+      properties:
+        userId: { type: string }
+        email: { type: string }
+        name: { type: string }
     HealthStatus:
       type: object
       properties:

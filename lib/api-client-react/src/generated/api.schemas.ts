@@ -5,6 +5,24 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type PipeyardAccessRole = typeof PipeyardAccessRole[keyof typeof PipeyardAccessRole];
+
+
+export const PipeyardAccessRole = {
+  user: 'user',
+  admin: 'admin',
+} as const;
+
+export interface PipeyardAccess {
+  role: PipeyardAccessRole;
+}
+
+export interface PipeyardAccount {
+  userId: string;
+  email: string;
+  name: string;
+}
+
 export interface HealthStatus {
   status: string;
 }
@@ -93,6 +111,82 @@ export interface ImportSuppliedCatalogResult {
 }
 
 export type CatalogImportItemInputUnitLength = typeof CatalogImportItemInputUnitLength[keyof typeof CatalogImportItemInputUnitLength];
+
+
+export const CatalogImportItemInputUnitLength = {
+  NUMBER_10: 10,
+  NUMBER_16: 16,
+  NUMBER_20: 20,
+} as const;
+
+export interface CatalogImportItemInput {
+  /**
+     * @minLength 1
+     * @maxLength 20
+     */
+  vendor: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  sku: string;
+  /**
+     * @minLength 1
+     * @maxLength 1000
+     */
+  description: string;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  expandedDescription?: string | null;
+  unitLength: CatalogImportItemInputUnitLength;
+  /**
+     * @items.minimum 1
+     * @items.maximum 10000
+     */
+  liftSizes: number[];
+  /**
+     * @maxLength 5000
+     * @nullable
+     */
+  idNotes?: string | null;
+}
+
+export interface CatalogImportInput {
+  /**
+     * @minItems 1
+     * @maxItems 500
+     */
+  items: CatalogImportItemInput[];
+}
+
+export type CatalogImportRowResultStatus = typeof CatalogImportRowResultStatus[keyof typeof CatalogImportRowResultStatus];
+
+
+export const CatalogImportRowResultStatus = {
+  created: 'created',
+  existing: 'existing',
+} as const;
+
+export interface CatalogImportRowResult {
+  /** @minimum 1 */
+  row: number;
+  vendor: string;
+  sku: string;
+  status: CatalogImportRowResultStatus;
+}
+
+export interface CatalogImportResult {
+  /** @minimum 0 */
+  total: number;
+  /** @minimum 0 */
+  created: number;
+  /** @minimum 0 */
+  existing: number;
+  rows: CatalogImportRowResult[];
+}
+
 export type CountSessionStatus = typeof CountSessionStatus[keyof typeof CountSessionStatus];
 
 
@@ -287,80 +381,69 @@ export interface YardWorkspaceMemberInput {
 }
 
 /**
+ * Target account ID, honored only for a verified administrator
+ */
+export type TargetUserIdQueryParameter = string;
+
+/**
  * Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
  */
 export type WorkspaceIdParameter = string;
 
+export type SearchPipeyardUsersParams = {
+/**
+ * @minLength 2
+ * @maxLength 120
+ */
+query: string;
+};
 
-export const CatalogImportItemInputUnitLength = {
-  NUMBER_10: 10,
-  NUMBER_16: 16,
-  NUMBER_20: 20,
-} as const;
+export type ListYardItemsParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
 
-export interface CatalogImportRowResult {
-  /** @minimum 1 */
-  row: number;
-  vendor: string;
-  sku: string;
-  status: CatalogImportRowResultStatus;
-}
+export type CreateYardItemParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
 
-export type CatalogImportRowResultStatus = typeof CatalogImportRowResultStatus[keyof typeof CatalogImportRowResultStatus];
+export type ImportSuppliedCatalogParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
 
-export const CatalogImportRowResultStatus = {
-  created: 'created',
-  existing: 'existing',
-} as const;
+export type ListCountSessionsParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
 
-export interface CatalogImportItemInput {
-  /**
-     * @minLength 1
-     * @maxLength 20
-     */
-  vendor: string;
-  /**
-     * @minLength 1
-     * @maxLength 100
-     */
-  sku: string;
-  /**
-     * @minLength 1
-     * @maxLength 1000
-     */
-  description: string;
-  /**
-     * @maxLength 2000
-     * @nullable
-     */
-  expandedDescription?: string | null;
-  unitLength: CatalogImportItemInputUnitLength;
-  /**
-     * @items.minimum 1
-     * @items.maximum 10000
-     */
-  liftSizes: number[];
-  /**
-     * @maxLength 5000
-     * @nullable
-     */
-  idNotes?: string | null;
-}
+export type CreateCountSessionParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
 
-export interface CatalogImportResult {
-  /** @minimum 0 */
-  total: number;
-  /** @minimum 0 */
-  created: number;
-  /** @minimum 0 */
-  existing: number;
-  rows: CatalogImportRowResult[];
-}
+export type GetYardSummaryParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
 
-export interface CatalogImportInput {
-  /**
-     * @minItems 1
-     * @maxItems 500
-     */
-  items: CatalogImportItemInput[];
-}
+export type RequestImageUploadUrlParams = {
+/**
+ * Target account ID, honored only for a verified administrator
+ */
+userId?: TargetUserIdQueryParameter;
+};
+

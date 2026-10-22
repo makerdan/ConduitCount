@@ -31,10 +31,20 @@ import type {
   CountSessionInput,
   CountSessionSummary,
   CountSessionUpdate,
+  CreateCountSessionParams,
+  CreateYardItemParams,
+  GetYardSummaryParams,
   HealthStatus,
   ImageUploadInput,
   ImageUploadUrl,
+  ImportSuppliedCatalogParams,
   ImportSuppliedCatalogResult,
+  ListCountSessionsParams,
+  ListYardItemsParams,
+  PipeyardAccess,
+  PipeyardAccount,
+  RequestImageUploadUrlParams,
+  SearchPipeyardUsersParams,
   YardSummary,
   YardWorkspace,
   YardWorkspaceInput,
@@ -53,6 +63,7 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
   for (const key of Object.keys(query)) {
@@ -68,7 +79,247 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result;
 };
 
+export const getGetPipeyardAccessUrl = () => {
+
+
+
+
+  return `/api/yard/me`
+}
+
+/**
+ * @summary Get the authenticated user's Pipeyard access level
+ */
+export const getPipeyardAccess = async ( options?: Parameters<typeof customFetch>[1]): Promise<PipeyardAccess> => {
+
+  return customFetch<PipeyardAccess>(getGetPipeyardAccessUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPipeyardAccessQueryKey = () => {
+    return [
+    `/api/yard/me`
+    ] as const;
+    }
+
+
+export const getGetPipeyardAccessQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPipeyardAccessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPipeyardAccess>>> = ({ signal }) => getPipeyardAccess({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPipeyardAccessQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeyardAccess>>>
+export type GetPipeyardAccessQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Get the authenticated user's Pipeyard access level
+ */
+
+export function useGetPipeyardAccess<TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPipeyardAccessQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSearchPipeyardUsersUrl = (params: SearchPipeyardUsersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/admin/users?${stringifiedParams}` : `/api/yard/admin/users`
+}
+
+/**
+ * @summary Search Clerk accounts for Pipeyard administration
+ */
+export const searchPipeyardUsers = async (params: SearchPipeyardUsersParams, options?: Parameters<typeof customFetch>[1]): Promise<PipeyardAccount[]> => {
+
+  return customFetch<PipeyardAccount[]>(getSearchPipeyardUsersUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchPipeyardUsersQueryKey = (params?: SearchPipeyardUsersParams,) => {
+    return [
+    `/api/yard/admin/users`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchPipeyardUsersQueryOptions = <TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(params: SearchPipeyardUsersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchPipeyardUsersQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchPipeyardUsers>>> = ({ signal }) => searchPipeyardUsers(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type SearchPipeyardUsersQueryResult = NonNullable<Awaited<ReturnType<typeof searchPipeyardUsers>>>
+export type SearchPipeyardUsersQueryError = ErrorType<void>
+
+
+/**
+ * @summary Search Clerk accounts for Pipeyard administration
+ */
+
+export function useSearchPipeyardUsers<TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(
+ params: SearchPipeyardUsersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getSearchPipeyardUsersQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPipeyardUserUrl = (userId: string,) => {
+
+
+
+
+  return `/api/yard/admin/users/${userId}`
+}
+
+/**
+ * @summary Get a Clerk account for Pipeyard administration
+ */
+export const getPipeyardUser = async (userId: string, options?: Parameters<typeof customFetch>[1]): Promise<PipeyardAccount> => {
+
+  return customFetch<PipeyardAccount>(getGetPipeyardUserUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPipeyardUserQueryKey = (userId: string,) => {
+    return [
+    `/api/yard/admin/users/${userId}`
+    ] as const;
+    }
+
+
+export const getGetPipeyardUserQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPipeyardUserQueryKey(userId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPipeyardUser>>> = ({ signal }) => getPipeyardUser(userId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPipeyardUserQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeyardUser>>>
+export type GetPipeyardUserQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get a Clerk account for Pipeyard administration
+ */
+
+export function useGetPipeyardUser<TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPipeyardUserQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getHealthCheckUrl = () => {
+
+
 
 
   return `/api/healthz`
@@ -90,6 +341,9 @@ export const healthCheck = async ( options?: Parameters<typeof customFetch>[1]):
 );}
 
 
+
+
+
 export const getHealthCheckQueryKey = () => {
     return [
     `/api/healthz`
@@ -105,7 +359,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
   const queryKey =  queryOptions?.queryKey ?? getHealthCheckQueryKey();
 
 
+
     const queryFn: QueryFunction<Awaited<ReturnType<typeof healthCheck>>> = ({ signal }) => healthCheck({ signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData> & { queryKey: QueryKey }
@@ -132,18 +390,32 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 }
 
 
-export const getListYardItemsUrl = () => {
 
 
-  return `/api/yard/items`
+
+
+
+export const getListYardItemsUrl = (params?: ListYardItemsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/items?${stringifiedParams}` : `/api/yard/items`
 }
 
 /**
  * @summary List catalog items
  */
-export const listYardItems = async ( options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem[]> => {
+export const listYardItems = async (params?: ListYardItemsParams, options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem[]> => {
 
-  return customFetch<CatalogItem[]>(getListYardItemsUrl(),
+  return customFetch<CatalogItem[]>(getListYardItemsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -153,22 +425,29 @@ export const listYardItems = async ( options?: Parameters<typeof customFetch>[1]
 );}
 
 
-export const getListYardItemsQueryKey = () => {
+
+
+
+export const getListYardItemsQueryKey = (params?: ListYardItemsParams,) => {
     return [
-    `/api/yard/items`
+    `/api/yard/items`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListYardItemsQueryOptions = <TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListYardItemsQueryOptions = <TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(params?: ListYardItemsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListYardItemsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListYardItemsQueryKey(params);
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listYardItems>>> = ({ signal }) => listYardItems({ signal, ...requestOptions });
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listYardItems>>> = ({ signal }) => listYardItems(params, { signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData> & { queryKey: QueryKey }
@@ -183,11 +462,11 @@ export type ListYardItemsQueryError = ErrorType<unknown>
  */
 
 export function useListYardItems<TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListYardItemsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListYardItemsQueryOptions(options)
+  const queryOptions = getListYardItemsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -195,16 +474,31 @@ export function useListYardItems<TData = Awaited<ReturnType<typeof listYardItems
 }
 
 
-export const getCreateYardItemUrl = () => {
 
 
-  return `/api/yard/items`
+
+
+
+export const getCreateYardItemUrl = (params?: CreateYardItemParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/items?${stringifiedParams}` : `/api/yard/items`
 }
 
 /**
  * @summary Create a catalog item
  */
-export const createYardItem = async (catalogItemInput: CatalogItemInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem> => {
+export const createYardItem = async (catalogItemInput: CatalogItemInput,
+    params?: CreateYardItemParams, options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -220,7 +514,7 @@ export const createYardItem = async (catalogItemInput: CatalogItemInput, options
     }
     return headers;
   };
-return customFetch<CatalogItem>(getCreateYardItemUrl(),
+return customFetch<CatalogItem>(getCreateYardItemUrl(params),
   {
     ...options,
     method: 'POST',
@@ -228,6 +522,9 @@ return customFetch<CatalogItem>(getCreateYardItemUrl(),
     body: JSON.stringify(catalogItemInput)
   }
 );}
+
+
+
 
 
 export const getCreateYardItemMutationKey = () => ['createYardItem'] as const;
@@ -244,11 +541,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createYardItem>>, CreateYardItemMutationVariables> = (props) => {
-          const {data} = props ?? {};
 
-          return  createYardItem(data,requestOptions)
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createYardItem>>, CreateYardItemMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  createYardItem(data,params,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -256,7 +559,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateYardItemMutationResult = NonNullable<Awaited<ReturnType<typeof createYardItem>>>
     export type CreateYardItemMutationBody = BodyType<CatalogItemInput>
     export type CreateYardItemMutationError = ErrorType<unknown>
-    export type CreateYardItemMutationVariables = {data: BodyType<CatalogItemInput>}
+    export type CreateYardItemMutationVariables = {data: BodyType<CatalogItemInput>;params?: CreateYardItemParams}
 
     /**
  * @summary Create a catalog item
@@ -272,19 +575,28 @@ export const useCreateYardItem = <TError = ErrorType<unknown>,
       return useMutation(getCreateYardItemMutationOptions(options));
     }
 
-export const getImportSuppliedCatalogUrl = () => {
+export const getImportSuppliedCatalogUrl = (params?: ImportSuppliedCatalogParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
-  return `/api/yard/items/import-supplied`
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/items/import-supplied?${stringifiedParams}` : `/api/yard/items/import-supplied`
 }
 
 /**
  * Adds missing catalog entries from the provided vendor list and preserves existing matches.
  * @summary Add the supplied pipeyard catalog to the signed-in account
  */
-export const importSuppliedCatalog = async ( options?: Parameters<typeof customFetch>[1]): Promise<ImportSuppliedCatalogResult> => {
+export const importSuppliedCatalog = async (params?: ImportSuppliedCatalogParams, options?: Parameters<typeof customFetch>[1]): Promise<ImportSuppliedCatalogResult> => {
 
-  return customFetch<ImportSuppliedCatalogResult>(getImportSuppliedCatalogUrl(),
+  return customFetch<ImportSuppliedCatalogResult>(getImportSuppliedCatalogUrl(params),
   {
     ...options,
     method: 'POST'
@@ -294,11 +606,14 @@ export const importSuppliedCatalog = async ( options?: Parameters<typeof customF
 );}
 
 
+
+
+
 export const getImportSuppliedCatalogMutationKey = () => ['importSuppliedCatalog'] as const;
 
 export const getImportSuppliedCatalogMutationOptions = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,void, TContext> => {
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,ImportSuppliedCatalogMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,ImportSuppliedCatalogMutationVariables, TContext> => {
 
 const mutationKey = getImportSuppliedCatalogMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -308,11 +623,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSuppliedCatalog>>, void> = () => {
 
 
-          return  importSuppliedCatalog(requestOptions)
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importSuppliedCatalog>>, ImportSuppliedCatalogMutationVariables> = (props) => {
+          const {params} = props ?? {};
+
+          return  importSuppliedCatalog(params,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -320,17 +641,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSuppliedCatalogMutationResult = NonNullable<Awaited<ReturnType<typeof importSuppliedCatalog>>>
 
     export type ImportSuppliedCatalogMutationError = ErrorType<unknown>
-
+    export type ImportSuppliedCatalogMutationVariables = {params?: ImportSuppliedCatalogParams}
 
     /**
  * @summary Add the supplied pipeyard catalog to the signed-in account
  */
 export const useImportSuppliedCatalog = <TError = ErrorType<unknown>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,ImportSuppliedCatalogMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof importSuppliedCatalog>>,
         TError,
-        void,
+        ImportSuppliedCatalogMutationVariables,
         TContext
       > => {
       return useMutation(getImportSuppliedCatalogMutationOptions(options));
@@ -339,9 +660,95 @@ export const useImportSuppliedCatalog = <TError = ErrorType<unknown>,
 export const getImportCatalogItemsUrl = () => {
 
 
+
+
   return `/api/yard/items/import`
 }
-export const getUpdateYardItemUrl = (itemId: string,) => {
+
+/**
+ * Validates and imports up to 500 catalog rows in requests up to 1 MB. Existing vendor/SKU matches are left unchanged.
+ * @summary Import catalog items for the signed-in user
+ */
+export const importCatalogItems = async (catalogImportInput: CatalogImportInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogImportResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CatalogImportResult>(getImportCatalogItemsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(catalogImportInput)
+  }
+);}
+
+
+
+
+
+export const getImportCatalogItemsMutationKey = () => ['importCatalogItems'] as const;
+
+export const getImportCatalogItemsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext> => {
+
+const mutationKey = getImportCatalogItemsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importCatalogItems>>, ImportCatalogItemsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  importCatalogItems(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportCatalogItemsMutationResult = NonNullable<Awaited<ReturnType<typeof importCatalogItems>>>
+    export type ImportCatalogItemsMutationBody = BodyType<CatalogImportInput>
+    export type ImportCatalogItemsMutationError = ErrorType<void>
+    export type ImportCatalogItemsMutationVariables = {data: BodyType<CatalogImportInput>}
+
+    /**
+ * @summary Import catalog items for the signed-in user
+ */
+export const useImportCatalogItems = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importCatalogItems>>,
+        TError,
+        ImportCatalogItemsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getImportCatalogItemsMutationOptions(options));
+    }
+
+export const getUpdateYardItemForAccountUrl = (itemId: string,) => {
+
+
 
 
   return `/api/yard/items/${itemId}`
@@ -350,7 +757,7 @@ export const getUpdateYardItemUrl = (itemId: string,) => {
 /**
  * @summary Update a catalog item
  */
-export const updateYardItem = async (itemId: string,
+export const updateYardItemForAccount = async (itemId: string,
     catalogItemInput: CatalogItemInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -367,7 +774,7 @@ export const updateYardItem = async (itemId: string,
     }
     return headers;
   };
-return customFetch<CatalogItem>(getUpdateYardItemUrl(itemId),
+return customFetch<CatalogItem>(getUpdateYardItemForAccountUrl(itemId),
   {
     ...options,
     method: 'PATCH',
@@ -377,13 +784,16 @@ return customFetch<CatalogItem>(getUpdateYardItemUrl(itemId),
 );}
 
 
-export const getUpdateYardItemMutationKey = () => ['updateYardItem'] as const;
 
-export const getUpdateYardItemMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItem>>, TError,UpdateYardItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateYardItem>>, TError,UpdateYardItemMutationVariables, TContext> => {
 
-const mutationKey = getUpdateYardItemMutationKey();
+
+export const getUpdateYardItemForAccountMutationKey = () => ['updateYardItemForAccount'] as const;
+
+export const getUpdateYardItemForAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext> => {
+
+const mutationKey = getUpdateYardItemForAccountMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -391,35 +801,43 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateYardItem>>, UpdateYardItemMutationVariables> = (props) => {
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateYardItemForAccount>>, UpdateYardItemForAccountMutationVariables> = (props) => {
           const {itemId,data} = props ?? {};
 
-          return  updateYardItem(itemId,data,requestOptions)
+          return  updateYardItemForAccount(itemId,data,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type UpdateYardItemMutationResult = NonNullable<Awaited<ReturnType<typeof updateYardItem>>>
-    export type UpdateYardItemMutationBody = BodyType<CatalogItemInput>
-    export type UpdateYardItemMutationError = ErrorType<void>
-    export type UpdateYardItemMutationVariables = {itemId: string;data: BodyType<CatalogItemInput>}
+    export type UpdateYardItemForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof updateYardItemForAccount>>>
+    export type UpdateYardItemForAccountMutationBody = BodyType<CatalogItemInput>
+    export type UpdateYardItemForAccountMutationError = ErrorType<void>
+    export type UpdateYardItemForAccountMutationVariables = {itemId: string;data: BodyType<CatalogItemInput>}
 
     /**
  * @summary Update a catalog item
  */
-export const useUpdateYardItem = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItem>>, TError,UpdateYardItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useUpdateYardItemForAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof updateYardItem>>,
+        Awaited<ReturnType<typeof updateYardItemForAccount>>,
         TError,
-        UpdateYardItemMutationVariables,
+        UpdateYardItemForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdateYardItemMutationOptions(options));
+      return useMutation(getUpdateYardItemForAccountMutationOptions(options));
     }
 
-export const getDeleteYardItemUrl = (itemId: string,) => {
+export const getDeleteYardItemForAccountUrl = (itemId: string,) => {
+
+
 
 
   return `/api/yard/items/${itemId}`
@@ -428,9 +846,9 @@ export const getDeleteYardItemUrl = (itemId: string,) => {
 /**
  * @summary Delete a catalog item
  */
-export const deleteYardItem = async (itemId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const deleteYardItemForAccount = async (itemId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-  return customFetch<void>(getDeleteYardItemUrl(itemId),
+  return customFetch<void>(getDeleteYardItemForAccountUrl(itemId),
   {
     ...options,
     method: 'DELETE'
@@ -440,13 +858,16 @@ export const deleteYardItem = async (itemId: string, options?: Parameters<typeof
 );}
 
 
-export const getDeleteYardItemMutationKey = () => ['deleteYardItem'] as const;
 
-export const getDeleteYardItemMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteYardItem>>, TError,DeleteYardItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteYardItem>>, TError,DeleteYardItemMutationVariables, TContext> => {
 
-const mutationKey = getDeleteYardItemMutationKey();
+
+export const getDeleteYardItemForAccountMutationKey = () => ['deleteYardItemForAccount'] as const;
+
+export const getDeleteYardItemForAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteYardItemForAccount>>, TError,DeleteYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteYardItemForAccount>>, TError,DeleteYardItemForAccountMutationVariables, TContext> => {
+
+const mutationKey = getDeleteYardItemForAccountMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -454,46 +875,61 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteYardItem>>, DeleteYardItemMutationVariables> = (props) => {
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteYardItemForAccount>>, DeleteYardItemForAccountMutationVariables> = (props) => {
           const {itemId} = props ?? {};
 
-          return  deleteYardItem(itemId,requestOptions)
+          return  deleteYardItemForAccount(itemId,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type DeleteYardItemMutationResult = NonNullable<Awaited<ReturnType<typeof deleteYardItem>>>
+    export type DeleteYardItemForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof deleteYardItemForAccount>>>
 
-    export type DeleteYardItemMutationError = ErrorType<void>
-    export type DeleteYardItemMutationVariables = {itemId: string}
+    export type DeleteYardItemForAccountMutationError = ErrorType<void>
+    export type DeleteYardItemForAccountMutationVariables = {itemId: string}
 
     /**
  * @summary Delete a catalog item
  */
-export const useDeleteYardItem = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteYardItem>>, TError,DeleteYardItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useDeleteYardItemForAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteYardItemForAccount>>, TError,DeleteYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof deleteYardItem>>,
+        Awaited<ReturnType<typeof deleteYardItemForAccount>>,
         TError,
-        DeleteYardItemMutationVariables,
+        DeleteYardItemForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteYardItemMutationOptions(options));
+      return useMutation(getDeleteYardItemForAccountMutationOptions(options));
     }
 
-export const getListCountSessionsUrl = () => {
+export const getListCountSessionsUrl = (params?: ListCountSessionsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
-  return `/api/yard/sessions`
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/sessions?${stringifiedParams}` : `/api/yard/sessions`
 }
 
 /**
  * @summary List count sessions
  */
-export const listCountSessions = async ( options?: Parameters<typeof customFetch>[1]): Promise<CountSessionSummary[]> => {
+export const listCountSessions = async (params?: ListCountSessionsParams, options?: Parameters<typeof customFetch>[1]): Promise<CountSessionSummary[]> => {
 
-  return customFetch<CountSessionSummary[]>(getListCountSessionsUrl(),
+  return customFetch<CountSessionSummary[]>(getListCountSessionsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -503,22 +939,29 @@ export const listCountSessions = async ( options?: Parameters<typeof customFetch
 );}
 
 
-export const getListCountSessionsQueryKey = () => {
+
+
+
+export const getListCountSessionsQueryKey = (params?: ListCountSessionsParams,) => {
     return [
-    `/api/yard/sessions`
+    `/api/yard/sessions`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListCountSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListCountSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(params?: ListCountSessionsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListCountSessionsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListCountSessionsQueryKey(params);
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCountSessions>>> = ({ signal }) => listCountSessions({ signal, ...requestOptions });
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCountSessions>>> = ({ signal }) => listCountSessions(params, { signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData> & { queryKey: QueryKey }
@@ -533,11 +976,11 @@ export type ListCountSessionsQueryError = ErrorType<unknown>
  */
 
 export function useListCountSessions<TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListCountSessionsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListCountSessionsQueryOptions(options)
+  const queryOptions = getListCountSessionsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -545,16 +988,31 @@ export function useListCountSessions<TData = Awaited<ReturnType<typeof listCount
 }
 
 
-export const getCreateCountSessionUrl = () => {
 
 
-  return `/api/yard/sessions`
+
+
+
+export const getCreateCountSessionUrl = (params?: CreateCountSessionParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/sessions?${stringifiedParams}` : `/api/yard/sessions`
 }
 
 /**
  * @summary Start a count session
  */
-export const createCountSession = async (countSessionInput: CountSessionInput, options?: Parameters<typeof customFetch>[1]): Promise<CountSession> => {
+export const createCountSession = async (countSessionInput: CountSessionInput,
+    params?: CreateCountSessionParams, options?: Parameters<typeof customFetch>[1]): Promise<CountSession> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -570,7 +1028,7 @@ export const createCountSession = async (countSessionInput: CountSessionInput, o
     }
     return headers;
   };
-return customFetch<CountSession>(getCreateCountSessionUrl(),
+return customFetch<CountSession>(getCreateCountSessionUrl(params),
   {
     ...options,
     method: 'POST',
@@ -578,6 +1036,9 @@ return customFetch<CountSession>(getCreateCountSessionUrl(),
     body: JSON.stringify(countSessionInput)
   }
 );}
+
+
+
 
 
 export const getCreateCountSessionMutationKey = () => ['createCountSession'] as const;
@@ -594,11 +1055,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCountSession>>, CreateCountSessionMutationVariables> = (props) => {
-          const {data} = props ?? {};
 
-          return  createCountSession(data,requestOptions)
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCountSession>>, CreateCountSessionMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  createCountSession(data,params,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -606,7 +1073,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateCountSessionMutationResult = NonNullable<Awaited<ReturnType<typeof createCountSession>>>
     export type CreateCountSessionMutationBody = BodyType<CountSessionInput>
     export type CreateCountSessionMutationError = ErrorType<unknown>
-    export type CreateCountSessionMutationVariables = {data: BodyType<CountSessionInput>}
+    export type CreateCountSessionMutationVariables = {data: BodyType<CountSessionInput>;params?: CreateCountSessionParams}
 
     /**
  * @summary Start a count session
@@ -622,7 +1089,9 @@ export const useCreateCountSession = <TError = ErrorType<unknown>,
       return useMutation(getCreateCountSessionMutationOptions(options));
     }
 
-export const getGetCountSessionUrl = (sessionId: string,) => {
+export const getGetCountSessionForAccountUrl = (sessionId: string,) => {
+
+
 
 
   return `/api/yard/sessions/${sessionId}`
@@ -631,9 +1100,9 @@ export const getGetCountSessionUrl = (sessionId: string,) => {
 /**
  * @summary Get a count session and its item counts
  */
-export const getCountSession = async (sessionId: string, options?: Parameters<typeof customFetch>[1]): Promise<CountSessionDetail> => {
+export const getCountSessionForAccount = async (sessionId: string, options?: Parameters<typeof customFetch>[1]): Promise<CountSessionDetail> => {
 
-  return customFetch<CountSessionDetail>(getGetCountSessionUrl(sessionId),
+  return customFetch<CountSessionDetail>(getGetCountSessionForAccountUrl(sessionId),
   {
     ...options,
     method: 'GET'
@@ -643,41 +1112,48 @@ export const getCountSession = async (sessionId: string, options?: Parameters<ty
 );}
 
 
-export const getGetCountSessionQueryKey = (sessionId: string,) => {
+
+
+
+export const getGetCountSessionForAccountQueryKey = (sessionId: string,) => {
     return [
     `/api/yard/sessions/${sessionId}`
     ] as const;
     }
 
 
-export const getGetCountSessionQueryOptions = <TData = Awaited<ReturnType<typeof getCountSession>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCountSession>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetCountSessionForAccountQueryOptions = <TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetCountSessionQueryKey(sessionId);
+  const queryKey =  queryOptions?.queryKey ?? getGetCountSessionForAccountQueryKey(sessionId);
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCountSession>>> = ({ signal }) => getCountSession(sessionId, { signal, ...requestOptions });
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCountSessionForAccount>>> = ({ signal }) => getCountSessionForAccount(sessionId, { signal, ...requestOptions });
 
 
-   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCountSession>>, TError, TData> & { queryKey: QueryKey }
+
+
+
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData> & { queryKey: QueryKey }
 }
 
-export type GetCountSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getCountSession>>>
-export type GetCountSessionQueryError = ErrorType<void>
+export type GetCountSessionForAccountQueryResult = NonNullable<Awaited<ReturnType<typeof getCountSessionForAccount>>>
+export type GetCountSessionForAccountQueryError = ErrorType<void>
 
 
 /**
  * @summary Get a count session and its item counts
  */
 
-export function useGetCountSession<TData = Awaited<ReturnType<typeof getCountSession>>, TError = ErrorType<void>>(
- sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCountSession>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export function useGetCountSessionForAccount<TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetCountSessionQueryOptions(sessionId,options)
+  const queryOptions = getGetCountSessionForAccountQueryOptions(sessionId,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -685,7 +1161,14 @@ export function useGetCountSession<TData = Awaited<ReturnType<typeof getCountSes
 }
 
 
-export const getUpdateCountSessionUrl = (sessionId: string,) => {
+
+
+
+
+
+export const getUpdateCountSessionForAccountUrl = (sessionId: string,) => {
+
+
 
 
   return `/api/yard/sessions/${sessionId}`
@@ -694,7 +1177,7 @@ export const getUpdateCountSessionUrl = (sessionId: string,) => {
 /**
  * @summary Update a count session
  */
-export const updateCountSession = async (sessionId: string,
+export const updateCountSessionForAccount = async (sessionId: string,
     countSessionUpdate: CountSessionUpdate, options?: Parameters<typeof customFetch>[1]): Promise<CountSession> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -711,7 +1194,7 @@ export const updateCountSession = async (sessionId: string,
     }
     return headers;
   };
-return customFetch<CountSession>(getUpdateCountSessionUrl(sessionId),
+return customFetch<CountSession>(getUpdateCountSessionForAccountUrl(sessionId),
   {
     ...options,
     method: 'PATCH',
@@ -721,13 +1204,16 @@ return customFetch<CountSession>(getUpdateCountSessionUrl(sessionId),
 );}
 
 
-export const getUpdateCountSessionMutationKey = () => ['updateCountSession'] as const;
 
-export const getUpdateCountSessionMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountSession>>, TError,UpdateCountSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof updateCountSession>>, TError,UpdateCountSessionMutationVariables, TContext> => {
 
-const mutationKey = getUpdateCountSessionMutationKey();
+
+export const getUpdateCountSessionForAccountMutationKey = () => ['updateCountSessionForAccount'] as const;
+
+export const getUpdateCountSessionForAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountSessionForAccount>>, TError,UpdateCountSessionForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateCountSessionForAccount>>, TError,UpdateCountSessionForAccountMutationVariables, TContext> => {
+
+const mutationKey = getUpdateCountSessionForAccountMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -735,36 +1221,118 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateCountSession>>, UpdateCountSessionMutationVariables> = (props) => {
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateCountSessionForAccount>>, UpdateCountSessionForAccountMutationVariables> = (props) => {
           const {sessionId,data} = props ?? {};
 
-          return  updateCountSession(sessionId,data,requestOptions)
+          return  updateCountSessionForAccount(sessionId,data,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type UpdateCountSessionMutationResult = NonNullable<Awaited<ReturnType<typeof updateCountSession>>>
-    export type UpdateCountSessionMutationBody = BodyType<CountSessionUpdate>
-    export type UpdateCountSessionMutationError = ErrorType<void>
-    export type UpdateCountSessionMutationVariables = {sessionId: string;data: BodyType<CountSessionUpdate>}
+    export type UpdateCountSessionForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof updateCountSessionForAccount>>>
+    export type UpdateCountSessionForAccountMutationBody = BodyType<CountSessionUpdate>
+    export type UpdateCountSessionForAccountMutationError = ErrorType<void>
+    export type UpdateCountSessionForAccountMutationVariables = {sessionId: string;data: BodyType<CountSessionUpdate>}
 
     /**
  * @summary Update a count session
  */
-export const useUpdateCountSession = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountSession>>, TError,UpdateCountSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useUpdateCountSessionForAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountSessionForAccount>>, TError,UpdateCountSessionForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof updateCountSession>>,
+        Awaited<ReturnType<typeof updateCountSessionForAccount>>,
         TError,
-        UpdateCountSessionMutationVariables,
+        UpdateCountSessionForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdateCountSessionMutationOptions(options));
+      return useMutation(getUpdateCountSessionForAccountMutationOptions(options));
     }
 
-export const getSaveCountLineUrl = (sessionId: string,
+export const getDeleteCountSessionForAccountUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}`
+}
+
+/**
+ * @summary Delete a count session and its lines
+ */
+export const deleteCountSessionForAccount = async (sessionId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteCountSessionForAccountUrl(sessionId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCountSessionForAccountMutationKey = () => ['deleteCountSessionForAccount'] as const;
+
+export const getDeleteCountSessionForAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountSessionForAccount>>, TError,DeleteCountSessionForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCountSessionForAccount>>, TError,DeleteCountSessionForAccountMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCountSessionForAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCountSessionForAccount>>, DeleteCountSessionForAccountMutationVariables> = (props) => {
+          const {sessionId} = props ?? {};
+
+          return  deleteCountSessionForAccount(sessionId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCountSessionForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCountSessionForAccount>>>
+
+    export type DeleteCountSessionForAccountMutationError = ErrorType<void>
+    export type DeleteCountSessionForAccountMutationVariables = {sessionId: string}
+
+    /**
+ * @summary Delete a count session and its lines
+ */
+export const useDeleteCountSessionForAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountSessionForAccount>>, TError,DeleteCountSessionForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCountSessionForAccount>>,
+        TError,
+        DeleteCountSessionForAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCountSessionForAccountMutationOptions(options));
+    }
+
+export const getSaveCountLineForAccountUrl = (sessionId: string,
     itemId: string,) => {
+
+
 
 
   return `/api/yard/sessions/${sessionId}/items/${itemId}`
@@ -773,7 +1341,7 @@ export const getSaveCountLineUrl = (sessionId: string,
 /**
  * @summary Save a catalog item's count in a session
  */
-export const saveCountLine = async (sessionId: string,
+export const saveCountLineForAccount = async (sessionId: string,
     itemId: string,
     countLineInput: CountLineInput, options?: Parameters<typeof customFetch>[1]): Promise<CountLine> => {
 
@@ -791,7 +1359,7 @@ export const saveCountLine = async (sessionId: string,
     }
     return headers;
   };
-return customFetch<CountLine>(getSaveCountLineUrl(sessionId,itemId),
+return customFetch<CountLine>(getSaveCountLineForAccountUrl(sessionId,itemId),
   {
     ...options,
     method: 'PUT',
@@ -801,13 +1369,16 @@ return customFetch<CountLine>(getSaveCountLineUrl(sessionId,itemId),
 );}
 
 
-export const getSaveCountLineMutationKey = () => ['saveCountLine'] as const;
 
-export const getSaveCountLineMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCountLine>>, TError,SaveCountLineMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof saveCountLine>>, TError,SaveCountLineMutationVariables, TContext> => {
 
-const mutationKey = getSaveCountLineMutationKey();
+
+export const getSaveCountLineForAccountMutationKey = () => ['saveCountLineForAccount'] as const;
+
+export const getSaveCountLineForAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCountLineForAccount>>, TError,SaveCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveCountLineForAccount>>, TError,SaveCountLineForAccountMutationVariables, TContext> => {
+
+const mutationKey = getSaveCountLineForAccountMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -815,46 +1386,137 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveCountLine>>, SaveCountLineMutationVariables> = (props) => {
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveCountLineForAccount>>, SaveCountLineForAccountMutationVariables> = (props) => {
           const {sessionId,itemId,data} = props ?? {};
 
-          return  saveCountLine(sessionId,itemId,data,requestOptions)
+          return  saveCountLineForAccount(sessionId,itemId,data,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type SaveCountLineMutationResult = NonNullable<Awaited<ReturnType<typeof saveCountLine>>>
-    export type SaveCountLineMutationBody = BodyType<CountLineInput>
-    export type SaveCountLineMutationError = ErrorType<void>
-    export type SaveCountLineMutationVariables = {sessionId: string;itemId: string;data: BodyType<CountLineInput>}
+    export type SaveCountLineForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof saveCountLineForAccount>>>
+    export type SaveCountLineForAccountMutationBody = BodyType<CountLineInput>
+    export type SaveCountLineForAccountMutationError = ErrorType<void>
+    export type SaveCountLineForAccountMutationVariables = {sessionId: string;itemId: string;data: BodyType<CountLineInput>}
 
     /**
  * @summary Save a catalog item's count in a session
  */
-export const useSaveCountLine = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCountLine>>, TError,SaveCountLineMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useSaveCountLineForAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCountLineForAccount>>, TError,SaveCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof saveCountLine>>,
+        Awaited<ReturnType<typeof saveCountLineForAccount>>,
         TError,
-        SaveCountLineMutationVariables,
+        SaveCountLineForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getSaveCountLineMutationOptions(options));
+      return useMutation(getSaveCountLineForAccountMutationOptions(options));
     }
 
-export const getGetYardSummaryUrl = () => {
+export const getDeleteCountLineForAccountUrl = (sessionId: string,
+    itemId: string,) => {
 
 
-  return `/api/yard/summary`
+
+
+  return `/api/yard/sessions/${sessionId}/items/${itemId}`
+}
+
+/**
+ * @summary Delete a catalog item's count line
+ */
+export const deleteCountLineForAccount = async (sessionId: string,
+    itemId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteCountLineForAccountUrl(sessionId,itemId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCountLineForAccountMutationKey = () => ['deleteCountLineForAccount'] as const;
+
+export const getDeleteCountLineForAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountLineForAccount>>, TError,DeleteCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCountLineForAccount>>, TError,DeleteCountLineForAccountMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCountLineForAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCountLineForAccount>>, DeleteCountLineForAccountMutationVariables> = (props) => {
+          const {sessionId,itemId} = props ?? {};
+
+          return  deleteCountLineForAccount(sessionId,itemId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCountLineForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCountLineForAccount>>>
+
+    export type DeleteCountLineForAccountMutationError = ErrorType<void>
+    export type DeleteCountLineForAccountMutationVariables = {sessionId: string;itemId: string}
+
+    /**
+ * @summary Delete a catalog item's count line
+ */
+export const useDeleteCountLineForAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountLineForAccount>>, TError,DeleteCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCountLineForAccount>>,
+        TError,
+        DeleteCountLineForAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCountLineForAccountMutationOptions(options));
+    }
+
+export const getGetYardSummaryUrl = (params?: GetYardSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/summary?${stringifiedParams}` : `/api/yard/summary`
 }
 
 /**
  * @summary Get an overview of the catalog and recent counts
  */
-export const getYardSummary = async ( options?: Parameters<typeof customFetch>[1]): Promise<YardSummary> => {
+export const getYardSummary = async (params?: GetYardSummaryParams, options?: Parameters<typeof customFetch>[1]): Promise<YardSummary> => {
 
-  return customFetch<YardSummary>(getGetYardSummaryUrl(),
+  return customFetch<YardSummary>(getGetYardSummaryUrl(params),
   {
     ...options,
     method: 'GET'
@@ -864,22 +1526,29 @@ export const getYardSummary = async ( options?: Parameters<typeof customFetch>[1
 );}
 
 
-export const getGetYardSummaryQueryKey = () => {
+
+
+
+export const getGetYardSummaryQueryKey = (params?: GetYardSummaryParams,) => {
     return [
-    `/api/yard/summary`
+    `/api/yard/summary`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetYardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetYardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(params?: GetYardSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetYardSummaryQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetYardSummaryQueryKey(params);
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getYardSummary>>> = ({ signal }) => getYardSummary({ signal, ...requestOptions });
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getYardSummary>>> = ({ signal }) => getYardSummary(params, { signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData> & { queryKey: QueryKey }
@@ -894,11 +1563,11 @@ export type GetYardSummaryQueryError = ErrorType<unknown>
  */
 
 export function useGetYardSummary<TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: GetYardSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetYardSummaryQueryOptions(options)
+  const queryOptions = getGetYardSummaryQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -906,16 +1575,31 @@ export function useGetYardSummary<TData = Awaited<ReturnType<typeof getYardSumma
 }
 
 
-export const getRequestImageUploadUrlUrl = () => {
 
 
-  return `/api/storage/uploads/request-url`
+
+
+
+export const getRequestImageUploadUrlUrl = (params?: RequestImageUploadUrlParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/storage/uploads/request-url?${stringifiedParams}` : `/api/storage/uploads/request-url`
 }
 
 /**
  * @summary Request a protected image upload URL
  */
-export const requestImageUploadUrl = async (imageUploadInput: ImageUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<ImageUploadUrl> => {
+export const requestImageUploadUrl = async (imageUploadInput: ImageUploadInput,
+    params?: RequestImageUploadUrlParams, options?: Parameters<typeof customFetch>[1]): Promise<ImageUploadUrl> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -931,7 +1615,7 @@ export const requestImageUploadUrl = async (imageUploadInput: ImageUploadInput, 
     }
     return headers;
   };
-return customFetch<ImageUploadUrl>(getRequestImageUploadUrlUrl(),
+return customFetch<ImageUploadUrl>(getRequestImageUploadUrlUrl(params),
   {
     ...options,
     method: 'POST',
@@ -939,6 +1623,9 @@ return customFetch<ImageUploadUrl>(getRequestImageUploadUrlUrl(),
     body: JSON.stringify(imageUploadInput)
   }
 );}
+
+
+
 
 
 export const getRequestImageUploadUrlMutationKey = () => ['requestImageUploadUrl'] as const;
@@ -955,11 +1642,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestImageUploadUrl>>, RequestImageUploadUrlMutationVariables> = (props) => {
-          const {data} = props ?? {};
 
-          return  requestImageUploadUrl(data,requestOptions)
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestImageUploadUrl>>, RequestImageUploadUrlMutationVariables> = (props) => {
+          const {data,params} = props ?? {};
+
+          return  requestImageUploadUrl(data,params,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -967,7 +1660,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestImageUploadUrlMutationResult = NonNullable<Awaited<ReturnType<typeof requestImageUploadUrl>>>
     export type RequestImageUploadUrlMutationBody = BodyType<ImageUploadInput>
     export type RequestImageUploadUrlMutationError = ErrorType<unknown>
-    export type RequestImageUploadUrlMutationVariables = {data: BodyType<ImageUploadInput>}
+    export type RequestImageUploadUrlMutationVariables = {data: BodyType<ImageUploadInput>;params?: RequestImageUploadUrlParams}
 
     /**
  * @summary Request a protected image upload URL
@@ -984,6 +1677,8 @@ export const useRequestImageUploadUrl = <TError = ErrorType<unknown>,
     }
 
 export const getGetProtectedImageAssetUrl = (objectPath: string,) => {
+
+
 
 
   return `/api/storage/objects/${objectPath}`
@@ -1004,6 +1699,9 @@ export const getProtectedImageAsset = async (objectPath: string, options?: Param
 );}
 
 
+
+
+
 export const getGetProtectedImageAssetQueryKey = (objectPath: string,) => {
     return [
     `/api/storage/objects/${objectPath}`
@@ -1019,7 +1717,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
   const queryKey =  queryOptions?.queryKey ?? getGetProtectedImageAssetQueryKey(objectPath);
 
 
+
     const queryFn: QueryFunction<Awaited<ReturnType<typeof getProtectedImageAsset>>> = ({ signal }) => getProtectedImageAsset(objectPath, { signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, enabled: objectPath !== null && objectPath !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData> & { queryKey: QueryKey }
@@ -1046,7 +1748,14 @@ export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getP
 }
 
 
+
+
+
+
+
 export const getListYardWorkspacesUrl = () => {
+
+
 
 
   return `/api/yard/workspaces`
@@ -1067,6 +1776,9 @@ export const listYardWorkspaces = async ( options?: Parameters<typeof customFetc
 );}
 
 
+
+
+
 export const getListYardWorkspacesQueryKey = () => {
     return [
     `/api/yard/workspaces`
@@ -1082,7 +1794,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
   const queryKey =  queryOptions?.queryKey ?? getListYardWorkspacesQueryKey();
 
 
+
     const queryFn: QueryFunction<Awaited<ReturnType<typeof listYardWorkspaces>>> = ({ signal }) => listYardWorkspaces({ signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData> & { queryKey: QueryKey }
@@ -1109,7 +1825,14 @@ export function useListYardWorkspaces<TData = Awaited<ReturnType<typeof listYard
 }
 
 
+
+
+
+
+
 export const getCreateYardWorkspaceUrl = () => {
+
+
 
 
   return `/api/yard/workspaces`
@@ -1144,6 +1867,9 @@ return customFetch<YardWorkspace>(getCreateYardWorkspaceUrl(),
 );}
 
 
+
+
+
 export const getCreateYardWorkspaceMutationKey = () => ['createYardWorkspace'] as const;
 
 export const getCreateYardWorkspaceMutationOptions = <TError = ErrorType<unknown>,
@@ -1158,11 +1884,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
+
+
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof createYardWorkspace>>, CreateYardWorkspaceMutationVariables> = (props) => {
           const {data} = props ?? {};
 
           return  createYardWorkspace(data,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -1189,6 +1921,8 @@ export const useCreateYardWorkspace = <TError = ErrorType<unknown>,
 export const getListYardWorkspaceMembersUrl = (workspaceId: string,) => {
 
 
+
+
   return `/api/yard/workspaces/${workspaceId}/members`
 }
 
@@ -1207,6 +1941,9 @@ export const listYardWorkspaceMembers = async (workspaceId: string, options?: Pa
 );}
 
 
+
+
+
 export const getListYardWorkspaceMembersQueryKey = (workspaceId: string,) => {
     return [
     `/api/yard/workspaces/${workspaceId}/members`
@@ -1222,7 +1959,11 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
   const queryKey =  queryOptions?.queryKey ?? getListYardWorkspaceMembersQueryKey(workspaceId);
 
 
+
     const queryFn: QueryFunction<Awaited<ReturnType<typeof listYardWorkspaceMembers>>> = ({ signal }) => listYardWorkspaceMembers(workspaceId, { signal, ...requestOptions });
+
+
+
 
 
    return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData> & { queryKey: QueryKey }
@@ -1249,7 +1990,14 @@ export function useListYardWorkspaceMembers<TData = Awaited<ReturnType<typeof li
 }
 
 
+
+
+
+
+
 export const getAddYardWorkspaceMemberUrl = (workspaceId: string,) => {
+
+
 
 
   return `/api/yard/workspaces/${workspaceId}/members`
@@ -1285,6 +2033,9 @@ return customFetch<YardWorkspaceMember>(getAddYardWorkspaceMemberUrl(workspaceId
 );}
 
 
+
+
+
 export const getAddYardWorkspaceMemberMutationKey = () => ['addYardWorkspaceMember'] as const;
 
 export const getAddYardWorkspaceMemberMutationOptions = <TError = ErrorType<void>,
@@ -1299,11 +2050,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
+
+
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof addYardWorkspaceMember>>, AddYardWorkspaceMemberMutationVariables> = (props) => {
           const {workspaceId,data} = props ?? {};
 
           return  addYardWorkspaceMember(workspaceId,data,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -1331,6 +2088,8 @@ export const getRemoveYardWorkspaceMemberUrl = (workspaceId: string,
     userId: string,) => {
 
 
+
+
   return `/api/yard/workspaces/${workspaceId}/members/${userId}`
 }
 
@@ -1350,6 +2109,9 @@ export const removeYardWorkspaceMember = async (workspaceId: string,
 );}
 
 
+
+
+
 export const getRemoveYardWorkspaceMemberMutationKey = () => ['removeYardWorkspaceMember'] as const;
 
 export const getRemoveYardWorkspaceMemberMutationOptions = <TError = ErrorType<void>,
@@ -1364,11 +2126,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       : {mutation: { mutationKey, }, request: undefined};
 
 
+
+
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeYardWorkspaceMember>>, RemoveYardWorkspaceMemberMutationVariables> = (props) => {
           const {workspaceId,userId} = props ?? {};
 
           return  removeYardWorkspaceMember(workspaceId,userId,requestOptions)
         }
+
+
+
+
 
 
   return  { mutationFn, ...mutationOptions }}
@@ -1392,77 +2160,3 @@ export const useRemoveYardWorkspaceMember = <TError = ErrorType<void>,
       return useMutation(getRemoveYardWorkspaceMemberMutationOptions(options));
     }
 
-
-    export type ImportCatalogItemsMutationResult = NonNullable<Awaited<ReturnType<typeof importCatalogItems>>>
-
-    /**
- * @summary Import catalog items for the signed-in user
- */
-export const useImportCatalogItems = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
-        Awaited<ReturnType<typeof importCatalogItems>>,
-        TError,
-        ImportCatalogItemsMutationVariables,
-        TContext
-      > => {
-      return useMutation(getImportCatalogItemsMutationOptions(options));
-    }
-
-export const getImportCatalogItemsMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext> => {
-
-const mutationKey = getImportCatalogItemsMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importCatalogItems>>, ImportCatalogItemsMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  importCatalogItems(data,requestOptions)
-        }
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ImportCatalogItemsMutationError = ErrorType<void>
-
-/**
- * Validates and imports up to 500 catalog rows in requests up to 1 MB. Existing vendor/SKU matches are left unchanged.
- * @summary Import catalog items for the signed-in user
- */
-export const importCatalogItems = async (catalogImportInput: CatalogImportInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogImportResult> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CatalogImportResult>(getImportCatalogItemsUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(catalogImportInput)
-  }
-);}
-
-export const getImportCatalogItemsMutationKey = () => ['importCatalogItems'] as const;
-
-    export type ImportCatalogItemsMutationBody = BodyType<CatalogImportInput>
-
-    export type ImportCatalogItemsMutationVariables = {data: BodyType<CatalogImportInput>}

@@ -336,9 +336,13 @@ export async function customFetch<T = unknown>(
   }
 
   const headers = mergeHeaders(isRequest(input) ? input.headers : undefined, headersInit);
+  const isAdminWorkbenchRoute =
+    typeof window !== "undefined" &&
+    /(?:^|\/)admin(?:\/|$)/.test(window.location.pathname);
 
   if (
     typeof window !== "undefined" &&
+    !isAdminWorkbenchRoute &&
     !headers.has("x-workspace-id") &&
     /\/api\/(yard|storage)\//.test(resolveUrl(input))
   ) {
