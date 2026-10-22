@@ -182,6 +182,11 @@ export async function readContract(root) {
       `${regressionGuardCutoverPath} must contain a valid schemaVersion 1 adoption record and explicit legacy task-ID mappings. Missing metadata is not treated as proof of historical applicability.`,
     );
   }
+  if (regressionGuardCutover.adoptedRevision !== sha256(regressionGuardSkill)) {
+    throw new GateError(
+      `${regressionGuardCutoverPath} adopted revision does not match the installed canonical Regression Guard source. Reconcile adoption through owner-directed gate maintenance; do not infer a new cutover.`,
+    );
+  }
   return {
     skill,
     skillHash: actualSkillHash,
@@ -917,7 +922,7 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
   return { record, contract, plan, recordPath, planPath };
 }
 
-export async function amendTask(root, id, input) {
+export async function amendTask(root, id, input, { beforePublish } = {}) {
   if (!input.reason?.trim()) {
     throw new GateError("An amendment requires a concrete rationale.");
   }
@@ -982,12 +987,22 @@ export async function amendTask(root, id, input) {
       contract.baseline,
       declarationsInput,
     );
+    let regressionGuard;
+    try {
+      regressionGuard = validateRegressionGuard(
+        input.regressionGuard ?? record.regressionGuard,
+      );
+    } catch (error) {
+      if (error instanceof RegressionGuardError) throw new GateError(error.message);
+      throw error;
+    }
     const draft = {
       title: input.title ?? record.draft.title,
       objective: input.objective ?? record.draft.objective,
       scope: input.scope ?? record.draft.scope,
       done: input.done ?? record.draft.done,
       why: input.why ?? record.draft.why,
+      regressionGuard,
       baselineDeclarations:
         declarations.length === 0
           ? ["none-known"]
@@ -1002,6 +1017,8 @@ export async function amendTask(root, id, input) {
       tierName: nextTierName,
       tier,
       baselineDeclarations: declarations,
+      regressionGuard,
+      regressionGuardRevision: contract.regressionGuardHash,
     }).replace(
       "**Canonical skill revision:** `sha256:(sealed by the provisioner)`",
       `**Canonical skill revision:** \`sha256:${contract.skillHash}\``,
@@ -1011,6 +1028,11 @@ export async function amendTask(root, id, input) {
       plan: planText,
       contract,
       expectedTier: nextTierName,
+      regressionGuard,
+      regressionGuardRevision: contract.regressionGuardHash,
+    });
+    await beforePublish?.({
+      announcement: renderRegressionGuardAnnouncement(regressionGuard),
     });
     const planHash = sha256(planText);
     const historyPath = path.join(
@@ -1033,6 +1055,8 @@ export async function amendTask(root, id, input) {
       revision: nextRevision,
       sealedAt: new Date().toISOString(),
       skillRevision: contract.skillHash,
+      regressionGuard,
+      regressionGuardRevision: contract.regressionGuardHash,
       tier: nextTierName,
       planPath: nextPlanPath,
       planSha256: planHash,
@@ -1064,6 +1088,10 @@ export async function amendTask(root, id, input) {
           newPlanSha256: planHash,
           oldSkillRevision: record.skillRevision,
           newSkillRevision: contract.skillHash,
+          oldRegressionGuardRevision: record.regressionGuardRevision,
+          newRegressionGuardRevision: contract.regressionGuardHash,
+          oldRegressionGuard: record.regressionGuard,
+          newRegressionGuard: regressionGuard,
           oldWorkload: record.validation,
           newWorkload: {
             definition: tier.definition,

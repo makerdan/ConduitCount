@@ -3,13 +3,12 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFile,
-  mkdtemp,
   mkdir,
   readFile,
+  readdir,
   rm,
   writeFile,
 } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,8 +18,12 @@ import {
   provisionTask,
   readContract,
   readSealedTask,
+  sealDigest,
+  sha256,
 } from "./core.mjs";
 import { runTaskTier } from "./run-tier.mjs";
+import { createFixtureRoot, runFixtureTaskTier } from "./testing/fixture-runner.mjs";
+import { acquireTaskLock, assertSameRevision, persistResult } from "./runner-state.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -29,12 +32,14 @@ const projectRoot = path.resolve(
 const execFileAsync = promisify(execFile);
 
 async function fixture(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "failure-gate-test-"));
+  const root = await createFixtureRoot();
   const requiredFiles = [
     ".agents/skills/failure-gate-unified/SKILL.md",
     ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
     "docs/validation/tiers.json",
     "docs/validation/failure-baseline.json",
+    ".agents/skills/regression-guard/SKILL.md",
+    "docs/validation/regression-guard/cutover.json",
   ];
   for (const file of requiredFiles) {
     const target = path.join(root, file);
@@ -50,6 +55,8 @@ async function fixture(t) {
     "amend-plan.mjs",
     "guard-plan.mjs",
     "run-tier.mjs",
+    "runner-state.mjs",
+    "regression-guard.mjs",
   ];
   const scriptDir = path.join(root, "scripts/failure-gate");
   await mkdir(scriptDir, { recursive: true });
@@ -63,6 +70,15 @@ async function fixture(t) {
   return root;
 }
 
+const fixtureGuard = {
+  form: "self-satisfying",
+  classification: ["pure-test-only"],
+  rationale: "Only disposable gate fixtures are prepared; no application behavior is changed.",
+  testLocation: "scripts/failure-gate/tests.test.mjs",
+  case: "Isolated provisioning and bounded sentinel workload assertions",
+  assertion: "A sealed UUID retains its single tier and fixture evidence is explicitly labeled.",
+};
+
 function provisionInput(overrides = {}) {
   return {
     title: "Test a task gate",
@@ -72,6 +88,7 @@ function provisionInput(overrides = {}) {
     tier: "test-standard",
     why: "The full workspace typecheck is the registered standard workload.",
     baselineDeclarations: ["none-known"],
+    regressionGuard: fixtureGuard,
     ...overrides,
   };
 }
@@ -83,7 +100,7 @@ async function withTaskContext(root, id, tier, overrides = {}) {
   process.env.TASK_PLAN_FILE =
     overrides.planFile ?? `.local/tasks/${id}.md`;
   try {
-    return await runTaskTier(root, id, tier);
+    return await runFixtureTaskTier(root, id, tier, overrides.hooks);
   } finally {
     if (previousTaskId === undefined) delete process.env.TASK_ID;
     else process.env.TASK_ID = previousTaskId;
@@ -234,6 +251,8 @@ test("an interrupted reservation remains consumed after a fresh provisioning pro
       "The registered standard workload covers this isolated fixture.",
       "--baseline",
       "none-known",
+      "--regression-guard",
+      JSON.stringify(fixtureGuard),
     ],
     { cwd: root, timeout: 10_000 },
   );
@@ -254,7 +273,7 @@ test("provisioning and guards work across processes, while host dispatch refuses
   tiers.tiers["test-standard"].command = [
     process.execPath,
     "-e",
-    "process.exit(0)",
+    "require('node:fs').writeFileSync('workload.sentinel', 'fixture only')",
   ];
   await writeFile(tiersPath, JSON.stringify(tiers));
   const scriptDir = path.join(root, "scripts/failure-gate");
@@ -276,6 +295,8 @@ test("provisioning and guards work across processes, while host dispatch refuses
       "The registered standard workload covers this fixture.",
       "--baseline",
       "none-known",
+      "--regression-guard",
+      JSON.stringify(fixtureGuard),
     ],
     { cwd: root, timeout: 10_000 },
   );
@@ -307,12 +328,15 @@ test("provisioning and guards work across processes, while host dispatch refuses
       return true;
     },
   );
+  await assert.rejects(readFile(path.join(root, "workload.sentinel")), { code: "ENOENT" });
   const localHarnessResult = await withTaskContext(
     root,
     id,
     "test-standard",
   );
   assert.equal(localHarnessResult.result.completionState, "PASS");
+  assert.equal(localHarnessResult.result.fixtureOnly, true);
+  assert.equal(await readFile(path.join(root, "workload.sentinel"), "utf8"), "fixture only");
   const { stdout: amendOutput } = await execFileAsync(
     process.execPath,
     [
@@ -678,4 +702,280 @@ test("workload timeout is bounded and cannot be reported as PASS", async (t) => 
   const result = await withTaskContext(root, created.id, "test-standard");
   assert.equal(result.result.completionState, "FAIL");
   assert.equal(result.result.outcome, "TIMED_OUT");
+});
+
+async function installSentinel(root) {
+  const file = path.join(root, "docs/validation/tiers.json");
+  const tiers = JSON.parse(await readFile(file, "utf8"));
+  for (const tier of ["test-standard", "test-standard-plus"]) {
+    tiers.tiers[tier].command = [
+      process.execPath, "-e",
+      "require('node:fs').writeFileSync('workload.sentinel', 'fixture only')",
+    ];
+  }
+  await writeFile(file, JSON.stringify(tiers));
+}
+
+async function assertNoSentinel(root) {
+  await assert.rejects(readFile(path.join(root, "workload.sentinel")), { code: "ENOENT" });
+}
+
+test("actual repository contract has explicit canonical adoption and no invented legacy IDs", async () => {
+  const contract = await readContract(projectRoot);
+  assert.equal(contract.regressionGuardHash, contract.regressionGuardCutover.adoptedRevision);
+  assert.deepEqual(contract.regressionGuardCutover.legacyTaskIds, []);
+});
+
+test("missing, malformed or mismatched adoption blocks only preparation depending on that contract", async (t) => {
+  const root = await fixture(t);
+  const file = path.join(root, "docs/validation/regression-guard/cutover.json");
+  const original = await readFile(file, "utf8");
+  await rm(file);
+  await assert.rejects(readContract(root), /cutover record unavailable/);
+  await assert.rejects(provisionTask(root, provisionInput()), /cutover record unavailable/);
+  await writeFile(file, "{");
+  await assert.rejects(readContract(root), /cutover record is malformed/);
+  const metadata = JSON.parse(original);
+  metadata.adoptedRevision = "0".repeat(64);
+  await writeFile(file, JSON.stringify(metadata));
+  await assert.rejects(readContract(root), /adopted revision does not match/);
+  metadata.adoptedRevision = JSON.parse(original).adoptedRevision;
+  metadata.legacyTaskIds = ["78"];
+  await writeFile(file, JSON.stringify(metadata));
+  await assert.rejects(readContract(root), /explicit legacy task-ID mappings/);
+  await writeFile(file, original);
+  const created = await provisionTask(root, provisionInput());
+  assert.equal((await readSealedTask(root, created.id)).record.revision, 1);
+});
+
+test("programmatic and CLI candidates reject missing or invalid guards before reservation", async (t) => {
+  const root = await fixture(t);
+  for (const guard of [undefined, {}, { ...fixtureGuard, case: "TODO" }]) {
+    await assert.rejects(provisionTask(root, provisionInput({ regressionGuard: guard })), /Regression Guard|must be|Self-satisfying/);
+  }
+  for (const guardArgs of [[], ["--regression-guard", "{"], ["--regression-guard", "{}"]]) {
+    await assert.rejects(execFileAsync(process.execPath, [
+      path.join(root, "scripts/failure-gate/new-plan.mjs"),
+      "--title", "Invalid candidate", "--objective", "Reject incomplete declarations.",
+      "--scope", "Disposable fixture only.", "--done", "No admission.",
+      "--tier", "test-standard", "--why", "Isolated fixture coverage.",
+      "--baseline", "none-known", ...guardArgs,
+    ], { cwd: root, timeout: 10_000 }), (error) => {
+      assert.match(error.stderr, /Regression Guard|regression-guard/);
+      return true;
+    });
+  }
+  const records = await readdir(path.join(root, "docs/validation/failure-gate/records"))
+    .catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+  assert.deepEqual(records, []);
+});
+
+test("unknown historical mapping is scoped and explicit fixture legacy mappings preserve old bytes", async (t) => {
+  const root = await fixture(t);
+  const legacy = await provisionTask(root, provisionInput());
+  const old = await readSealedTask(root, legacy.id);
+  const historicalPlan = old.plan
+    .replace(/^\*\*Regression Guard revision:\*\*.*\n/gm, "")
+    .replace(/^\*\*Regression Guard classification:\*\*.*\n/gm, "")
+    .replace(/^\*\*Classification rationale:\*\*.*\n/gm, "")
+    .replace(/\n## Regression Guard\n[\s\S]*?(?=\n## Execution boundary)/, "");
+  const record = old.record;
+  delete record.regressionGuard;
+  delete record.regressionGuardRevision;
+  delete record.draft.regressionGuard;
+  record.planSha256 = sha256(historicalPlan);
+  record.sealSha256 = sealDigest(record);
+  const historicalRecord = `${JSON.stringify(record, null, 2)}\n`;
+  await writeFile(old.planPath, historicalPlan);
+  await writeFile(path.join(root, record.localPlanPath), historicalPlan);
+  await writeFile(old.recordPath, historicalRecord);
+  await assert.rejects(readSealedTask(root, legacy.id), /not listed in the explicit cutover record/);
+  const current = await provisionTask(root, provisionInput());
+  await readSealedTask(root, current.id);
+  const metadataPath = path.join(root, "docs/validation/regression-guard/cutover.json");
+  const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+  metadata.legacyTaskIds = [legacy.id]; // Synthetic historical mapping, fixture only.
+  await writeFile(metadataPath, JSON.stringify(metadata));
+  await readSealedTask(root, legacy.id);
+  assert.equal(await readFile(old.recordPath, "utf8"), historicalRecord);
+  assert.equal(await readFile(old.planPath, "utf8"), historicalPlan);
+});
+
+test("guard amendments carry declarations and failed candidates preserve admitted bytes and history", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput());
+  const first = await readSealedTask(root, created.id);
+  const before = await readFile(first.recordPath, "utf8");
+  await assert.rejects(amendTask(root, created.id, {
+    reason: "Inspect an invalid declaration candidate.",
+    regressionGuard: { ...fixtureGuard, case: "TODO" },
+  }), /placeholder/);
+  assert.equal(await readFile(first.recordPath, "utf8"), before);
+  const normal = {
+    form: "normal",
+    classification: ["behavior", "concurrency-lifecycle"],
+    rationale: "The fixture models material admission and stale revision changes.",
+    risks: [{
+      categories: ["behavior", "concurrency-lifecycle"],
+      covers: "A stale dispatch must not start a sentinel or overwrite an amendment.",
+      testLocation: "scripts/failure-gate/tests.test.mjs",
+      whatItChecks: "An amendment in the inspection gap rejects the old runner and preserves revision two.",
+    }],
+  };
+  const announcements = [];
+  await amendTask(root, created.id, {
+    reason: "The modeled scope now changes admission behavior.",
+    regressionGuard: normal,
+  }, { beforePublish: ({ announcement }) => announcements.push(announcement) });
+  const current = await readSealedTask(root, created.id);
+  assert.deepEqual(current.record.regressionGuard, normal);
+  assert.equal(current.record.regressionGuardRevision, first.record.regressionGuardRevision);
+  assert.deepEqual(current.record.amendmentHistory[0].oldRegressionGuard, fixtureGuard);
+  assert.match(current.plan, /## Regression Guard\n\*\*Covers:/);
+  assert.equal(announcements.length, 1);
+});
+
+test("hostless exported dispatch refuses even with local flags and caller-supplied fake evidence", async (t) => {
+  const root = await fixture(t);
+  await installSentinel(root);
+  const created = await provisionTask(root, provisionInput());
+  const before = await readSealedTask(root, created.id);
+  const beforeBytes = await readFile(before.recordPath, "utf8");
+  const previous = { ...process.env };
+  let fakeHostCalled = false;
+  try {
+    process.env.TASK_ID = created.id;
+    process.env.TASK_PLAN_FILE = `.local/tasks/${created.id}.md`;
+    process.env.FAILURE_GATE_FIXTURE = "1";
+    process.env.FAILURE_GATE_HOST_ADMITTED = "true";
+    const output = await runTaskTier(root, created.id, "test-standard", {
+      host: { authorize: () => { fakeHostCalled = true; return true; } },
+      fixtureOnly: true,
+    });
+    assert.equal(output.result.executed, false);
+    assert.equal(output.result.completionState, "BLOCKED");
+    assert.equal(output.result.outcome, "HOST_ADMISSION_UNAVAILABLE");
+    assert.equal(fakeHostCalled, false);
+    const evidence = JSON.parse(await readFile(output.evidencePath, "utf8"));
+    assert.equal(evidence.executed, false);
+    assert.equal(evidence.fixtureOnly, undefined);
+    assert.equal(await readFile(before.recordPath, "utf8"), beforeBytes);
+    await assertNoSentinel(root);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
+    Object.assign(process.env, previous);
+  }
+});
+
+test("fixture execution cannot adopt project paths or manufacture production admission", async (t) => {
+  const root = await fixture(t);
+  await installSentinel(root);
+  const created = await provisionTask(root, provisionInput());
+  await assert.rejects(runFixtureTaskTier(projectRoot, created.id, "test-standard"), /disposable fixture root/);
+  const output = await withTaskContext(root, created.id, "test-standard");
+  assert.equal(output.result.fixtureOnly, true);
+  assert.equal(JSON.parse(await readFile(output.evidencePath, "utf8")).fixtureOnly, true);
+  const current = await readSealedTask(root, created.id);
+  assert.equal(current.record.runs[0].fixtureOnly, true);
+  // A fixture result never makes the production route eligible.
+  const previousId = process.env.TASK_ID;
+  const previousPlan = process.env.TASK_PLAN_FILE;
+  try {
+    process.env.TASK_ID = created.id;
+    process.env.TASK_PLAN_FILE = `.local/tasks/${created.id}.md`;
+    assert.equal((await runTaskTier(root, created.id, "test-standard")).result.outcome, "HOST_ADMISSION_UNAVAILABLE");
+  } finally {
+    if (previousId === undefined) delete process.env.TASK_ID;
+    else process.env.TASK_ID = previousId;
+    if (previousPlan === undefined) delete process.env.TASK_PLAN_FILE;
+    else process.env.TASK_PLAN_FILE = previousPlan;
+  }
+});
+
+test("amendment between inspection and lock acquisition rejects stale dispatch without overwriting history", async (t) => {
+  const root = await fixture(t);
+  await installSentinel(root);
+  const created = await provisionTask(root, provisionInput());
+  let amendedBytes;
+  let historyBytes;
+  const historyPath = path.join(root, "docs/validation/failure-gate/records/history", created.id, "revision-1.json");
+  const recordPath = path.join(root, created.recordPath);
+  await assert.rejects(withTaskContext(root, created.id, "test-standard", {
+    hooks: { afterInspection: async () => {
+      await amendTask(root, created.id, {
+        reason: "Controlled competing amendment in the pre-lock coordination gap.",
+        tier: "test-standard-plus",
+        why: "The fixture requires the amended build coverage binding.",
+      });
+      amendedBytes = await readFile(recordPath, "utf8");
+      historyBytes = await readFile(historyPath, "utf8");
+    } },
+  }), /Stale sealed revision.*expected revision 1, current revision 2/);
+  await assertNoSentinel(root);
+  assert.equal(await readFile(recordPath, "utf8"), amendedBytes);
+  assert.equal(await readFile(historyPath, "utf8"), historyBytes);
+  const current = await readSealedTask(root, created.id);
+  assert.equal(current.record.validation.tier, "test-standard-plus");
+  assert.equal(current.record.amendmentHistory.length, 1);
+  const release = await acquireTaskLock(root, created.id);
+  await release(); // The rejected run released its lock.
+});
+
+test("final pre-dispatch admission detects a changed plan and context, leaving sentinel absent", async (t) => {
+  const root = await fixture(t);
+  await installSentinel(root);
+  const created = await provisionTask(root, provisionInput());
+  const original = await readSealedTask(root, created.id);
+  const localPath = path.join(root, original.record.localPlanPath);
+  const bytes = await readFile(original.recordPath, "utf8");
+  await assert.rejects(withTaskContext(root, created.id, "test-standard", {
+    hooks: { beforeDispatch: () => writeFile(localPath, `${original.plan}\nchanged`) },
+  }), /Local task plan differs/);
+  await assertNoSentinel(root);
+  assert.equal(await readFile(original.recordPath, "utf8"), bytes);
+  await writeFile(localPath, original.plan);
+  const contextResult = await withTaskContext(root, created.id, "test-standard", {
+    hooks: { beforeDispatch: () => { process.env.TASK_ID = "stale-context"; } },
+  });
+  assert.equal(contextResult.result.outcome, "PLAN_CONTEXT_MISMATCH");
+  await assertNoSentinel(root);
+});
+
+test("stale result persistence cannot overwrite a newer sealed record or its run history", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput());
+  const old = await readSealedTask(root, created.id);
+  await amendTask(root, created.id, { reason: "A newer revision exists before stale evidence is persisted." });
+  const before = await readFile(old.recordPath, "utf8");
+  const release = await acquireTaskLock(root, created.id);
+  try {
+    await assert.rejects(persistResult(root, old.record, {
+      startedAt: new Date().toISOString(), durationMs: 0, exitCode: 0,
+      outcome: "PASSED", completionState: "PASS", message: "Stale fixture result",
+      executed: true, fixtureOnly: true,
+    }, { updateRecord: true }), /Stale sealed revision/);
+  } finally {
+    await release();
+  }
+  assert.equal(await readFile(old.recordPath, "utf8"), before);
+});
+
+test("safe negative controls show sentinel and revision assertions detect the audited failures", async (t) => {
+  const root = await fixture(t);
+  await installSentinel(root);
+  const created = await provisionTask(root, provisionInput());
+  const inspected = await readSealedTask(root, created.id);
+  // Model the audited hostless execution with only the harmless sentinel.
+  await execFileAsync(process.execPath, [
+    "-e", "require('node:fs').writeFileSync('workload.sentinel', 'negative control')",
+  ], { cwd: root, timeout: 5000 });
+  await assert.rejects(assertNoSentinel(root), assert.AssertionError);
+  await amendTask(root, created.id, { reason: "Negative control for stale record replacement." });
+  const current = await readSealedTask(root, created.id);
+  // Model stale snapshot use, without corrupting even the fixture's new record.
+  assert.throws(() => assertSameRevision(inspected.record, current.record), /Stale sealed revision/);
+  assert.throws(() => assert.equal(inspected.record.revision, current.record.revision), assert.AssertionError);
 });

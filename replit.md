@@ -53,8 +53,15 @@ implementation or validation, inspect the current native task lifecycle,
 authorization, visible plan revision, and local sealed plan. This Agent-first
 preflight is cooperative, not a host hook. This project has no verified native
 task publication/full-readback/association/amendment or dispatch interface.
-Accordingly, `run-tier.mjs` refuses host dispatch after checking the local plan
-and task context; report host-dependent execution as `BLOCKED`. Do not treat
+Accordingly, both the `run-tier.mjs` CLI and exported `runTaskTier()` refuse host
+dispatch after checking the local plan and task context under revision-aware
+coordination; report host-dependent execution as `BLOCKED`. The separate
+`scripts/failure-gate/testing/fixture-runner.mjs` can execute only in its freshly
+allocated disposable roots, labels all results `fixtureOnly`, and is not a host
+adapter. Regression Guard declarations are required provisioning inputs;
+`docs/validation/regression-guard/cutover.json` records the installed adoption.
+Unknown history blocks only dependent records, not unrelated current preparation.
+Do not treat
 local JSON, caller-provided environment variables, task proposals, or
 maintenance checks as native authorization, full readback, association, or a
 Failure Gate tier PASS. Use the dedicated follow-up proposal route only under

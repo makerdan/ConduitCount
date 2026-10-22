@@ -20,7 +20,17 @@ updated elsewhere.
 ## Project-owned commands
 
 - Provision and seal a plan:
-  `node scripts/failure-gate/new-plan.mjs --title "..." --objective "..." --scope "..." --done "..." --tier test-standard --why "..." --baseline none-known`
+  ```sh
+  node scripts/failure-gate/new-plan.mjs \
+    --title "Clarify shared type comments" \
+    --objective "Explain an existing shared type without changing it." \
+    --scope "Comments only; no type, runtime, accessibility or contract change." \
+    --done "The type comments describe the existing fields accurately." \
+    --tier test-fast \
+    --why "The shared-library typecheck confirms this comment-only scope leaves types unchanged." \
+    --baseline none-known \
+    --regression-guard '{"form":"excluded","classification":["cosmetic-copy-only"],"rationale":"Only type comments change; existing behavior and contracts remain unchanged."}'
+  ```
 - Check an existing plan:
   `node scripts/failure-gate/guard-plan.mjs <task-id>`
 - Amend an authorized plan revision:
@@ -34,6 +44,25 @@ validates the catalog before it reserves an ID. It creates an immutable UUID
 reservation first, then publishes a sealed plan only after the baseline
 declarations and plan guards pass. A reservation left by an interrupted
 provision remains consumed and is not reusable.
+
+`--regression-guard` is required JSON, even for excluded scope. Classify actual
+scope rather than copying the example's exclusion. Material repairs use the
+normal form with `classification`, `rationale`, and `risks` entries containing
+`categories`, `covers`, `testLocation`, and `whatItChecks`. The installed canonical
+Regression Guard and `scripts/failure-gate/regression-guard.mjs` define permitted
+forms and their exact inputs. Missing, malformed, placeholder or invalid
+declarations are rejected before reservation. Amendments preserve the existing
+declaration unless `--regression-guard '<complete JSON>'` replaces it; candidates
+are checked before any admitted revision changes. An authorized amendment records
+the old/new declarations and governing revisions.
+
+The explicit Regression Guard adoption record is
+`docs/validation/regression-guard/cutover.json`. It pins the installed canonical
+revision and records evidence for the cutover. Available project history has no
+retained Unified records to map, so the legacy list is empty, not guessed from
+native task numbers or missing fields. An unknown historical record blocks only
+operations depending on that record, not unrelated current preparation. Do not
+edit historical IDs, seals, reservations, bindings or results to complete adoption.
 
 The tier catalog is based on existing workspace scripts, not tier names:
 
@@ -61,12 +90,30 @@ task approval or arbitrary edits.
 The runner enforces the recorded tier, plan digest, sealed admission metadata,
 matching local-plan copy, canonical revision snapshot, current tier workload,
 baseline catalog, timeout, task ID/plan context, and single-flight lock in its
-project-owned runner logic. The executable CLI first checks the sealed plan and
-caller context, then refuses dispatch because this repository has no verified host interface
+project-owned checks. Both the exported `runTaskTier()` and executable CLI check
+the sealed plan and caller context, then refuse dispatch because this repository has no verified host interface
 for fresh task lifecycle, native revision, authorization, or association. It
-does not start a workload or claim runtime acceptance. The internal runner
-function is exercised only by bounded isolated maintenance fixtures; its test
-results are not proof of native task dispatch. A required task run is therefore
+does not start a workload or claim runtime acceptance. Neither entry point imports
+a workload spawner or accepts a host adapter, fixture switch, environment override
+or local admission receipt. They share the same admission function.
+
+`runner-state.mjs` provides only coordination, revision comparison, context
+inspection and evidence persistence; it cannot spawn a workload or grant host
+admission. The runner re-reads the sealed revision after acquiring the shared
+task lock and again at the dispatch boundary. A changed revision is rejected,
+not silently substituted. Evidence persistence re-reads the current record and
+refuses stale writes; the supported lock coordinates amendments and result writes.
+This is cooperative filesystem coordination, not distributed or editor interception.
+
+The only workload spawner is the explicitly separate maintenance harness at
+`scripts/failure-gate/testing/fixture-runner.mjs`. Its roots must be disposable
+temporary directories freshly allocated by that module in the same process;
+existing project paths cannot be adopted. Its results, evidence and run entries
+carry `fixtureOnly: true`. The harness is not a security sandbox for arbitrary
+code, is never imported by production dispatch, and does not provide fake host
+authorization or a live tier PASS. Fixture hooks model coordination gaps only in
+that harness. There is no retry, filtered or diagnostic production dispatch route.
+A required native task run is therefore
 `BLOCKED` until a verified host route exists.
 
 If a run reports an existing lock, inspect the task ID and PID in
@@ -119,6 +166,18 @@ Run `pnpm run failure-gate:maintenance-check` after changing the gate itself.
 These are setup/maintenance checks, never an ordinary tier PASS. If the
 canonical pin, catalog, tier definition, plan, or runner is missing or invalid,
 the command reports the exact prerequisite and the smallest repair.
+
+Use a finite supervisory timeout and retain output, for example:
+
+```sh
+timeout --signal=TERM --kill-after=5s 90s \
+  pnpm run failure-gate:maintenance-check > /tmp/failure-gate-maintenance.txt 2>&1
+# Inspect the exit status and retained output; a timeout is not PASS.
+```
+
+The local admission repair's requirement map, adoption evidence, negative controls
+and observed maintenance outcome are in
+`docs/validation/regression-guard/local-admission-handoff.md`.
 
 The registered `test-standard-plus` workload remains `pnpm run build`. A run
 performed as owner-directed gate maintenance is a separate workspace

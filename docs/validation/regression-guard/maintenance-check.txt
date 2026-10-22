@@ -1,0 +1,44 @@
+
+> workspace@0.0.0 failure-gate:maintenance-check /home/runner/workspace
+> node --test scripts/failure-gate/*.test.mjs
+
+✔ canonical pin and baseline catalog load as project-owned inputs (26.649652ms)
+✔ a later canonical pin update does not invalidate a sealed historical contract (37.407912ms)
+✔ a broken canonical pin fails with a repair direction (25.454204ms)
+✔ a missing or malformed baseline never passes as an empty catalog (14.642302ms)
+✔ provisioning atomically reserves a UUID and seals one bound tier (36.224735ms)
+✔ concurrent provisioning reserves distinct task IDs (46.023769ms)
+✔ an interrupted reservation remains consumed after a fresh provisioning process (131.575016ms)
+✔ provisioning and guards work across processes, while host dispatch refuses unsupported access (632.33062ms)
+✔ unavailable tiers and missing baseline decisions are rejected (11.915818ms)
+✔ exact baseline declarations are sealed and stale catalog identity is rejected (90.984039ms)
+✔ edited sealed plans are blocked before execution (39.547612ms)
+✔ edited task bindings fail the sealed-record integrity guard (39.906942ms)
+✔ missing local plan copies are recovered only from the sealed revision (37.227674ms)
+✔ wrong-tier execution is blocked and records a state without running a workload (58.507739ms)
+✔ stale task identity or plan context is blocked before workload execution (77.2807ms)
+✔ a second simultaneous run is blocked without changing the active run state (34.687659ms)
+✔ amendments preserve old plan, binding, evidence, and rationale (246.294263ms)
+✔ a changed bound workload blocks use until it is amended with fresh rationale (69.740794ms)
+✔ an amendment cannot change a task while its validation lock is active (35.961784ms)
+✔ bound workload results map to explicit PASS and FAIL states (156.929494ms)
+✔ workload timeout is bounded and cannot be reported as PASS (1077.176679ms)
+✔ actual repository contract has explicit canonical adoption and no invented legacy IDs (1.828078ms)
+✔ missing, malformed or mismatched adoption blocks only preparation depending on that contract (54.646358ms)
+✔ programmatic and CLI candidates reject missing or invalid guards before reservation (172.769038ms)
+✔ unknown historical mapping is scoped and explicit fixture legacy mappings preserve old bytes (55.02744ms)
+✔ guard amendments carry declarations and failed candidates preserve admitted bytes and history (82.702924ms)
+✔ hostless exported dispatch refuses even with local flags and caller-supplied fake evidence (60.634367ms)
+✔ fixture execution cannot adopt project paths or manufacture production admission (113.773834ms)
+✔ amendment between inspection and lock acquisition rejects stale dispatch without overwriting history (77.217317ms)
+✔ final pre-dispatch admission detects a changed plan and context, leaving sentinel absent (57.598763ms)
+✔ stale result persistence cannot overwrite a newer sealed record or its run history (72.487618ms)
+✔ safe negative controls show sentinel and revision assertions detect the audited failures (120.83251ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3894.987867
