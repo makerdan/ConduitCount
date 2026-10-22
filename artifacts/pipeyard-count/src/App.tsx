@@ -18,10 +18,13 @@ import {
   useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
   useRequestImageUploadUrl, useSaveCountLineForAccount, useUpdateCountSessionForAccount, useUpdateYardItemForAccount,
   useSaveLocationCountLineForAccount,
+  getListMyYardWorkspaceInvitationsQueryKey, getListYardWorkspaceInvitationsQueryKey,
   getListYardWorkspaceMembersQueryKey, getListYardWorkspacesQueryKey,
   useGetYardWorkspacePrivateCopy, useCopyYardWorkspacePrivateData,
-  useAddYardWorkspaceMember, useCreateYardWorkspace, useListYardWorkspaceMembers,
-  useListYardWorkspaces, useRemoveYardWorkspaceMember
+  useAcceptYardWorkspaceInvitation, useCreateYardWorkspace, useCreateYardWorkspaceInvitation,
+  useListMyYardWorkspaceInvitations, useListYardWorkspaceInvitations,
+  useListYardWorkspaceMembers, useListYardWorkspaces, useRemoveYardWorkspaceMember,
+  useRevokeYardWorkspaceInvitation
 } from '@workspace/api-client-react';
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -137,7 +140,10 @@ function ClerkRoutes() {
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
   if (!isLoaded) return <LoadingScreen label="Checking your workspace"/>
-  return isSignedIn ? <Redirect to="/sessions"/> : <Welcome/>;
+  const invitationId = new URLSearchParams(window.location.search).get('workspaceInvitation');
+  return isSignedIn
+    ? <Redirect to={invitationId ? `/sessions?workspaceInvitation=${encodeURIComponent(invitationId)}` : '/sessions'}/>
+    : <Welcome/>;
 }
 function Protect({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn } = useUser();
@@ -222,7 +228,7 @@ function WorkspaceSwitcher() {
   const [activeId, setActiveId] = useState<string | null>(() => window.localStorage.getItem('pipeyard.activeWorkspaceId'));
   const [manage, setManage] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
-  const [memberUserId, setMemberUserId] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'member' | 'admin'>('member');
   const [notice, setNotice] = useState('');
   const [noticeIsError, setNoticeIsError] = useState(false);
@@ -234,16 +240,40 @@ function WorkspaceSwitcher() {
       enabled: !!activeId && !!active
     }
   });
-  const create = useCreateYardWorkspace();
-  const addMember = useAddYardWorkspaceMember();
-  const removeMember = useRemoveYardWorkspaceMember();
+  const workspaceInvitations = useListYardWorkspaceInvitations(activeId ?? '', {
+    query: {
+      queryKey: getListYardWorkspaceInvitationsQueryKey(activeId ?? ''),
+      enabled: !!activeId && !!active && (active.role === 'owner' || active.role === 'admin'),
+      refetchInterval: 60000
+    }
+  });
+  const incomingInvitations = useListMyYardWorkspaceInvitations({
+    query: {
+      queryKey: getListMyYardWorkspaceInvitationsQueryKey(),
+      enabled: manage,
+      refetchInterval: 60000
+    }
+  });
   const privateCopy = useGetYardWorkspacePrivateCopy(activeId ?? '', {
     query: {
       queryKey: getGetYardWorkspacePrivateCopyQueryKey(activeId ?? ''),
       enabled: !!activeId && active?.role === 'owner'
     }
   });
+  const create = useCreateYardWorkspace();
   const copyPrivateYard = useCopyYardWorkspacePrivateData();
+  const createInvitation = useCreateYardWorkspaceInvitation();
+  const acceptInvitation = useAcceptYardWorkspaceInvitation();
+  const revokeInvitation = useRevokeYardWorkspaceInvitation();
+  const removeMember = useRemoveYardWorkspaceMember();
+
+  useEffect(() => {
+    const invitationId = new URLSearchParams(window.location.search).get('workspaceInvitation');
+    if (invitationId) {
+      setManage(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   useEffect(() => {
     if (activeId && workspaces.isSuccess && !active) {
@@ -281,20 +311,58 @@ function WorkspaceSwitcher() {
 
   const inviteMember = (event: FormEvent) => {
     event.preventDefault();
-    if (!activeId || !memberUserId.trim()) return;
-    addMember.mutate({ workspaceId: activeId, data: { userId: memberUserId.trim(), role: memberRole } }, {
+    const email = inviteEmail.trim();
+    if (!activeId || !email) return;
+    createInvitation.mutate({ workspaceId: activeId, data: { email, role: memberRole } }, {
       onSuccess: async () => {
-        setMemberUserId('');
+        setInviteEmail('');
         setNoticeIsError(false);
-        setNotice('Workspace access added.');
+        setNotice(`Invitation sent to ${email}.`);
         await Promise.all([
-          client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(activeId) }),
+          client.invalidateQueries({ queryKey: getListYardWorkspaceInvitationsQueryKey(activeId) }),
           client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() })
         ]);
       },
       onError: () => {
         setNoticeIsError(true);
-        setNotice('Could not add that account. Confirm its Clerk user ID and try again.');
+        setNotice('Could not send the invitation. Check the email address and try again.');
+      }
+    });
+  };
+
+  const acceptWorkspaceInvitation = (invitationId: string) => {
+    acceptInvitation.mutate({ data: { invitationId } }, {
+      onSuccess: async workspace => {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getListMyYardWorkspaceInvitationsQueryKey() }),
+          client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() }),
+          client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(workspace.id) }),
+          client.invalidateQueries({ queryKey: getListYardWorkspaceInvitationsQueryKey(workspace.id) })
+        ]);
+        if (workspace.id !== activeId) switchWorkspace(workspace.id);
+        else {
+          setNoticeIsError(false);
+          setNotice(`You joined ${workspace.name}.`);
+        }
+      },
+      onError: () => {
+        setNoticeIsError(true);
+        setNotice('Could not accept this invitation. It may have been revoked or sent to another email.');
+      }
+    });
+  };
+
+  const revokeWorkspaceInvitation = (invitationId: string, email: string) => {
+    if (!activeId || !window.confirm(`Revoke the invitation sent to ${email}?`)) return;
+    revokeInvitation.mutate({ workspaceId: activeId, invitationId }, {
+      onSuccess: async () => {
+        setNoticeIsError(false);
+        setNotice(`Invitation to ${email} revoked.`);
+        await client.invalidateQueries({ queryKey: getListYardWorkspaceInvitationsQueryKey(activeId) });
+      },
+      onError: () => {
+        setNoticeIsError(true);
+        setNotice('Could not revoke this invitation.');
       }
     });
   };
@@ -328,7 +396,6 @@ function WorkspaceSwitcher() {
     setNotice('');
     copyPrivateYard.mutate({ workspaceId: activeId }, {
       onSuccess: async result => {
-        setNoticeIsError(false);
         setNotice(`Copied ${result.items} items, ${result.sessions} sessions, ${result.countLines} count lines, and ${result.photos} photos. Your private yard is unchanged.`);
         await Promise.all([
           client.invalidateQueries({ queryKey: getGetYardWorkspacePrivateCopyQueryKey(activeId) }),
@@ -383,12 +450,26 @@ function WorkspaceSwitcher() {
                 : <Button onClick={copyPrivateData} disabled={copyPrivateYard.isPending} className="bg-[#315e45] text-white" data-testid="button-copy-private-yard">{copyPrivateYard.isPending ? 'Copying private yard…' : 'Copy private yard data'}</Button>}
             </> : null}
           </section>}
-          {(active.role === 'owner' || active.role === 'admin') && <form className="space-y-2 border-t border-[#e4e1d8] pt-4" onSubmit={inviteMember}>
-            <p className="text-sm font-bold">Add a member by Clerk user ID</p>
-            <input value={memberUserId} onChange={event => setMemberUserId(event.target.value)} placeholder="user_…" className="form-field" data-testid="input-workspace-member-id"/>
-            {active.role === 'owner' && <select value={memberRole} onChange={event => setMemberRole(event.target.value as 'member' | 'admin')} className="form-field" aria-label="New member role"><option value="member">Member</option><option value="admin">Admin</option></select>}
-            <Button type="submit" disabled={addMember.isPending || !memberUserId.trim()} className="bg-[#315e45] text-white" data-testid="button-add-workspace-member">{addMember.isPending ? 'Adding…' : 'Add member'}</Button>
-          </form>}
+          {(active.role === 'owner' || active.role === 'admin') && <>
+            <form className="space-y-2 border-t border-[#e4e1d8] pt-4" onSubmit={inviteMember}>
+              <p className="text-sm font-bold">Invite a coworker by email</p>
+              <input type="email" required value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} placeholder="coworker@company.com" className="form-field" data-testid="input-workspace-member-email"/>
+              {active.role === 'owner' && <select value={memberRole} onChange={event => setMemberRole(event.target.value as 'member' | 'admin')} className="form-field" aria-label="New member role"><option value="member">Member</option><option value="admin">Admin</option></select>}
+              <Button type="submit" disabled={createInvitation.isPending || !inviteEmail.trim()} className="bg-[#315e45] text-white" data-testid="button-invite-workspace-member">{createInvitation.isPending ? 'Sending…' : 'Send invitation'}</Button>
+            </form>
+            <section className="border-t border-[#e4e1d8] pt-4">
+              <p className="mb-2 text-sm font-bold">Workspace invitations</p>
+              {workspaceInvitations.isLoading ? <p className="text-sm text-[#69736d]">Loading invitations…</p> : workspaceInvitations.isError ? <p className="text-sm text-[#9b3d33]">Invitations could not be loaded.</p> :
+                (workspaceInvitations.data?.length ?? 0) === 0 ? <p className="text-sm text-[#69736d]">No invitations have been sent.</p> :
+                  <ul className="max-h-44 space-y-2 overflow-y-auto">{workspaceInvitations.data?.map(invitation => <li key={invitation.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#f0efe8] px-3 py-2 text-xs">
+                    <span className="min-w-0 break-all">
+                      {invitation.email}<span className="ml-2 text-[#69736d]">({invitation.role} · {invitation.status})</span>
+                    </span>
+                    {invitation.status === 'pending' && (active.role === 'owner' || invitation.role === 'member') &&
+                      <button type="button" className="shrink-0 font-bold text-[#963e33]" onClick={() => revokeWorkspaceInvitation(invitation.id, invitation.email)} data-testid={`button-revoke-invitation-${invitation.id}`}>Revoke</button>}
+                  </li>)}</ul>}
+            </section>
+          </>}
           <section className="border-t border-[#e4e1d8] pt-4">
             <p className="mb-2 text-sm font-bold">Workspace members</p>
             {members.isLoading ? <p className="text-sm text-[#69736d]">Loading members…</p> : members.isError ? <p className="text-sm text-[#9b3d33]">Members could not be loaded.</p> :
@@ -399,6 +480,15 @@ function WorkspaceSwitcher() {
               </li>)}</ul>}
           </section>
         </>}
+        <section className="border-t border-[#e4e1d8] pt-4">
+          <p className="mb-2 text-sm font-bold">Invitations for you</p>
+          {incomingInvitations.isLoading ? <p className="text-sm text-[#69736d]">Checking your invitations…</p> : incomingInvitations.isError ? <p className="text-sm text-[#9b3d33]">Your invitations could not be loaded.</p> :
+            (incomingInvitations.data?.length ?? 0) === 0 ? <p className="text-sm text-[#69736d]">No pending invitations for your verified email addresses.</p> :
+              <ul className="space-y-2">{incomingInvitations.data?.map(invitation => <li key={invitation.id} className="flex items-center justify-between gap-3 rounded-lg bg-[#f0efe8] px-3 py-3 text-xs">
+                <span className="min-w-0"><strong className="block text-sm">{invitation.workspaceName}</strong><span className="text-[#69736d]">Invited as {invitation.role}</span></span>
+                <Button type="button" disabled={acceptInvitation.isPending} className="shrink-0 bg-[#315e45] text-white" onClick={() => acceptWorkspaceInvitation(invitation.id)} data-testid={`button-accept-invitation-${invitation.id}`}>{acceptInvitation.isPending ? 'Joining…' : 'Accept'}</Button>
+              </li>)}</ul>}
+        </section>
         {notice && <p role={noticeIsError ? 'alert' : 'status'} className={cx('text-sm', noticeIsError ? 'text-[#9b3d33]' : 'text-[#315e45]')}>{notice}</p>}
         {!active && (workspaces.data?.length ?? 0) > 0 && <p className="text-sm text-[#69736d]">Select a company workspace in the header to manage its members.</p>}
       </div>

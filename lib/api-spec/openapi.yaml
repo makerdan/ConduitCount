@@ -519,23 +519,102 @@ paths:
                 items: { $ref: "#/components/schemas/YardWorkspaceMember" }
         "404":
           description: Workspace not found
-    post:
-      operationId: addYardWorkspaceMember
+  /yard/workspaces/{workspaceId}/invitations:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: listYardWorkspaceInvitations
       tags: [pipeyard]
-      summary: Add a Clerk account to a workspace
+      summary: List invitations for a workspace
+      responses:
+        "200":
+          description: Workspace invitations and their current states
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/YardWorkspaceInvitation" }
+        "403":
+          description: Owner or admin access required
+    post:
+      operationId: createYardWorkspaceInvitation
+      tags: [pipeyard]
+      summary: Invite an email address to a workspace
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/YardWorkspaceMemberInput" }
+            schema: { $ref: "#/components/schemas/YardWorkspaceInvitationInput" }
       responses:
         "201":
-          description: Added workspace member
+          description: Invitation sent
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/YardWorkspaceMember" }
+              schema: { $ref: "#/components/schemas/YardWorkspaceInvitation" }
         "403":
           description: Owner or admin access required
+        "409":
+          description: Email is already a member or has a pending invitation
+  /yard/workspace-invitations:
+    get:
+      operationId: listMyYardWorkspaceInvitations
+      tags: [pipeyard]
+      summary: List invitations sent to the signed-in account's verified email addresses
+      responses:
+        "200":
+          description: Invitations the signed-in account can accept
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/MyYardWorkspaceInvitation" }
+    post:
+      operationId: acceptYardWorkspaceInvitation
+      tags: [pipeyard]
+      summary: Accept an invitation after confirming the signed-in account's verified email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardWorkspaceInvitationAcceptance" }
+      responses:
+        "200":
+          description: Invitation accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardWorkspace" }
+        "403":
+          description: Signed-in account does not own the invited verified email
+        "404":
+          description: Invitation not found
+        "409":
+          description: Invitation is no longer pending
+  /yard/workspaces/{workspaceId}/invitations/{invitationId}:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: invitationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      operationId: revokeYardWorkspaceInvitation
+      tags: [pipeyard]
+      summary: Revoke a pending workspace invitation
+      responses:
+        "204":
+          description: Invitation revoked
+        "403":
+          description: Owner or admin access required
+        "404":
+          description: Invitation not found
+        "409":
+          description: Invitation is no longer pending
   /yard/workspaces/{workspaceId}/members/{userId}:
     parameters:
       - name: workspaceId
@@ -864,12 +943,39 @@ components:
         userId: { type: string }
         role: { type: string, enum: [owner, admin, member] }
         createdAt: { type: string, format: date-time }
-    YardWorkspaceMemberInput:
+    YardWorkspaceInvitation:
       type: object
-      required: [userId, role]
+      required: [id, email, role, status, invitedBy, createdAt]
       properties:
-        userId: { type: string, minLength: 1 }
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
         role: { type: string, enum: [admin, member] }
+        status: { type: string, enum: [pending, accepted, revoked] }
+        invitedBy: { type: string }
+        acceptedBy: { type: ["string", "null"] }
+        createdAt: { type: string, format: date-time }
+        acceptedAt: { type: ["string", "null"], format: date-time }
+        revokedAt: { type: ["string", "null"], format: date-time }
+    YardWorkspaceInvitationInput:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, format: email, minLength: 3, maxLength: 320 }
+        role: { type: string, enum: [admin, member] }
+    MyYardWorkspaceInvitation:
+      type: object
+      required: [id, workspaceId, workspaceName, role, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        workspaceId: { type: string, format: uuid }
+        workspaceName: { type: string }
+        role: { type: string, enum: [admin, member] }
+        createdAt: { type: string, format: date-time }
+    YardWorkspaceInvitationAcceptance:
+      type: object
+      required: [invitationId]
+      properties:
+        invitationId: { type: string, format: uuid }
     YardWorkspacePrivateCopy:
       type: object
       required: [items, sessions, countLines, photos, imported]

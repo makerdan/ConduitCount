@@ -38,6 +38,31 @@ export const yardWorkspaceMembersTable = pgTable(
   ],
 );
 
+export const yardWorkspaceInvitationsTable = pgTable(
+  "yard_workspace_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role").notNull().default("member"),
+    status: text("status").notNull().default("pending"),
+    clerkInvitationId: text("clerk_invitation_id"),
+    invitedBy: text("invited_by").notNull(),
+    acceptedBy: text("accepted_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("yard_workspace_invitations_workspace_idx").on(table.workspaceId),
+    index("yard_workspace_invitations_email_status_idx").on(table.email, table.status),
+    uniqueIndex("yard_workspace_invitations_pending_unique_idx")
+      .on(table.workspaceId, table.email)
+      .where(sql`${table.status} = 'pending'`),
+  ],
+);
 export type LiftCount = {
   piecesPerLift: number;
   liftCount: number;

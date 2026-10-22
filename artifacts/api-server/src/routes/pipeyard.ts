@@ -1,4 +1,4 @@
-import { getAuth } from "@clerk/express";
+import { clerkClient, getAuth } from "@clerk/express";
 import { randomUUID } from "node:crypto";
 import {
   and,
@@ -38,12 +38,17 @@ import {
   CreateYardWorkspaceBody,
   CreateYardWorkspaceResponse,
   ListYardWorkspaceMembersResponse,
-  AddYardWorkspaceMemberBody,
-  AddYardWorkspaceMemberResponse,
   GetYardWorkspacePrivateCopyParams,
   GetYardWorkspacePrivateCopyResponse,
   CopyYardWorkspacePrivateDataParams,
   CopyYardWorkspacePrivateDataResponse,
+  CreateYardWorkspaceInvitationBody,
+  CreateYardWorkspaceInvitationResponse,
+  ListYardWorkspaceInvitationsResponse,
+  ListMyYardWorkspaceInvitationsResponse,
+  AcceptYardWorkspaceInvitationBody,
+  AcceptYardWorkspaceInvitationResponse,
+  RevokeYardWorkspaceInvitationParams,
 } from "@workspace/api-zod";
 import {
   countLinesTable,
@@ -56,6 +61,7 @@ import {
   yardWorkspacesTable,
   yardWorkspaceMembersTable,
   yardWorkspacePrivateImportsTable,
+  yardWorkspaceInvitationsTable,
   type CountLine,
 } from "@workspace/db";
 import {
@@ -84,6 +90,11 @@ import {
   remapPrivatePhotoPaths,
   uniquePrivatePhotoPaths,
 } from "../lib/pipeyardPrivateCopy";
+import {
+  getVerifiedInvitationEmails,
+  hasVerifiedInvitationEmail,
+  normalizeInvitationEmail,
+} from "../lib/pipeyardInvitations";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -328,6 +339,11 @@ router.get("/yard/admin/users/:userId", async (req, res): Promise<void> => {
   res.json(account);
 });
 
+async function getVerifiedEmails(userId: string): Promise<string[]> {
+  const user = await clerkClient.users.getUser(userId);
+  return getVerifiedInvitationEmails(user.emailAddresses);
+}
+
 router.get("/yard/workspaces", async (req, res): Promise<void> => {
   const userId = requireUserId(req, res);
   if (!userId) return;
@@ -415,7 +431,7 @@ router.get("/yard/workspaces/:workspaceId/members", async (req, res): Promise<vo
   res.json(ListYardWorkspaceMembersResponse.parse(members));
 });
 
-router.post("/yard/workspaces/:workspaceId/members", async (req, res): Promise<void> => {
+router.get("/yard/workspaces/:workspaceId/invitations", async (req, res): Promise<void> => {
   const userId = requireUserId(req, res);
   if (!userId) return;
   const workspaceId = workspaceParam(req);
@@ -432,7 +448,42 @@ router.post("/yard/workspaces/:workspaceId/members", async (req, res): Promise<v
     res.status(403).json({ error: "Workspace owner or admin access required" });
     return;
   }
-  const parsed = AddYardWorkspaceMemberBody.safeParse(req.body);
+  const invitations = await db
+    .select({
+      id: yardWorkspaceInvitationsTable.id,
+      email: yardWorkspaceInvitationsTable.email,
+      role: yardWorkspaceInvitationsTable.role,
+      status: yardWorkspaceInvitationsTable.status,
+      invitedBy: yardWorkspaceInvitationsTable.invitedBy,
+      acceptedBy: yardWorkspaceInvitationsTable.acceptedBy,
+      createdAt: yardWorkspaceInvitationsTable.createdAt,
+      acceptedAt: yardWorkspaceInvitationsTable.acceptedAt,
+      revokedAt: yardWorkspaceInvitationsTable.revokedAt,
+    })
+    .from(yardWorkspaceInvitationsTable)
+    .where(eq(yardWorkspaceInvitationsTable.workspaceId, workspaceId))
+    .orderBy(desc(yardWorkspaceInvitationsTable.createdAt));
+  res.json(ListYardWorkspaceInvitationsResponse.parse(invitations));
+});
+
+router.post("/yard/workspaces/:workspaceId/invitations", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const workspaceId = workspaceParam(req);
+  if (!UUID_PATTERN.test(workspaceId)) {
+    res.status(404).json({ error: "Workspace not found" });
+    return;
+  }
+  const role = await getWorkspaceRole(userId, workspaceId);
+  if (!role) {
+    res.status(404).json({ error: "Workspace not found" });
+    return;
+  }
+  if (role !== "owner" && role !== "admin") {
+    res.status(403).json({ error: "Workspace owner or admin access required" });
+    return;
+  }
+  const parsed = CreateYardWorkspaceInvitationBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
     return;
@@ -441,38 +492,265 @@ router.post("/yard/workspaces/:workspaceId/members", async (req, res): Promise<v
     res.status(403).json({ error: "Only the workspace owner can assign admin access" });
     return;
   }
-  const memberUserId = parsed.data.userId.trim();
-  if (!memberUserId) {
-    res.status(400).json({ error: "Clerk user ID cannot be blank" });
+  const email = normalizeInvitationEmail(parsed.data.email);
+  const matchingUsers = await clerkClient.users.getUserList({
+    emailAddress: [email],
+    limit: 10,
+  });
+  const matchingUserIds = matchingUsers.data
+    .filter((user) => hasVerifiedInvitationEmail(user.emailAddresses, email))
+    .map((user) => user.id);
+  const matchingMembers = matchingUserIds.length
+    ? await db
+        .select({ userId: yardWorkspaceMembersTable.userId })
+        .from(yardWorkspaceMembersTable)
+        .where(
+          and(
+            eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
+            inArray(yardWorkspaceMembersTable.userId, matchingUserIds),
+          ),
+        )
+        .limit(1)
+    : [];
+  const existingMember = matchingMembers[0];
+  if (existingMember) {
+    res.status(409).json({ error: "This email already belongs to a workspace member" });
     return;
   }
-  const [existing] = await db
-    .select({ userId: yardWorkspaceMembersTable.userId })
-    .from(yardWorkspaceMembersTable)
+  const [pendingInvitation] = await db
+    .select({ id: yardWorkspaceInvitationsTable.id })
+    .from(yardWorkspaceInvitationsTable)
     .where(
       and(
-        eq(yardWorkspaceMembersTable.workspaceId, workspaceId),
-        eq(yardWorkspaceMembersTable.userId, memberUserId),
+        eq(yardWorkspaceInvitationsTable.workspaceId, workspaceId),
+        eq(yardWorkspaceInvitationsTable.email, email),
+        eq(yardWorkspaceInvitationsTable.status, "pending"),
       ),
     )
     .limit(1);
-  if (existing) {
-    res.status(409).json({ error: "This account is already a workspace member" });
+  if (pendingInvitation) {
+    res.status(409).json({ error: "This email already has a pending invitation" });
     return;
   }
-  const [member] = await db
-    .insert(yardWorkspaceMembersTable)
-    .values({
-      workspaceId,
-      userId: memberUserId,
-      role: parsed.data.role,
+
+  const invitationId = randomUUID();
+  const clerkInvitation = await clerkClient.invitations.createInvitation({
+    emailAddress: email,
+    ignoreExisting: true,
+    publicMetadata: { pipeyardWorkspaceInvitationId: invitationId },
+    redirectUrl: `/?workspaceInvitation=${encodeURIComponent(invitationId)}`,
+  });
+  try {
+    const [invitation] = await db
+      .insert(yardWorkspaceInvitationsTable)
+      .values({
+        id: invitationId,
+        workspaceId,
+        email,
+        role: parsed.data.role,
+        status: "pending",
+        clerkInvitationId: clerkInvitation.id,
+        invitedBy: userId,
+      })
+      .returning({
+        id: yardWorkspaceInvitationsTable.id,
+        email: yardWorkspaceInvitationsTable.email,
+        role: yardWorkspaceInvitationsTable.role,
+        status: yardWorkspaceInvitationsTable.status,
+        invitedBy: yardWorkspaceInvitationsTable.invitedBy,
+        acceptedBy: yardWorkspaceInvitationsTable.acceptedBy,
+        createdAt: yardWorkspaceInvitationsTable.createdAt,
+        acceptedAt: yardWorkspaceInvitationsTable.acceptedAt,
+        revokedAt: yardWorkspaceInvitationsTable.revokedAt,
+      });
+    res.status(201).json(CreateYardWorkspaceInvitationResponse.parse(invitation));
+  } catch (error) {
+    try {
+      await clerkClient.invitations.revokeInvitation(clerkInvitation.id);
+    } catch (revokeError) {
+      req.log.warn({ revokeError, invitationId }, "Could not revoke orphaned Clerk invitation");
+    }
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "23505"
+    ) {
+      res.status(409).json({ error: "This email already has a pending invitation" });
+      return;
+    }
+    throw error;
+  }
+});
+
+router.get("/yard/workspace-invitations", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const emails = await getVerifiedEmails(userId);
+  if (emails.length === 0) {
+    res.json(ListMyYardWorkspaceInvitationsResponse.parse([]));
+    return;
+  }
+  const invitations = await db
+    .select({
+      id: yardWorkspaceInvitationsTable.id,
+      workspaceId: yardWorkspaceInvitationsTable.workspaceId,
+      workspaceName: yardWorkspacesTable.name,
+      role: yardWorkspaceInvitationsTable.role,
+      createdAt: yardWorkspaceInvitationsTable.createdAt,
     })
-    .returning({
-      userId: yardWorkspaceMembersTable.userId,
-      role: yardWorkspaceMembersTable.role,
-      createdAt: yardWorkspaceMembersTable.createdAt,
-    });
-  res.status(201).json(AddYardWorkspaceMemberResponse.parse(member));
+    .from(yardWorkspaceInvitationsTable)
+    .innerJoin(
+      yardWorkspacesTable,
+      eq(yardWorkspacesTable.id, yardWorkspaceInvitationsTable.workspaceId),
+    )
+    .where(
+      and(
+        inArray(yardWorkspaceInvitationsTable.email, emails),
+        eq(yardWorkspaceInvitationsTable.status, "pending"),
+      ),
+    )
+    .orderBy(desc(yardWorkspaceInvitationsTable.createdAt));
+  res.json(ListMyYardWorkspaceInvitationsResponse.parse(invitations));
+});
+
+router.post("/yard/workspace-invitations", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const parsed = AcceptYardWorkspaceInvitationBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const verifiedEmails = await getVerifiedEmails(userId);
+  const accepted = await db.transaction(async (tx) => {
+    const [invitation] = await tx
+      .select()
+      .from(yardWorkspaceInvitationsTable)
+      .where(eq(yardWorkspaceInvitationsTable.id, parsed.data.invitationId))
+      .for("update")
+      .limit(1);
+    if (!invitation) return { kind: "not-found" as const };
+    if (!verifiedEmails.includes(invitation.email)) return { kind: "email-mismatch" as const };
+    if (invitation.status !== "pending") return { kind: "not-pending" as const };
+
+    await tx
+      .insert(yardWorkspaceMembersTable)
+      .values({
+        workspaceId: invitation.workspaceId,
+        userId,
+        role: invitation.role,
+      })
+      .onConflictDoNothing();
+    await tx
+      .update(yardWorkspaceInvitationsTable)
+      .set({ status: "accepted", acceptedBy: userId, acceptedAt: new Date() })
+      .where(eq(yardWorkspaceInvitationsTable.id, invitation.id));
+    const [workspace] = await tx
+      .select({
+        id: yardWorkspacesTable.id,
+        name: yardWorkspacesTable.name,
+        createdAt: yardWorkspacesTable.createdAt,
+      })
+      .from(yardWorkspacesTable)
+      .where(eq(yardWorkspacesTable.id, invitation.workspaceId));
+    const [memberCount] = await tx
+      .select({ memberCount: sql<number>`count(*)::int` })
+      .from(yardWorkspaceMembersTable)
+      .where(eq(yardWorkspaceMembersTable.workspaceId, invitation.workspaceId));
+    return {
+      kind: "accepted" as const,
+      workspace: {
+        ...workspace,
+        role: invitation.role,
+        memberCount: memberCount?.memberCount ?? 1,
+      },
+    };
+  });
+  if (accepted.kind === "not-found") {
+    res.status(404).json({ error: "Invitation not found" });
+    return;
+  }
+  if (accepted.kind === "email-mismatch") {
+    res.status(403).json({ error: "A verified email on this account must match the invitation" });
+    return;
+  }
+  if (accepted.kind === "not-pending") {
+    res.status(409).json({ error: "This invitation is no longer pending" });
+    return;
+  }
+  res.json(AcceptYardWorkspaceInvitationResponse.parse(accepted.workspace));
+});
+
+router.delete(
+  "/yard/workspaces/:workspaceId/invitations/:invitationId",
+  async (req, res): Promise<void> => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const workspaceId = workspaceParam(req);
+    const params = RevokeYardWorkspaceInvitationParams.safeParse(req.params);
+    if (!UUID_PATTERN.test(workspaceId) || !params.success) {
+      res.status(404).json({ error: "Invitation not found" });
+      return;
+    }
+    const role = await getWorkspaceRole(userId, workspaceId);
+    if (!role) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    if (role !== "owner" && role !== "admin") {
+      res.status(403).json({ error: "Workspace owner or admin access required" });
+      return;
+    }
+    const [invitation] = await db
+      .select({
+        id: yardWorkspaceInvitationsTable.id,
+        role: yardWorkspaceInvitationsTable.role,
+        status: yardWorkspaceInvitationsTable.status,
+        clerkInvitationId: yardWorkspaceInvitationsTable.clerkInvitationId,
+      })
+      .from(yardWorkspaceInvitationsTable)
+      .where(
+        and(
+          eq(yardWorkspaceInvitationsTable.id, params.data.invitationId),
+          eq(yardWorkspaceInvitationsTable.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1);
+    if (!invitation) {
+      res.status(404).json({ error: "Invitation not found" });
+      return;
+    }
+    if (role === "admin" && invitation.role !== "member") {
+      res.status(403).json({ error: "Only the workspace owner can revoke admin invitations" });
+      return;
+    }
+    if (invitation.status !== "pending") {
+      res.status(409).json({ error: "Only pending invitations can be revoked" });
+      return;
+    }
+    const [revoked] = await db
+      .update(yardWorkspaceInvitationsTable)
+      .set({ status: "revoked", revokedAt: new Date() })
+      .where(
+        and(
+          eq(yardWorkspaceInvitationsTable.id, invitation.id),
+          eq(yardWorkspaceInvitationsTable.status, "pending"),
+        ),
+      )
+      .returning({ id: yardWorkspaceInvitationsTable.id });
+    if (!revoked) {
+      res.status(409).json({ error: "Only pending invitations can be revoked" });
+      return;
+    }
+    if (invitation.clerkInvitationId) {
+      try {
+        await clerkClient.invitations.revokeInvitation(invitation.clerkInvitationId);
+      } catch (error) {
+        req.log.warn({ error, invitationId: invitation.id }, "Clerk invitation revocation did not complete");
+      }
+    }
+    res.sendStatus(204);
 });
 
 router.delete(

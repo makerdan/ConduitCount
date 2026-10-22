@@ -6,10 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type YardWorkspaceMemberInputRole = typeof YardWorkspaceMemberInputRole[keyof typeof YardWorkspaceMemberInputRole];
+export type YardWorkspaceInvitationRole = typeof YardWorkspaceInvitationRole[keyof typeof YardWorkspaceInvitationRole];
 
 
-export const YardWorkspaceMemberInputRole = {
+export const YardWorkspaceInvitationRole = {
   admin: 'admin',
   member: 'member',
 } as const;

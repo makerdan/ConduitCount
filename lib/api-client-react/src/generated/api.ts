@@ -41,6 +41,7 @@ import type {
   ImportSuppliedCatalogResult,
   ListCountSessionsParams,
   ListYardItemsParams,
+  MyYardWorkspaceInvitation,
   PipeyardAccess,
   PipeyardAccount,
   RequestImageUploadUrlParams,
@@ -48,8 +49,10 @@ import type {
   YardSummary,
   YardWorkspace,
   YardWorkspaceInput,
+  YardWorkspaceInvitation,
+  YardWorkspaceInvitationAcceptance,
+  YardWorkspaceInvitationInput,
   YardWorkspaceMember,
-  YardWorkspaceMemberInput,
   YardWorkspacePrivateCopy
 } from './api.schemas';
 
@@ -2167,19 +2170,96 @@ export function useListYardWorkspaceMembers<TData = Awaited<ReturnType<typeof li
 
 
 
-export const getAddYardWorkspaceMemberUrl = (workspaceId: string,) => {
+export const getListYardWorkspaceInvitationsUrl = (workspaceId: string,) => {
 
 
 
 
-  return `/api/yard/workspaces/${workspaceId}/members`
+  return `/api/yard/workspaces/${workspaceId}/invitations`
 }
 
 /**
- * @summary Add a Clerk account to a workspace
+ * @summary List invitations for a workspace
  */
-export const addYardWorkspaceMember = async (workspaceId: string,
-    yardWorkspaceMemberInput: YardWorkspaceMemberInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceMember> => {
+export const listYardWorkspaceInvitations = async (workspaceId: string, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInvitation[]> => {
+
+  return customFetch<YardWorkspaceInvitation[]>(getListYardWorkspaceInvitationsUrl(workspaceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListYardWorkspaceInvitationsQueryKey = (workspaceId: string,) => {
+    return [
+    `/api/yard/workspaces/${workspaceId}/invitations`
+    ] as const;
+    }
+
+
+export const getListYardWorkspaceInvitationsQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListYardWorkspaceInvitationsQueryKey(workspaceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>> = ({ signal }) => listYardWorkspaceInvitations(workspaceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListYardWorkspaceInvitationsQueryResult = NonNullable<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>>
+export type ListYardWorkspaceInvitationsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List invitations for a workspace
+ */
+
+export function useListYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListYardWorkspaceInvitationsQueryOptions(workspaceId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateYardWorkspaceInvitationUrl = (workspaceId: string,) => {
+
+
+
+
+  return `/api/yard/workspaces/${workspaceId}/invitations`
+}
+
+/**
+ * @summary Invite an email address to a workspace
+ */
+export const createYardWorkspaceInvitation = async (workspaceId: string,
+    yardWorkspaceInvitationInput: YardWorkspaceInvitationInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInvitation> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2195,12 +2275,12 @@ export const addYardWorkspaceMember = async (workspaceId: string,
     }
     return headers;
   };
-return customFetch<YardWorkspaceMember>(getAddYardWorkspaceMemberUrl(workspaceId),
+return customFetch<YardWorkspaceInvitation>(getCreateYardWorkspaceInvitationUrl(workspaceId),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(yardWorkspaceMemberInput)
+    body: JSON.stringify(yardWorkspaceInvitationInput)
   }
 );}
 
@@ -2208,13 +2288,13 @@ return customFetch<YardWorkspaceMember>(getAddYardWorkspaceMemberUrl(workspaceId
 
 
 
-export const getAddYardWorkspaceMemberMutationKey = () => ['addYardWorkspaceMember'] as const;
+export const getCreateYardWorkspaceInvitationMutationKey = () => ['createYardWorkspaceInvitation'] as const;
 
-export const getAddYardWorkspaceMemberMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addYardWorkspaceMember>>, TError,AddYardWorkspaceMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof addYardWorkspaceMember>>, TError,AddYardWorkspaceMemberMutationVariables, TContext> => {
+export const getCreateYardWorkspaceInvitationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardWorkspaceInvitation>>, TError,CreateYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createYardWorkspaceInvitation>>, TError,CreateYardWorkspaceInvitationMutationVariables, TContext> => {
 
-const mutationKey = getAddYardWorkspaceMemberMutationKey();
+const mutationKey = getCreateYardWorkspaceInvitationMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -2224,10 +2304,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof addYardWorkspaceMember>>, AddYardWorkspaceMemberMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createYardWorkspaceInvitation>>, CreateYardWorkspaceInvitationMutationVariables> = (props) => {
           const {workspaceId,data} = props ?? {};
 
-          return  addYardWorkspaceMember(workspaceId,data,requestOptions)
+          return  createYardWorkspaceInvitation(workspaceId,data,requestOptions)
         }
 
 
@@ -2237,23 +2317,264 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type AddYardWorkspaceMemberMutationResult = NonNullable<Awaited<ReturnType<typeof addYardWorkspaceMember>>>
-    export type AddYardWorkspaceMemberMutationBody = BodyType<YardWorkspaceMemberInput>
-    export type AddYardWorkspaceMemberMutationError = ErrorType<void>
-    export type AddYardWorkspaceMemberMutationVariables = {workspaceId: string;data: BodyType<YardWorkspaceMemberInput>}
+    export type CreateYardWorkspaceInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof createYardWorkspaceInvitation>>>
+    export type CreateYardWorkspaceInvitationMutationBody = BodyType<YardWorkspaceInvitationInput>
+    export type CreateYardWorkspaceInvitationMutationError = ErrorType<void>
+    export type CreateYardWorkspaceInvitationMutationVariables = {workspaceId: string;data: BodyType<YardWorkspaceInvitationInput>}
 
     /**
- * @summary Add a Clerk account to a workspace
+ * @summary Invite an email address to a workspace
  */
-export const useAddYardWorkspaceMember = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof addYardWorkspaceMember>>, TError,AddYardWorkspaceMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useCreateYardWorkspaceInvitation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardWorkspaceInvitation>>, TError,CreateYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof addYardWorkspaceMember>>,
+        Awaited<ReturnType<typeof createYardWorkspaceInvitation>>,
         TError,
-        AddYardWorkspaceMemberMutationVariables,
+        CreateYardWorkspaceInvitationMutationVariables,
         TContext
       > => {
-      return useMutation(getAddYardWorkspaceMemberMutationOptions(options));
+      return useMutation(getCreateYardWorkspaceInvitationMutationOptions(options));
+    }
+
+export const getListMyYardWorkspaceInvitationsUrl = () => {
+
+
+
+
+  return `/api/yard/workspace-invitations`
+}
+
+/**
+ * @summary List invitations sent to the signed-in account's verified email addresses
+ */
+export const listMyYardWorkspaceInvitations = async ( options?: Parameters<typeof customFetch>[1]): Promise<MyYardWorkspaceInvitation[]> => {
+
+  return customFetch<MyYardWorkspaceInvitation[]>(getListMyYardWorkspaceInvitationsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMyYardWorkspaceInvitationsQueryKey = () => {
+    return [
+    `/api/yard/workspace-invitations`
+    ] as const;
+    }
+
+
+export const getListMyYardWorkspaceInvitationsQueryOptions = <TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMyYardWorkspaceInvitationsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>> = ({ signal }) => listMyYardWorkspaceInvitations({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListMyYardWorkspaceInvitationsQueryResult = NonNullable<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>>
+export type ListMyYardWorkspaceInvitationsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List invitations sent to the signed-in account's verified email addresses
+ */
+
+export function useListMyYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListMyYardWorkspaceInvitationsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getAcceptYardWorkspaceInvitationUrl = () => {
+
+
+
+
+  return `/api/yard/workspace-invitations`
+}
+
+/**
+ * @summary Accept an invitation after confirming the signed-in account's verified email
+ */
+export const acceptYardWorkspaceInvitation = async (yardWorkspaceInvitationAcceptance: YardWorkspaceInvitationAcceptance, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspace> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardWorkspace>(getAcceptYardWorkspaceInvitationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardWorkspaceInvitationAcceptance)
+  }
+);}
+
+
+
+
+
+export const getAcceptYardWorkspaceInvitationMutationKey = () => ['acceptYardWorkspaceInvitation'] as const;
+
+export const getAcceptYardWorkspaceInvitationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>, TError,AcceptYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>, TError,AcceptYardWorkspaceInvitationMutationVariables, TContext> => {
+
+const mutationKey = getAcceptYardWorkspaceInvitationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>, AcceptYardWorkspaceInvitationMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  acceptYardWorkspaceInvitation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcceptYardWorkspaceInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>>
+    export type AcceptYardWorkspaceInvitationMutationBody = BodyType<YardWorkspaceInvitationAcceptance>
+    export type AcceptYardWorkspaceInvitationMutationError = ErrorType<void>
+    export type AcceptYardWorkspaceInvitationMutationVariables = {data: BodyType<YardWorkspaceInvitationAcceptance>}
+
+    /**
+ * @summary Accept an invitation after confirming the signed-in account's verified email
+ */
+export const useAcceptYardWorkspaceInvitation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>, TError,AcceptYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>,
+        TError,
+        AcceptYardWorkspaceInvitationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAcceptYardWorkspaceInvitationMutationOptions(options));
+    }
+
+export const getRevokeYardWorkspaceInvitationUrl = (workspaceId: string,
+    invitationId: string,) => {
+
+
+
+
+  return `/api/yard/workspaces/${workspaceId}/invitations/${invitationId}`
+}
+
+/**
+ * @summary Revoke a pending workspace invitation
+ */
+export const revokeYardWorkspaceInvitation = async (workspaceId: string,
+    invitationId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRevokeYardWorkspaceInvitationUrl(workspaceId,invitationId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRevokeYardWorkspaceInvitationMutationKey = () => ['revokeYardWorkspaceInvitation'] as const;
+
+export const getRevokeYardWorkspaceInvitationMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>, TError,RevokeYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>, TError,RevokeYardWorkspaceInvitationMutationVariables, TContext> => {
+
+const mutationKey = getRevokeYardWorkspaceInvitationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>, RevokeYardWorkspaceInvitationMutationVariables> = (props) => {
+          const {workspaceId,invitationId} = props ?? {};
+
+          return  revokeYardWorkspaceInvitation(workspaceId,invitationId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeYardWorkspaceInvitationMutationResult = NonNullable<Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>>
+
+    export type RevokeYardWorkspaceInvitationMutationError = ErrorType<void>
+    export type RevokeYardWorkspaceInvitationMutationVariables = {workspaceId: string;invitationId: string}
+
+    /**
+ * @summary Revoke a pending workspace invitation
+ */
+export const useRevokeYardWorkspaceInvitation = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>, TError,RevokeYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>,
+        TError,
+        RevokeYardWorkspaceInvitationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRevokeYardWorkspaceInvitationMutationOptions(options));
     }
 
 export const getRemoveYardWorkspaceMemberUrl = (workspaceId: string,

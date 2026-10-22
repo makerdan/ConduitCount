@@ -424,18 +424,73 @@ export interface YardWorkspaceMember {
   createdAt: string;
 }
 
-export type YardWorkspaceMemberInputRole = typeof YardWorkspaceMemberInputRole[keyof typeof YardWorkspaceMemberInputRole];
+export type YardWorkspaceInvitationRole = typeof YardWorkspaceInvitationRole[keyof typeof YardWorkspaceInvitationRole];
 
 
-export const YardWorkspaceMemberInputRole = {
+export const YardWorkspaceInvitationRole = {
   admin: 'admin',
   member: 'member',
 } as const;
 
-export interface YardWorkspaceMemberInput {
-  /** @minLength 1 */
-  userId: string;
-  role: YardWorkspaceMemberInputRole;
+export type YardWorkspaceInvitationStatus = typeof YardWorkspaceInvitationStatus[keyof typeof YardWorkspaceInvitationStatus];
+
+
+export const YardWorkspaceInvitationStatus = {
+  pending: 'pending',
+  accepted: 'accepted',
+  revoked: 'revoked',
+} as const;
+
+export interface YardWorkspaceInvitation {
+  id: string;
+  email: string;
+  role: YardWorkspaceInvitationRole;
+  status: YardWorkspaceInvitationStatus;
+  invitedBy: string;
+  /** @nullable */
+  acceptedBy?: string | null;
+  createdAt: string;
+  /** @nullable */
+  acceptedAt?: string | null;
+  /** @nullable */
+  revokedAt?: string | null;
+}
+
+export type YardWorkspaceInvitationInputRole = typeof YardWorkspaceInvitationInputRole[keyof typeof YardWorkspaceInvitationInputRole];
+
+
+export const YardWorkspaceInvitationInputRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface YardWorkspaceInvitationInput {
+  /**
+     * @minLength 3
+     * @maxLength 320
+     */
+  email: string;
+  role: YardWorkspaceInvitationInputRole;
+}
+
+export type MyYardWorkspaceInvitationRole = typeof MyYardWorkspaceInvitationRole[keyof typeof MyYardWorkspaceInvitationRole];
+
+
+export const MyYardWorkspaceInvitationRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;
+
+export interface MyYardWorkspaceInvitation {
+  id: string;
+  workspaceId: string;
+  workspaceName: string;
+  role: MyYardWorkspaceInvitationRole;
+  createdAt: string;
+}
+
+export interface YardWorkspaceInvitationAcceptance {
+  invitationId: string;
 }
 
 export interface YardWorkspacePrivateCopy {
@@ -516,3 +571,4 @@ export type RequestImageUploadUrlParams = {
  */
 userId?: TargetUserIdQueryParameter;
 };
+

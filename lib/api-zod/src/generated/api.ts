@@ -803,25 +803,97 @@ export const ListYardWorkspaceMembersResponse = zod.array(ListYardWorkspaceMembe
 
 
 /**
- * @summary Add a Clerk account to a workspace
+ * @summary List invitations for a workspace
  */
-export const AddYardWorkspaceMemberParams = zod.object({
+export const ListYardWorkspaceInvitationsParams = zod.object({
   "workspaceId": zod.coerce.string().uuid()
 })
 
+export const ListYardWorkspaceInvitationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "role": zod.enum(['admin', 'member']),
+  "status": zod.enum(['pending', 'accepted', 'revoked']),
+  "invitedBy": zod.string(),
+  "acceptedBy": zod.string().nullish(),
+  "createdAt": zod.coerce.date(),
+  "acceptedAt": zod.coerce.date().nullish(),
+  "revokedAt": zod.coerce.date().nullish()
+})
+export const ListYardWorkspaceInvitationsResponse = zod.array(ListYardWorkspaceInvitationsResponseItem)
+
+
+/**
+ * @summary Invite an email address to a workspace
+ */
+export const CreateYardWorkspaceInvitationParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid()
+})
+
+export const createYardWorkspaceInvitationBodyEmailMin = 3;
+export const createYardWorkspaceInvitationBodyEmailMax = 320;
 
 
 
-export const AddYardWorkspaceMemberBody = zod.object({
-  "userId": zod.string().min(1),
+export const CreateYardWorkspaceInvitationBody = zod.object({
+  "email": zod.string().email().min(createYardWorkspaceInvitationBodyEmailMin).max(createYardWorkspaceInvitationBodyEmailMax),
   "role": zod.enum(['admin', 'member'])
 })
 
-export const AddYardWorkspaceMemberResponse = zod.object({
-  "userId": zod.string(),
-  "role": zod.enum(['owner', 'admin', 'member']),
+export const CreateYardWorkspaceInvitationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "email": zod.string().email(),
+  "role": zod.enum(['admin', 'member']),
+  "status": zod.enum(['pending', 'accepted', 'revoked']),
+  "invitedBy": zod.string(),
+  "acceptedBy": zod.string().nullish(),
+  "createdAt": zod.coerce.date(),
+  "acceptedAt": zod.coerce.date().nullish(),
+  "revokedAt": zod.coerce.date().nullish()
+})
+
+
+/**
+ * @summary List invitations sent to the signed-in account's verified email addresses
+ */
+export const ListMyYardWorkspaceInvitationsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "workspaceId": zod.string().uuid(),
+  "workspaceName": zod.string(),
+  "role": zod.enum(['admin', 'member']),
   "createdAt": zod.coerce.date()
 })
+export const ListMyYardWorkspaceInvitationsResponse = zod.array(ListMyYardWorkspaceInvitationsResponseItem)
+
+
+/**
+ * @summary Accept an invitation after confirming the signed-in account's verified email
+ */
+export const AcceptYardWorkspaceInvitationBody = zod.object({
+  "invitationId": zod.string().uuid()
+})
+
+
+
+
+export const AcceptYardWorkspaceInvitationResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "role": zod.enum(['owner', 'admin', 'member']),
+  "memberCount": zod.number().int().min(1),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Revoke a pending workspace invitation
+ */
+export const RevokeYardWorkspaceInvitationParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid(),
+  "invitationId": zod.coerce.string().uuid()
+})
+
+export const RevokeYardWorkspaceInvitationResponse = zod.void()
 
 
 /**
