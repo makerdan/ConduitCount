@@ -380,6 +380,18 @@ export interface YardWorkspaceMemberInput {
   role: YardWorkspaceMemberInputRole;
 }
 
+export interface YardWorkspacePrivateCopy {
+  /** @minimum 0 */
+  items: number;
+  /** @minimum 0 */
+  sessions: number;
+  /** @minimum 0 */
+  countLines: number;
+  /** @minimum 0 */
+  photos: number;
+  imported: boolean;
+}
+
 /**
  * Target account ID, honored only for a verified administrator
  */

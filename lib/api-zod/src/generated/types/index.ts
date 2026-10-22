@@ -52,4 +52,5 @@ export * from './yardWorkspaceMember';
 export * from './yardWorkspaceMemberInput';
 export * from './yardWorkspaceMemberInputRole';
 export * from './yardWorkspaceMemberRole';
+export * from './yardWorkspacePrivateCopy';
 export * from './yardWorkspaceRole';

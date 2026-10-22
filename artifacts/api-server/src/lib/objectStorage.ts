@@ -159,6 +159,22 @@ export class ObjectStorageService {
     return objectFile;
   }
 
+  async copyObjectEntity(objectPath: string): Promise<string> {
+    const sourceFile = await this.getObjectEntityFile(objectPath);
+    const privateObjectDir = this.getPrivateObjectDir();
+    const objectId = randomUUID();
+    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
+    const { bucketName, objectName } = parseObjectPath(fullPath);
+    const destinationFile = objectStorageClient.bucket(bucketName).file(objectName);
+    await sourceFile.copy(destinationFile);
+    return `/objects/uploads/${objectId}`;
+  }
+
+  async deleteObjectEntity(objectPath: string): Promise<void> {
+    const objectFile = await this.getObjectEntityFile(objectPath);
+    await objectFile.delete({ ignoreNotFound: true });
+  }
+
   normalizeObjectEntityPath(rawPath: string): string {
     if (!rawPath.startsWith('https://storage.googleapis.com/')) {
       return rawPath;

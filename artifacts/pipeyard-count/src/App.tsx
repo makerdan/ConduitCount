@@ -11,12 +11,14 @@ import {
   Trash2, X
 } from 'lucide-react';
 import {
-  getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
-  getListYardItemsQueryKey, useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
+  getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getGetYardWorkspacePrivateCopyQueryKey,
+  getListCountSessionsQueryKey, getListYardItemsQueryKey,
+  useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
   useImportSuppliedCatalog,
   useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
   useRequestImageUploadUrl, useSaveCountLineForAccount, useUpdateCountSessionForAccount, useUpdateYardItemForAccount,
   getListYardWorkspaceMembersQueryKey, getListYardWorkspacesQueryKey,
+  useGetYardWorkspacePrivateCopy, useCopyYardWorkspacePrivateData,
   useAddYardWorkspaceMember, useCreateYardWorkspace, useListYardWorkspaceMembers,
   useListYardWorkspaces, useRemoveYardWorkspaceMember
 } from '@workspace/api-client-react';
@@ -26,7 +28,6 @@ import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { AdminRouter } from './Admin';
-
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -223,6 +224,7 @@ function WorkspaceSwitcher() {
   const [memberUserId, setMemberUserId] = useState('');
   const [memberRole, setMemberRole] = useState<'member' | 'admin'>('member');
   const [notice, setNotice] = useState('');
+  const [noticeIsError, setNoticeIsError] = useState(false);
   const workspaces = useListYardWorkspaces({ query: { queryKey: getListYardWorkspacesQueryKey(), refetchInterval: 60000 } });
   const active = (workspaces.data ?? []).find(workspace => workspace.id === activeId);
   const members = useListYardWorkspaceMembers(activeId ?? '', {
@@ -234,6 +236,13 @@ function WorkspaceSwitcher() {
   const create = useCreateYardWorkspace();
   const addMember = useAddYardWorkspaceMember();
   const removeMember = useRemoveYardWorkspaceMember();
+  const privateCopy = useGetYardWorkspacePrivateCopy(activeId ?? '', {
+    query: {
+      queryKey: getGetYardWorkspacePrivateCopyQueryKey(activeId ?? ''),
+      enabled: !!activeId && active?.role === 'owner'
+    }
+  });
+  const copyPrivateYard = useCopyYardWorkspacePrivateData();
 
   useEffect(() => {
     if (activeId && workspaces.isSuccess && !active) {
@@ -262,7 +271,10 @@ function WorkspaceSwitcher() {
         setManage(false);
         switchWorkspace(workspace.id);
       },
-      onError: () => setNotice('Could not create the company workspace. Try again.')
+      onError: () => {
+        setNoticeIsError(true);
+        setNotice('Could not create the company workspace. Try again.');
+      }
     });
   };
 
@@ -272,13 +284,17 @@ function WorkspaceSwitcher() {
     addMember.mutate({ workspaceId: activeId, data: { userId: memberUserId.trim(), role: memberRole } }, {
       onSuccess: async () => {
         setMemberUserId('');
+        setNoticeIsError(false);
         setNotice('Workspace access added.');
         await Promise.all([
           client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(activeId) }),
           client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() })
         ]);
       },
-      onError: () => setNotice('Could not add that account. Confirm its Clerk user ID and try again.')
+      onError: () => {
+        setNoticeIsError(true);
+        setNotice('Could not add that account. Confirm its Clerk user ID and try again.');
+      }
     });
   };
 
@@ -286,13 +302,47 @@ function WorkspaceSwitcher() {
     if (!activeId || !window.confirm(`Remove ${userId} from this company workspace? They will lose access to its catalog, counts, and images.`)) return;
     removeMember.mutate({ workspaceId: activeId, userId }, {
       onSuccess: async () => {
+        setNoticeIsError(false);
         setNotice('Workspace access removed.');
         await Promise.all([
           client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(activeId) }),
           client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() })
         ]);
       },
-      onError: () => setNotice('Could not remove this workspace member.')
+      onError: () => {
+        setNoticeIsError(true);
+        setNotice('Could not remove this workspace member.');
+      }
+    });
+  };
+
+  const copyPrivateData = () => {
+    if (!activeId || !privateCopy.data || privateCopy.data.imported || copyPrivateYard.isPending) return;
+    const preview = privateCopy.data;
+    const confirmed = window.confirm(
+      `Copy ${preview.items} catalog items, ${preview.sessions} count sessions, ${preview.countLines} count lines, and ${preview.photos} photos into ${active?.name ?? 'this workspace'}? This copies the data and leaves your private yard unchanged. This private yard can only be copied here once.`,
+    );
+    if (!confirmed) return;
+    setNoticeIsError(false);
+    setNotice('');
+    copyPrivateYard.mutate({ workspaceId: activeId }, {
+      onSuccess: async result => {
+        setNoticeIsError(false);
+        setNotice(`Copied ${result.items} items, ${result.sessions} sessions, ${result.countLines} count lines, and ${result.photos} photos. Your private yard is unchanged.`);
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getGetYardWorkspacePrivateCopyQueryKey(activeId) }),
+          client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
+          client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }),
+          client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })
+        ]);
+      },
+      onError: error => {
+        const status = (error as { status?: number }).status;
+        setNoticeIsError(true);
+        setNotice(status === 409
+          ? 'The copy could not run because it was already completed, a matching vendor/SKU is already in this workspace, or a private photo is unavailable.'
+          : 'The private yard could not be copied. Your private data was not changed. Please try again.');
+      }
     });
   };
 
@@ -304,8 +354,8 @@ function WorkspaceSwitcher() {
       <option value="">My private yard</option>
       {(workspaces.data ?? []).map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
     </select>
-    <Button variant="outline" className="px-2 py-2 text-xs" onClick={() => { setNotice(''); setManage(true); }} data-testid="button-manage-workspaces">Workspaces</Button>
-    {manage && <Modal title="Company workspaces" close={() => setManage(false)}>
+    <Button variant="outline" className="px-2 py-2 text-xs" onClick={() => { setNotice(''); setNoticeIsError(false); setManage(true); }} data-testid="button-manage-workspaces">Workspaces</Button>
+    {manage && <Modal title="Company workspaces" close={() => { if (!copyPrivateYard.isPending) setManage(false); }}>
       <div className="space-y-5">
         <form className="space-y-2 border-b border-[#e4e1d8] pb-5" onSubmit={createWorkspace}>
           <p className="text-sm font-bold">Create a company workspace</p>
@@ -320,6 +370,18 @@ function WorkspaceSwitcher() {
             </div>
             <p className="mt-2 text-xs leading-5 text-[#69736d]">Use the selector in the header to switch between this shared yard and your private catalog.</p>
           </section>
+          {active.role === 'owner' && <section className="space-y-3 border-t border-[#e4e1d8] pt-4">
+            <div>
+              <p className="text-sm font-bold">Copy your private yard</p>
+              <p className="mt-1 text-xs leading-5 text-[#69736d]">Copying brings your catalog, saved count sessions, count lines, and protected photos into this company workspace. It does not move or change your private yard. This source can be copied here once; matching vendor/SKU items stop the copy rather than being overwritten.</p>
+            </div>
+            {privateCopy.isLoading ? <p className="text-sm text-[#69736d]">Checking your private yard…</p> : privateCopy.isError ? <p className="text-sm text-[#9b3d33]" role="alert">Your private yard copy status could not be loaded.</p> : privateCopy.data?.imported ? <p className="rounded-lg bg-[#e8eee5] px-3 py-2 text-sm text-[#315e45]" role="status">This private yard was already copied here: {privateCopy.data.items} items, {privateCopy.data.sessions} sessions, {privateCopy.data.countLines} count lines, and {privateCopy.data.photos} photos. Your private source remains intact.</p> : privateCopy.data ? <>
+              <p className="text-xs text-[#69736d]">Ready to copy: {privateCopy.data.items} items · {privateCopy.data.sessions} sessions · {privateCopy.data.countLines} count lines · {privateCopy.data.photos} photos</p>
+              {privateCopy.data.items + privateCopy.data.sessions + privateCopy.data.countLines + privateCopy.data.photos === 0
+                ? <p className="text-xs text-[#69736d]">There is no private yard data to copy yet.</p>
+                : <Button onClick={copyPrivateData} disabled={copyPrivateYard.isPending} className="bg-[#315e45] text-white" data-testid="button-copy-private-yard">{copyPrivateYard.isPending ? 'Copying private yard…' : 'Copy private yard data'}</Button>}
+            </> : null}
+          </section>}
           {(active.role === 'owner' || active.role === 'admin') && <form className="space-y-2 border-t border-[#e4e1d8] pt-4" onSubmit={inviteMember}>
             <p className="text-sm font-bold">Add a member by Clerk user ID</p>
             <input value={memberUserId} onChange={event => setMemberUserId(event.target.value)} placeholder="user_…" className="form-field" data-testid="input-workspace-member-id"/>
@@ -336,7 +398,7 @@ function WorkspaceSwitcher() {
               </li>)}</ul>}
           </section>
         </>}
-        {notice && <p role="status" className="text-sm text-[#315e45]">{notice}</p>}
+        {notice && <p role={noticeIsError ? 'alert' : 'status'} className={cx('text-sm', noticeIsError ? 'text-[#9b3d33]' : 'text-[#315e45]')}>{notice}</p>}
         {!active && (workspaces.data?.length ?? 0) > 0 && <p className="text-sm text-[#69736d]">Select a company workspace in the header to manage its members.</p>}
       </div>
     </Modal>}

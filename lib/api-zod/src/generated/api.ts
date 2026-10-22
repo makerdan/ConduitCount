@@ -708,3 +708,57 @@ export const RemoveYardWorkspaceMemberParams = zod.object({
 export const RemoveYardWorkspaceMemberResponse = zod.void()
 
 
+/**
+ * Only the workspace owner can view the private catalog counts and whether they have already been copied.
+ * @summary Preview the signed-in owner's private yard copy
+ */
+export const GetYardWorkspacePrivateCopyParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid()
+})
+
+export const getYardWorkspacePrivateCopyResponseItemsMin = 0;
+
+export const getYardWorkspacePrivateCopyResponseSessionsMin = 0;
+
+export const getYardWorkspacePrivateCopyResponseCountLinesMin = 0;
+
+export const getYardWorkspacePrivateCopyResponsePhotosMin = 0;
+
+
+
+export const GetYardWorkspacePrivateCopyResponse = zod.object({
+  "items": zod.number().int().min(getYardWorkspacePrivateCopyResponseItemsMin),
+  "sessions": zod.number().int().min(getYardWorkspacePrivateCopyResponseSessionsMin),
+  "countLines": zod.number().int().min(getYardWorkspacePrivateCopyResponseCountLinesMin),
+  "photos": zod.number().int().min(getYardWorkspacePrivateCopyResponsePhotosMin),
+  "imported": zod.boolean()
+})
+
+
+/**
+ * Copies catalog items, saved count sessions, count lines, and protected photos without changing the private source. A workspace can receive this private source once.
+ * @summary Copy the owner's private yard into the workspace
+ */
+export const CopyYardWorkspacePrivateDataParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid()
+})
+
+export const copyYardWorkspacePrivateDataResponseItemsMin = 0;
+
+export const copyYardWorkspacePrivateDataResponseSessionsMin = 0;
+
+export const copyYardWorkspacePrivateDataResponseCountLinesMin = 0;
+
+export const copyYardWorkspacePrivateDataResponsePhotosMin = 0;
+
+
+
+export const CopyYardWorkspacePrivateDataResponse = zod.object({
+  "items": zod.number().int().min(copyYardWorkspacePrivateDataResponseItemsMin),
+  "sessions": zod.number().int().min(copyYardWorkspacePrivateDataResponseSessionsMin),
+  "countLines": zod.number().int().min(copyYardWorkspacePrivateDataResponseCountLinesMin),
+  "photos": zod.number().int().min(copyYardWorkspacePrivateDataResponsePhotosMin),
+  "imported": zod.boolean()
+})
+
+

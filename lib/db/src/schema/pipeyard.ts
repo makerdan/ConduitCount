@@ -122,6 +122,25 @@ export const imageUploadsTable = pgTable(
   (table) => [index("yard_image_uploads_user_idx").on(table.userId)],
 );
 
+export const yardWorkspacePrivateImportsTable = pgTable(
+  "yard_workspace_private_imports",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
+    sourceUserId: text("source_user_id").notNull(),
+    itemCount: integer("item_count").notNull(),
+    sessionCount: integer("session_count").notNull(),
+    countLineCount: integer("count_line_count").notNull(),
+    photoCount: integer("photo_count").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.sourceUserId] }),
+    index("yard_workspace_private_imports_source_idx").on(table.sourceUserId),
+  ],
+);
+
 export type YardItem = typeof yardItemsTable.$inferSelect;
 export type CountSession = typeof countSessionsTable.$inferSelect;
 export type CountLine = typeof countLinesTable.$inferSelect;

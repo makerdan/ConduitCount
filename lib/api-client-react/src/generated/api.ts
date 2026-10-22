@@ -49,7 +49,8 @@ import type {
   YardWorkspace,
   YardWorkspaceInput,
   YardWorkspaceMember,
-  YardWorkspaceMemberInput
+  YardWorkspaceMemberInput,
+  YardWorkspacePrivateCopy
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -2158,5 +2159,158 @@ export const useRemoveYardWorkspaceMember = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getRemoveYardWorkspaceMemberMutationOptions(options));
+    }
+
+export const getGetYardWorkspacePrivateCopyUrl = (workspaceId: string,) => {
+
+
+
+
+  return `/api/yard/workspaces/${workspaceId}/private-copy`
+}
+
+/**
+ * Only the workspace owner can view the private catalog counts and whether they have already been copied.
+ * @summary Preview the signed-in owner's private yard copy
+ */
+export const getYardWorkspacePrivateCopy = async (workspaceId: string, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspacePrivateCopy> => {
+
+  return customFetch<YardWorkspacePrivateCopy>(getGetYardWorkspacePrivateCopyUrl(workspaceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetYardWorkspacePrivateCopyQueryKey = (workspaceId: string,) => {
+    return [
+    `/api/yard/workspaces/${workspaceId}/private-copy`
+    ] as const;
+    }
+
+
+export const getGetYardWorkspacePrivateCopyQueryOptions = <TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetYardWorkspacePrivateCopyQueryKey(workspaceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>> = ({ signal }) => getYardWorkspacePrivateCopy(workspaceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetYardWorkspacePrivateCopyQueryResult = NonNullable<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>>
+export type GetYardWorkspacePrivateCopyQueryError = ErrorType<void>
+
+
+/**
+ * @summary Preview the signed-in owner's private yard copy
+ */
+
+export function useGetYardWorkspacePrivateCopy<TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetYardWorkspacePrivateCopyQueryOptions(workspaceId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCopyYardWorkspacePrivateDataUrl = (workspaceId: string,) => {
+
+
+
+
+  return `/api/yard/workspaces/${workspaceId}/private-copy`
+}
+
+/**
+ * Copies catalog items, saved count sessions, count lines, and protected photos without changing the private source. A workspace can receive this private source once.
+ * @summary Copy the owner's private yard into the workspace
+ */
+export const copyYardWorkspacePrivateData = async (workspaceId: string, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspacePrivateCopy> => {
+
+  return customFetch<YardWorkspacePrivateCopy>(getCopyYardWorkspacePrivateDataUrl(workspaceId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCopyYardWorkspacePrivateDataMutationKey = () => ['copyYardWorkspacePrivateData'] as const;
+
+export const getCopyYardWorkspacePrivateDataMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>, TError,CopyYardWorkspacePrivateDataMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>, TError,CopyYardWorkspacePrivateDataMutationVariables, TContext> => {
+
+const mutationKey = getCopyYardWorkspacePrivateDataMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>, CopyYardWorkspacePrivateDataMutationVariables> = (props) => {
+          const {workspaceId} = props ?? {};
+
+          return  copyYardWorkspacePrivateData(workspaceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CopyYardWorkspacePrivateDataMutationResult = NonNullable<Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>>
+
+    export type CopyYardWorkspacePrivateDataMutationError = ErrorType<void>
+    export type CopyYardWorkspacePrivateDataMutationVariables = {workspaceId: string}
+
+    /**
+ * @summary Copy the owner's private yard into the workspace
+ */
+export const useCopyYardWorkspacePrivateData = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>, TError,CopyYardWorkspacePrivateDataMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>,
+        TError,
+        CopyYardWorkspacePrivateDataMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCopyYardWorkspacePrivateDataMutationOptions(options));
     }
 

@@ -498,6 +498,46 @@ paths:
           description: Member removed
         "403":
           description: Owner or admin access required
+  /yard/workspaces/{workspaceId}/private-copy:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getYardWorkspacePrivateCopy
+      tags: [pipeyard]
+      summary: Preview the signed-in owner's private yard copy
+      description: Only the workspace owner can view the private catalog counts and whether they have already been copied.
+      responses:
+        "200":
+          description: Copy preview and one-time import status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YardWorkspacePrivateCopy"
+        "403":
+          description: Workspace owner access required
+        "404":
+          description: Workspace not found
+    post:
+      operationId: copyYardWorkspacePrivateData
+      tags: [pipeyard]
+      summary: Copy the owner's private yard into the workspace
+      description: Copies catalog items, saved count sessions, count lines, and protected photos without changing the private source. A workspace can receive this private source once.
+      responses:
+        "200":
+          description: Copied private yard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YardWorkspacePrivateCopy"
+        "403":
+          description: Workspace owner access required
+        "404":
+          description: Workspace not found
+        "409":
+          description: Private data was already copied, a catalog item conflicts, or a source photo is unavailable
 components:
   parameters:
     UserIdPath:
@@ -750,3 +790,12 @@ components:
       properties:
         userId: { type: string, minLength: 1 }
         role: { type: string, enum: [admin, member] }
+    YardWorkspacePrivateCopy:
+      type: object
+      required: [items, sessions, countLines, photos, imported]
+      properties:
+        items: { type: integer, minimum: 0 }
+        sessions: { type: integer, minimum: 0 }
+        countLines: { type: integer, minimum: 0 }
+        photos: { type: integer, minimum: 0 }
+        imported: { type: boolean }

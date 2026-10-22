@@ -1,4 +1,5 @@
 import { getAuth } from "@clerk/express";
+import { randomUUID } from "node:crypto";
 import {
   and,
   asc,
@@ -36,6 +37,10 @@ import {
   ListYardWorkspaceMembersResponse,
   AddYardWorkspaceMemberBody,
   AddYardWorkspaceMemberResponse,
+  GetYardWorkspacePrivateCopyParams,
+  GetYardWorkspacePrivateCopyResponse,
+  CopyYardWorkspacePrivateDataParams,
+  CopyYardWorkspacePrivateDataResponse,
 } from "@workspace/api-zod";
 import {
   countLinesTable,
@@ -45,6 +50,7 @@ import {
   yardItemsTable,
   yardWorkspacesTable,
   yardWorkspaceMembersTable,
+  yardWorkspacePrivateImportsTable,
   type CountLine,
 } from "@workspace/db";
 import {
@@ -64,8 +70,16 @@ import {
   resolvePipeyardUserId,
   searchPipeyardAccounts,
 } from "../lib/pipeyardAdmin";
+import { ObjectStorageService } from "../lib/objectStorage";
+import {
+  findPrivateCatalogConflicts,
+  remapPrivateCountLineReferences,
+  remapPrivatePhotoPaths,
+  uniquePrivatePhotoPaths,
+} from "../lib/pipeyardPrivateCopy";
 
 const router: IRouter = Router();
+const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function currentUserId(req: Request) {
@@ -186,6 +200,71 @@ async function requireRecordScope(
   }
   if (!(await authorizePipeyardOwner(req, res, ownerId))) return null;
   return { userId: ownerId, workspaceId: null };
+}
+
+type PrivateYardSnapshot = {
+  items: typeof yardItemsTable.$inferSelect[];
+  sessions: typeof countSessionsTable.$inferSelect[];
+  lines: typeof countLinesTable.$inferSelect[];
+  uploads: typeof imageUploadsTable.$inferSelect[];
+};
+
+class PrivateYardCopyError extends Error {
+  constructor(
+    readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnapshot> {
+  const [items, sessions] = await Promise.all([
+    db
+      .select()
+      .from(yardItemsTable)
+      .where(and(isNull(yardItemsTable.workspaceId), eq(yardItemsTable.userId, userId))),
+    db
+      .select()
+      .from(countSessionsTable)
+      .where(and(isNull(countSessionsTable.workspaceId), eq(countSessionsTable.userId, userId))),
+  ]);
+  const sessionIds = sessions.map((session) => session.id);
+  const photoPaths = [...new Set(items.flatMap((item) => item.images))];
+  const [lines, uploads] = await Promise.all([
+    sessionIds.length > 0
+      ? db
+          .select()
+          .from(countLinesTable)
+          .where(inArray(countLinesTable.sessionId, sessionIds))
+      : Promise.resolve([] as typeof countLinesTable.$inferSelect[]),
+    photoPaths.length > 0
+      ? db
+          .select()
+          .from(imageUploadsTable)
+          .where(
+            and(
+              isNull(imageUploadsTable.workspaceId),
+              eq(imageUploadsTable.userId, userId),
+              inArray(imageUploadsTable.objectPath, photoPaths),
+            ),
+          )
+      : Promise.resolve([] as typeof imageUploadsTable.$inferSelect[]),
+  ]);
+  return { items, sessions, lines, uploads };
+}
+
+function privateCopyResponse(
+  snapshot: Pick<PrivateYardSnapshot, "items" | "sessions" | "lines" | "uploads">,
+  imported: boolean,
+) {
+  return {
+    items: snapshot.items.length,
+    sessions: snapshot.sessions.length,
+    countLines: snapshot.lines.length,
+    photos: snapshot.uploads.length,
+    imported,
+  };
 }
 
 function workspaceParam(req: Request): string {
@@ -413,6 +492,202 @@ router.delete(
         ),
       );
     res.sendStatus(204);
+  },
+);
+
+router.get(
+  "/yard/workspaces/:workspaceId/private-copy",
+  async (req, res): Promise<void> => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const params = GetYardWorkspacePrivateCopyParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const role = await getWorkspaceRole(userId, params.data.workspaceId);
+    if (!role) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    if (role !== "owner") {
+      res.status(403).json({ error: "Only the workspace owner can copy a private yard" });
+      return;
+    }
+    const [existingImport] = await db
+      .select()
+      .from(yardWorkspacePrivateImportsTable)
+      .where(
+        and(
+          eq(yardWorkspacePrivateImportsTable.workspaceId, params.data.workspaceId),
+          eq(yardWorkspacePrivateImportsTable.sourceUserId, userId),
+        ),
+      )
+      .limit(1);
+    if (existingImport) {
+      res.json(
+        GetYardWorkspacePrivateCopyResponse.parse({
+          items: existingImport.itemCount,
+          sessions: existingImport.sessionCount,
+          countLines: existingImport.countLineCount,
+          photos: existingImport.photoCount,
+          imported: true,
+        }),
+      );
+      return;
+    }
+    const snapshot = await loadPrivateYardSnapshot(userId);
+    res.json(GetYardWorkspacePrivateCopyResponse.parse(privateCopyResponse(snapshot, false)));
+  },
+);
+
+router.post(
+  "/yard/workspaces/:workspaceId/private-copy",
+  async (req, res): Promise<void> => {
+    const userId = requireUserId(req, res);
+    if (!userId) return;
+    const params = CopyYardWorkspacePrivateDataParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const workspaceId = params.data.workspaceId;
+    const role = await getWorkspaceRole(userId, workspaceId);
+    if (!role) {
+      res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    if (role !== "owner") {
+      res.status(403).json({ error: "Only the workspace owner can copy a private yard" });
+      return;
+    }
+
+    const snapshot = await loadPrivateYardSnapshot(userId);
+    const sourcePhotoPaths = uniquePrivatePhotoPaths(snapshot.items);
+    const registeredPhotoPaths = new Set(snapshot.uploads.map((upload) => upload.objectPath));
+    if (sourcePhotoPaths.some((path) => !registeredPhotoPaths.has(path))) {
+      res.status(409).json({ error: "A private catalog photo is unavailable to copy." });
+      return;
+    }
+
+    const itemIds = new Map(snapshot.items.map((item) => [item.id, randomUUID()]));
+    const sessionIds = new Map(snapshot.sessions.map((session) => [session.id, randomUUID()]));
+    const copiedObjectPaths: string[] = [];
+    const imagePaths = new Map<string, string>();
+
+    try {
+      const result = await db.transaction(async (tx) => {
+        const [createdImport] = await tx
+          .insert(yardWorkspacePrivateImportsTable)
+          .values({
+            workspaceId,
+            sourceUserId: userId,
+            itemCount: snapshot.items.length,
+            sessionCount: snapshot.sessions.length,
+            countLineCount: snapshot.lines.length,
+            photoCount: snapshot.uploads.length,
+          })
+          .onConflictDoNothing()
+          .returning({ workspaceId: yardWorkspacePrivateImportsTable.workspaceId });
+        if (!createdImport) {
+          throw new PrivateYardCopyError(409, "This private yard has already been copied to this workspace.");
+        }
+
+        const workspaceItems = await tx
+          .select({ vendor: yardItemsTable.vendor, sku: yardItemsTable.sku })
+          .from(yardItemsTable)
+          .where(eq(yardItemsTable.workspaceId, workspaceId));
+        if (findPrivateCatalogConflicts(snapshot.items, workspaceItems).length > 0) {
+          throw new PrivateYardCopyError(
+            409,
+            "This workspace already has one or more matching vendor and SKU items. Resolve those catalog conflicts before copying.",
+          );
+        }
+
+        for (const upload of snapshot.uploads) {
+          const copiedPath = await objectStorageService.copyObjectEntity(upload.objectPath);
+          copiedObjectPaths.push(copiedPath);
+          imagePaths.set(upload.objectPath, copiedPath);
+        }
+
+        if (snapshot.items.length > 0) {
+          await tx.insert(yardItemsTable).values(
+            snapshot.items.map((item) => ({
+              id: itemIds.get(item.id)!,
+              userId,
+              workspaceId,
+              vendor: item.vendor,
+              sku: item.sku,
+              description: item.description,
+              expandedDescription: item.expandedDescription,
+              unitLength: item.unitLength,
+              liftSizes: item.liftSizes,
+              idNotes: item.idNotes,
+              images: remapPrivatePhotoPaths(item.images, imagePaths),
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt,
+            })),
+          );
+        }
+        if (snapshot.sessions.length > 0) {
+          await tx.insert(countSessionsTable).values(
+            snapshot.sessions.map((session) => ({
+              id: sessionIds.get(session.id)!,
+              userId,
+              workspaceId,
+              title: session.title,
+              status: session.status,
+              countDate: session.countDate,
+              createdAt: session.createdAt,
+              updatedAt: session.updatedAt,
+            })),
+          );
+        }
+        if (snapshot.lines.length > 0) {
+          const remappedReferences = remapPrivateCountLineReferences(
+            snapshot.lines,
+            sessionIds,
+            itemIds,
+          );
+          await tx.insert(countLinesTable).values(
+            snapshot.lines.map((line, index) => ({
+              ...remappedReferences[index],
+              primarySingles: line.primarySingles,
+              primaryBundleCount: line.primaryBundleCount,
+              primaryBundleSize: line.primaryBundleSize,
+              overstockSingles: line.overstockSingles,
+              overstockLifts: line.overstockLifts,
+              updatedAt: line.updatedAt,
+            })),
+          );
+        }
+        if (snapshot.uploads.length > 0) {
+          await tx.insert(imageUploadsTable).values(
+            snapshot.uploads.map((upload) => ({
+              objectPath: imagePaths.get(upload.objectPath)!,
+              userId,
+              workspaceId,
+              name: upload.name,
+              contentType: upload.contentType,
+              size: upload.size,
+              createdAt: upload.createdAt,
+            })),
+          );
+        }
+        return privateCopyResponse(snapshot, true);
+      });
+      res.json(CopyYardWorkspacePrivateDataResponse.parse(result));
+    } catch (error) {
+      await Promise.allSettled(
+        copiedObjectPaths.map((objectPath) => objectStorageService.deleteObjectEntity(objectPath)),
+      );
+      if (error instanceof PrivateYardCopyError) {
+        res.status(error.statusCode).json({ error: error.message });
+        return;
+      }
+      req.log.error({ err: error, workspaceId }, "Failed to copy private yard into workspace");
+      res.status(500).json({ error: "The private yard could not be copied. No source data was changed." });
+    }
   },
 );
 
