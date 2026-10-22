@@ -213,7 +213,7 @@ export function validateRegressionGuard(guard) {
       assertText(guard.followUp[field], `Deferred follow-up ${field}`);
     }
     throw new RegressionGuardError(
-      "Deferral admission is blocked: this project has no verified host route to confirm the follow-up is committed, in scope, and approved. Do not treat a local reference or proposed follow-up as verified.",
+      "Deferral admission is unsupported by this local declaration format: strings alone cannot establish an actual committed follow-up owning the recurrence and an applicable approved deferral. Deliver concrete coverage here or implement a separately authorized supported deferral route. No custom host integration is required for ordinary plans.",
     );
   } else {
     throw new RegressionGuardError(
@@ -259,7 +259,7 @@ export function renderRegressionGuardAnnouncement(guard) {
   } else if (guard.form === "excluded") {
     disposition = `excluded — ${line(guard.rationale)}`;
   } else {
-    disposition = "deferred — admission blocked pending host verification";
+    disposition = "deferred — unsupported by the current local declaration format";
   }
   return `[REGRESSION-GUARD] Classification: ${classification}. Guard: ${disposition}.`;
 }

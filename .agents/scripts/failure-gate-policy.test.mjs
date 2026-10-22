@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { localExecutionRevisions } from "../../scripts/failure-gate/run-tier.mjs";
 import {
   assertBoundTier,
   classifyFailure,
@@ -159,4 +162,33 @@ test("allows only the task's bound validation tier", () => {
     () => assertBoundTier("test-standard", "test-fast"),
     { code: "ERR_VALIDATION_TIER_MISMATCH" },
   );
+});
+
+test("current policy pin, application prompt and dispatch compatibility agree without changing prior snapshots", async () => {
+  const root = new URL("../../", import.meta.url);
+  const source = async (file) => readFile(new URL(file, root), "utf8");
+  const hash = (text) => createHash("sha256").update(text).digest("hex");
+  const base = ".agents/skills/failure-gate-unified/";
+  const manifest = JSON.parse(await source(`${base}PACKAGE-MANIFEST.json`));
+  for (const [file, metadata] of Object.entries(manifest.files)) {
+    const text = await source(`${base}${file}`);
+    assert.equal(hash(text), metadata.sha256, file);
+    assert.equal(Buffer.byteLength(text), metadata.bytes, file);
+  }
+  const current = manifest.files["SKILL.md"].sha256;
+  assert.ok(localExecutionRevisions.includes(current));
+  for (const old of [
+    "2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22",
+    "ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b",
+  ]) {
+    assert.equal(hash(await source(`docs/validation/failure-gate/contracts/${old}.md`)), old);
+    assert.ok(!localExecutionRevisions.includes(old), "pin update must not migrate historical execution policy");
+  }
+  for (const file of ["replit.md", "docs/validation/failure-gate/README.md"]) {
+    assert.ok((await source(file)).includes(current), file);
+  }
+  const skill = await source(`${base}SKILL.md`);
+  assert.match(skill, /Ordinary task approval authorizes/);
+  assert.match(skill, /Missing native integration alone does not block/);
+  assert.doesNotMatch(await source(`${base}application-prompt.txt`), /therefore blocks dispatch/);
 });

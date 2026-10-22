@@ -22,11 +22,14 @@ test("follow-up instructions preserve the dedicated API lifecycle and recovery r
     "up to 3", "automatic current-task parent linkage", "required `category`",
     "already lists downstream dependent tasks", "one-shot per assigned project task",
     "Never repeat it after uncertain or partial outcomes",
-    "complete exact host readback", "Associate returned references separately",
+    "reconcile uncertainty using available platform",
+    "unresolved outcomes are not success",
+    "no custom association",
     "system reminder explicitly offers it", "one call per offer",
     "markFollowUpTaskObsolete", "archived suggestions",
     "not `bulkCreateProjectTasks` or", "`createProjectTask`",
   ]) assert.ok(skill.includes(obligation), obligation);
+  assert.doesNotMatch(skill, /Associate returned references separately|complete exact host readback/);
 });
 
 test("follow-up instructions require scope-based guard review and post-Start preflight without invented authority", () => {

@@ -1,5 +1,4 @@
-// Coordination and evidence only. This module cannot dispatch a workload or
-// grant host admission. Production dispatch and fixture execution are separate.
+// Local coordination and evidence only, not native authorization authentication.
 import { randomUUID } from "node:crypto";
 import { mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
@@ -84,6 +83,23 @@ export async function persistResult(root, record, result, { updateRecord = false
   const evidenceDir = path.join(root, stateRoot, "evidence", record.id);
   await mkdir(evidenceDir, { recursive: true });
   const evidencePath = path.join(evidenceDir, `${Date.now()}-${randomUUID()}.json`);
+  let current;
+  let revisionError;
+  if (updateRecord) {
+    try {
+      current = await readSealedTask(root, record.id);
+      assertSameRevision(record, current.record);
+    } catch (error) {
+      revisionError = error;
+    }
+  }
+  const observed = revisionError ? {
+    ...result,
+    workloadOutcome: result.outcome,
+    outcome: "STALE_RESULT_BLOCKED",
+    completionState: "INCOMPLETE",
+    message: `Workload outcome ${result.outcome} cannot complete this task: ${revisionError.message}`,
+  } : result;
   const evidence = {
     taskId: record.id,
     planRevision: record.revision,
@@ -93,13 +109,16 @@ export async function persistResult(root, record, result, { updateRecord = false
     tier: record.validation.tier,
     workloadDefinition: record.validation.definition,
     command: record.validation.command,
-    ...result,
+    ...observed,
     finishedAt: new Date().toISOString(),
   };
   await atomicWrite(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`);
+  if (revisionError) {
+    revisionError.evidencePath = evidencePath;
+    revisionError.state = "INCOMPLETE";
+    throw revisionError;
+  }
   if (updateRecord) {
-    const current = await readSealedTask(root, record.id);
-    assertSameRevision(record, current.record);
     const nextRecord = {
       ...current.record,
       latestCompletionState: result.completionState,

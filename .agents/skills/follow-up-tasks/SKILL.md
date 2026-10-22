@@ -71,15 +71,15 @@ For every ordinary implementation follow-up in an adopting project:
    missing, contradictory, duplicate or placeholder declarations block publication.
    Never rewrite sealed plans or retrofit historical tasks to make admission pass.
 5. **Check the dedicated publication capability and complete batch.** Before the
-   one-shot call, verify its supported fields and payload limits, full current
-   readback and separate association route. Every ordinary item must be admitted;
+   one-shot call, verify its supported fields and payload limits. No custom
+   publication/readback/association or native-approval evidence is required.
+   Every ordinary item must be locally admitted;
    every complete payload must fit. Initial publication carries exact complete
    sealed content, permanent ID, revision/hash, tier and governing contracts using
    actual supported fields. Include retrieval context for the required
    requirement-to-delivery handoff. No unsupported fields, truncated contract,
    pointer-only substitute, placeholder task, fabricated native reference or
-   fallback to general task creation. Persist publication intent with expected
-   revision/context through the project's supported mechanism before the call.
+   fallback to general task creation. Keep the local sealed revision retrievable.
 6. **Refuse incomplete publication.** If any intended item lacks required
    admission or the required dedicated host capability, do not call the proposal
    API for that batch. Report the precise blocker in chat, not as a purported
@@ -106,12 +106,13 @@ skip the proposal call entirely.
 
 The API is **one-shot per assigned project task**, not per turn, feature or
 `markTaskComplete` cycle. Never repeat it after uncertain or partial outcomes.
-Retain attempts and reconcile each item using complete exact host readback,
-including project/task identity, content/revision, lifecycle, uniqueness, parent
-and category evidence. Associate returned references separately; do not reseal or
-treat creation as authorization. Missing, conflicting or ambiguous readback blocks
-association and execution; it does not justify another create. Do not manufacture
-host support with environment flags, fixture results or a general creation adapter.
+Retain observed attempts and reconcile uncertainty using available platform
+capabilities; unresolved outcomes are not success and do not justify another
+create. Preserve parent/category and duplicate-avoidance constraints. Do not
+reseal or treat creation as authorization. There is no custom association,
+readback or approval ceremony. Ordinary task approval authorizes the Agent,
+who remains responsible for cancellation and scope changes; local guards do not
+independently authenticate native state or intercept platform actions.
 
 If completing the same assigned task again, review existing suggestions and use
 `markFollowUpTaskObsolete` for genuinely stale ones; do not propose a second batch.

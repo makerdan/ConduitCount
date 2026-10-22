@@ -54,8 +54,10 @@ Provisioning and test-run checks alone do not establish pre-implementation cover
 Locate a genuine host hook or document the Agent-first cooperative preflight.
 Inspect the actual task scope, applicable contract and admitted revision. Prepare
 and, where authorized, apply supported amendments before implementation starts.
-Recheck current revision/identity/binding/approval at implementation dispatch using
-the host's supported concurrency mechanism. A mutable native task description is
+Recheck current local revision/identity/binding at implementation dispatch using
+the project's supported coordination. Ordinary approval and native cancellation/
+scope compliance remain the executing Agent's responsibility; no independent
+native-approval evidence or custom host integration is required. A mutable native task description is
 not proof that a sealed local record was updated.
 
 If a missing declaration is discovered mid-task, pause affected implementation,

@@ -8,11 +8,14 @@ Each admitted task retains the exact skill revision it was sealed under in
 `docs/validation/failure-gate/contracts/`.
 
 The current contract revision is
-`ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b`. The
-previous canonical revision remains an immutable exact snapshot at
+`1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`. The
+immediately prior canonical revision remains byte-identical at
+`contracts/ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b.md`;
+the older snapshot also remains at
 `contracts/2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22.md`.
 There are no project-specific template or preflight compatibility mappings;
-the current revision and its local/cooperative/blocked capability mapping are
+the runner's explicit `localExecutionRevisions` compatibility mapping and its
+local/cooperative capability boundaries are
 documented here. Pin updates must preserve the old snapshot and existing task
 records, and do not prove that host instructions or runtime behavior were
 updated elsewhere.
@@ -35,7 +38,7 @@ updated elsewhere.
   `node scripts/failure-gate/guard-plan.mjs <task-id>`
 - Amend an authorized plan revision:
   `node scripts/failure-gate/amend-plan.mjs <task-id> --reason "..." --tier test-standard-plus --why "...coverage rationale..."`
-- Check local admission context (host dispatch is currently blocked):
+- Execute the sealed plan's assigned workload with local context:
   `TASK_ID=<task-id> TASK_PLAN_FILE=.local/tasks/<task-id>.md node scripts/failure-gate/run-tier.mjs <task-id> --tier test-standard`
 
 Use `--baseline ignored:<entry-id>` or `--baseline owned:<entry-id>` for each
@@ -97,30 +100,38 @@ The runner enforces the recorded tier, plan digest, sealed admission metadata,
 matching local-plan copy, canonical revision snapshot, current tier workload,
 baseline catalog, timeout, task ID/plan context, and single-flight lock in its
 project-owned checks. Both the exported `runTaskTier()` and executable CLI check
-the sealed plan and caller context, then refuse dispatch because this repository has no verified host interface
-for fresh task lifecycle, native revision, authorization, or association. It
-does not start a workload or claim runtime acceptance. Neither entry point imports
-a workload spawner or accepts a host adapter, fixture switch, environment override
-or local admission receipt. They share the same admission function.
+the sealed plan and caller context, then execute exactly the bound workload under
+the current cooperative policy. No custom host integration, receipt, signature,
+approval evidence, environment opt-in or association is required. Neither entry
+point accepts injected host adapters or fixture hooks. CLI success is zero only
+for an observed PASS; failures, interruption and blockers are nonzero.
 
 `runner-state.mjs` provides only coordination, revision comparison, context
-inspection and evidence persistence; it cannot spawn a workload or grant host
-admission. The runner re-reads the sealed revision after acquiring the shared
+inspection and evidence persistence; it cannot authenticate native task approval.
+The runner re-reads the sealed revision after acquiring the shared
 task lock and again at the dispatch boundary. A changed revision is rejected,
 not silently substituted. Evidence persistence re-reads the current record and
 refuses stale writes; the supported lock coordinates amendments and result writes.
 This is cooperative filesystem coordination, not distributed or editor interception.
 
-The only workload spawner is the explicitly separate maintenance harness at
-`scripts/failure-gate/testing/fixture-runner.mjs`. Its roots must be disposable
+`workload.mjs` supervises Linux process groups with the sealed timeout, TERM/KILL
+cleanup and bounded observation. Parent signals and workload signals cannot PASS.
+Descendants left after parent exit are cleaned up and reported INCOMPLETE, even
+if the parent returned zero. Cleanup is completed before releasing the lock and
+persisting a result. This is not containment of hostile descendants that deliberately
+escape the process group (for example by setsid), or uninterruptible kernel I/O.
+
+The separate maintenance harness at
+`scripts/failure-gate/testing/fixture-runner.mjs` shares the process supervisor,
+but is never imported by production dispatch. Its roots must be disposable
 temporary directories freshly allocated by that module in the same process;
 existing project paths cannot be adopted. Its results, evidence and run entries
 carry `fixtureOnly: true`. The harness is not a security sandbox for arbitrary
-code, is never imported by production dispatch, and does not provide fake host
-authorization or a live tier PASS. Fixture hooks model coordination gaps only in
-that harness. There is no retry, filtered or diagnostic production dispatch route.
-A required native task run is therefore
-`BLOCKED` until a verified host route exists.
+code and does not provide fake host authorization or a live application-tier PASS.
+Fixture hooks model coordination gaps only in that harness. Tests also exercise
+both unmodified production routes in disposable projects, without fixture hooks.
+Those observations are maintenance evidence, not a live application-tier PASS.
+There is no filtered or diagnostic production dispatch route.
 
 If a run reports an existing lock, inspect the task ID and PID in
 `.local/failure-gate/locks/<task-id>.lock`. Do not remove it while that process
@@ -133,30 +144,24 @@ environment-local working copy/archive and must not be bulk-committed.
 
 ## Enforcement boundary
 
-This repository has no supported host hook for Replit's native Start button or
-arbitrary Agent file edits, and no executable interface for native task
-creation, full-record readback, separate revision-aware association, native
-amendment, or fresh lifecycle/authorization checks. The project task view and
-assignment context are not callable readback or approval APIs. The local
-provisioner, seal, plan guard, and tier lock protect only project-owned records.
-The Agent-first inspection of scope, lifecycle, authorization, and visible plan
-revision is cooperative guidance, not platform enforcement. Since a local CLI
-cannot establish fresh trusted host evidence, the supported `run-tier.mjs` CLI
-must refuse rather than treat local state or caller-provided values as approval.
+Ordinary native task approval authorizes the Agent's work. The Agent respects
+cancellation, scope and approval changes. Local guards validate sealed plans and
+supervise the assigned workload; they do not independently verify native task
+state, intercept Start, arbitrary edits or platform completion. A plan guard PASS
+is not implementation approval or test success. Missing native integration alone
+does not block current-contract publication or execution.
 
-Ordinary native publication is blocked until a verified interface supports
-complete sealed payload delivery, exact full readback, separate association,
-and restart-safe reconciliation of uncertain writes. Do not publish a
-placeholder, substitute an ordinary task for a dedicated follow-up, retry an
-uncertain create, issue a replacement identity, or claim association from a
-local file. The owner action to unblock this path is to provide a supported,
-executable host interface for publication, complete readback, separate
-association and fresh lifecycle/authorization checks; do not infer or invent
-one. The dedicated follow-up proposal callback is a separate route with
-its own parent, category, deduplication, one-shot, and batch rules; it does not
-provide sealed-plan readback or Unified association. Use that route only when
-its actual instructions require a proposal, and report gate admission or
-association as blocked when the required evidence cannot be obtained.
+Use actual supported publication routes and payload limits, without custom
+publication/readback/association requirements. Preserve dedicated follow-up
+parent/category, duplicate avoidance, one-shot/batch and uncertainty constraints.
+Do not blindly repeat uncertain writes or fabricate platform references.
+
+The owner's policy cutover is deliberate gate maintenance, not an environment
+override or fixture bypass. The runner explicitly recognizes the new contract
+revision for cooperative local dispatch. Historical seals remain under their
+original rules, and an unmapped or prior revision cannot acquire new execution
+rights from a pin update alone. Use an authorized supported skill-revision
+amendment to adopt the new contract; do not rewrite old records or results.
 
 Native task references are not Unified IDs. Existing native tasks, local task
 records, tombstones, bindings, and validation evidence are never retroactively
@@ -181,12 +186,16 @@ timeout --signal=TERM --kill-after=5s 90s \
 # Inspect the exit status and retained output; a timeout is not PASS.
 ```
 
-The local admission repair's requirement map, adoption evidence, negative controls
-and observed maintenance outcome are in
+The earlier local admission repair's historical requirement map, adoption evidence,
+negative controls and then-observed maintenance outcome are in
 `docs/validation/regression-guard/local-admission-handoff.md`.
+That report describes the prior contract, not current dispatch instructions.
+The current policy delta, production-route evidence and limitations are in
+[`host-admission-removal-handoff.md`](host-admission-removal-handoff.md).
 
 The registered `test-standard-plus` workload remains `pnpm run build`. A run
 performed as owner-directed gate maintenance is a separate workspace
-maintenance check, not a Failure Gate tier PASS. Runtime acceptance remains
-blocked where host lifecycle, authorization, publication, or dispatch evidence
-is unavailable.
+maintenance check, not a Failure Gate tier PASS. This workload does not cover the
+behavioral, persistence or upload-security regressions promised by the counting
+task. That task's native description is not a sealed local plan. Removing this
+host blocker neither prepares that plan nor supplies adequate coverage or a PASS.

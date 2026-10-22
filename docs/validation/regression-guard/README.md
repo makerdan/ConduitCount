@@ -64,7 +64,7 @@ Other input forms:
 | `not-applicable` | `naBasis`, `whyNA`, `evidence`, `alternatives`, `residualRisk` |
 | `self-satisfying` | `testLocation`, `case`, `assertion`; classification is only `pure-test-only` |
 | `excluded` | No additional fields; only wholly excluded classifications |
-| `deferred` | Concrete `risks` and `followUp` details; **blocked here** without verified host readback of committed scope and approval |
+| `deferred` | Concrete `risks` and `followUp` details; **unsupported by this local declaration format**, which cannot establish committed ownership/approved deferral from strings alone. Deliver coverage or separately authorize a supported route; no native integration requirement for ordinary covered plans. |
 
 N/A bases are `genuine-real-timing-concurrency`, `unmockable-external-service`,
 `pure-visual-no-automation`, and `entirely-removed-feature`. Surviving removal
@@ -84,7 +84,7 @@ dependent record. Never add a native numeric reference as a fabricated Unified I
 | `new-plan.mjs` / `provisionTask` | Shared input validation before reservation and publication, sealed declaration/revision |
 | `amend-plan.mjs` / `amendTask` | Shared candidate validation, explicit scope reassessment, locked revision and old/new history |
 | `guard-plan.mjs` / `readSealedTask` | Applicable declaration, exact section/metadata, seal, plan and tier checks; no plan rewriting |
-| `run-tier.mjs` / `runTaskTier` | Same admission checks, then native dispatch **BLOCKED** for missing genuine host interface |
+| `run-tier.mjs` / `runTaskTier` | Same local admission checks, then bounded assigned-workload dispatch under the current cooperative policy; no custom host evidence required |
 | Executing Agent | Semantic scope/coverage review, first-action and mid-task preflight, delivery handoff |
 
 Editors, arbitrary scripts and Replit platform completion are not intercepted.

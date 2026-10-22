@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  link,
   mkdir,
   open,
   readFile,
@@ -408,14 +409,19 @@ async function persistContractSnapshot(root, skillHash, skill) {
   const contractDir = path.join(root, stateRoot, "contracts");
   await mkdir(contractDir, { recursive: true });
   const contractPath = path.join(contractDir, `${skillHash}.md`);
+  // Publish complete bytes atomically without replacing any existing snapshot.
+  // An exclusive destination open exposes an empty/partial file to concurrent
+  // provisioners, which can otherwise misclassify it as a historical collision.
+  const temporaryPath = `${contractPath}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    const handle = await open(contractPath, "wx", 0o644);
+    const handle = await open(temporaryPath, "wx", 0o644);
     try {
       await handle.writeFile(skill);
       await handle.sync();
     } finally {
       await handle.close();
     }
+    await link(temporaryPath, contractPath);
   } catch (error) {
     if (error.code !== "EEXIST") {
       throw new GateError(
@@ -432,6 +438,10 @@ async function persistContractSnapshot(root, skillHash, skill) {
         `Historical skill revision collision at ${contractPath}. Restore the exact canonical content; do not overwrite the recorded revision.`,
       );
     }
+  } finally {
+    await unlink(temporaryPath).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
   }
 }
 

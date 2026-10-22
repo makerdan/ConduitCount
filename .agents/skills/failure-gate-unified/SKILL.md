@@ -198,8 +198,8 @@ sequence.
 3. **Provision and bind safely.** Use the verified project script to mint the
    unique ID and generate its plan/stubs with exactly one selected tier bound
    through the supported mechanism. Do not fabricate an ID or binding.
-   A native host reference that does not yet exist is not a provisioning
-   prerequisite. Keep permanent local identity separate from later host association.
+    Native references and custom host evidence are not provisioning prerequisites.
+    Keep permanent local identity separate from the platform's task reference.
 4. **Complete baseline declarations.** Include the following section in every plan,
    including when no failures are known:
 
@@ -237,35 +237,25 @@ Every plan must include this section, naming exactly one authorized tier:
 Replace `test-standard` with the chosen registered tier. Keep the rationale
 specific to the task.
 
-### Initial publication and separate association
+### Publication and ordinary authorization
 
-The order is preparation, permanent allocation, single-tier binding, complete
-declarations, sealing and local guards, initial native publication, separate
-association, applicable authorization, then execution preflight. Follow actual
-project entry points, not a universal API schema.
+Prepare, allocate, bind, complete, seal and locally guard the plan before
+publication. Use the platform's actual supported route and payload limits.
+Retain complete local sealed content and revision context for execution and
+handoff; native task descriptions are not themselves local seals.
 
-- Inspect the supported publication route and its payload/size limits before
-  attempting creation. Initial publication must carry the admitted identity,
-  exact complete sealed content, revision/hash, tier and governing contract.
-  Do not fabricate a native reference or approval, publish a placeholder first,
-  truncate a contract, or substitute an unsupported route when delivery cannot fit.
-- Persist publication intent with expected revision/context before the
-  non-transactional host create. Creation is not authorization. Read the returned
-  reference from the actual host and obtain complete current readback, checking
-  project/task identity, exact title/content, revision, lifecycle and uniqueness
-  against retained associations. Search snippets and local exports are not readback.
-- Associate separately from the immutable specification and seal. Identical
-  association is idempotent; stale expected context, conflicting identities and
-  references already associated elsewhere must refuse. Association must not
-  silently reseal or approve. Revision-aware amendments retain the same identity:
-  use supported amendment, host update/readback and re-admission, not a second task.
-- A lost response, partial batch or interrupted create has an uncertain outcome.
-  Retain reservations and attempts across restart; do not blindly create again,
-  allocate replacements or permit execution. Discover candidates using retained
-  admitted IDs, then fetch full matching host records. Recover only an unambiguous
-  exact association; absent, multiple or incomplete evidence means stop and report
-  the unresolved outcome. A crash before create is not proof it is safe to retry.
-  Preserve registry history and existing quiescence/recovery protections.
+Ordinary task approval authorizes the executing Agent's work. The Agent must
+respect native cancellation, approval and scope changes. The local gate does
+not independently authenticate native task state or intercept platform actions.
+There is no custom host-admission, publication-intent, full-readback, association,
+approval-evidence, receipt, signature, registry or environment opt-in requirement.
+Missing native integration alone does not block publication or local dispatch.
+Local JSON and a guard PASS establish neither approval nor test success.
+
+Do not invent unsupported API fields, publish incomplete plans, truncate required
+payloads, fabricate references, or blindly repeat uncertain writes. Preserve
+consumed identities and observed attempts; reconcile uncertainty using available
+platform capabilities and report unresolved outcomes without assuming success.
 
 ### Follow-up compatibility in adopting projects
 
@@ -276,27 +266,24 @@ Inspect the host's dedicated follow-up instructions, actual capabilities and
 limits. Keep its required route, parent linkage, categories, duplicate avoidance,
 one-shot/batch limits and standalone-session restrictions.
 
-Admit every ordinary item before a batch call; check every complete payload fits
-before committing attempts and invoking the host once. Associate returned
-references only after complete exact readback, including applicable parent/category
-evidence. Partial or uncertain batches require per-item reconciliation without
-repeating the one-shot call. A general creation adapter does not establish support
-for the dedicated follow-up API. Missing capabilities or oversized sealed payloads
-block publication: report the specific limitation, do not invent fields, truncate
-content, use a pointer instead of required sealed bytes, or fall back to ordinary
-task creation. Distinguish disposable fake-host coverage and cooperative
-instruction from executable integration and live-host proof.
+Admit every ordinary item before a batch call and check each complete supported
+payload fits. Include complete admitted content and retrieval context in the
+supported description. Partial or uncertain batches require per-item
+reconciliation without repeating the one-shot call. Missing the actual dedicated
+route or exceeding its real payload limits blocks that batch; absence of custom
+readback/association integration does not. Do not invent fields, truncate required
+content, or fall back to ordinary task creation. Platform constraints remain
+independent of local plan guards.
 
 ## Approval, revisions and amendments
 
-A guard PASS establishes plan validity, not permission to implement. Before
-implementation, verify the project's supported approval policy is satisfied
-for this task and identifiable sealed plan revision. Valid prior authorization
-may suffice when it actually covers that scope and revision; do not invent a
-universal extra owner click, approval service, signature, or receipt format.
+A guard PASS establishes plan validity, not permission to implement. Ordinary
+task approval remains the authorization for the Agent's work on the covered
+scope and revision. The Agent respects that boundary; the gate does not require
+independent native-approval evidence or a second approval mechanism.
 
-Use the host's supported revision/seal mechanism to keep the task ID, plan
-contents, binding and approval evidence consistent. A path or mutable title
+Use the project's supported local revision/seal mechanism to keep task ID, plan
+contents and binding consistent with the authorized scope. A path or mutable title
 alone is not a revision. Material scope, validation or baseline-ownership
 changes require a supported amendment, an updated seal and guard result.
 Obtain renewed approval when the change exceeds or invalidates the existing
@@ -318,8 +305,8 @@ Read-only inspection and supported plan preparation may precede admission;
 application edits, migrations, provider calls and validation workloads may not.
 Starting a native task or changing its visible description is not gate admission.
 
-Inspect actual scope, governing contract and plan revision, eligibility, baseline
-declarations, one adequate registered tier and its workload, approval evidence,
+Inspect actual scope, governing contract and local plan revision, baseline
+declarations, one adequate registered tier and its workload, ordinary authorization,
 and Regression Guard applicability/declaration when adopted. Reuse valid plans;
 do not amend just to produce a new revision or demand redundant tests.
 
@@ -330,7 +317,7 @@ drafts through provisioning. For an existing sealed task, apply a candidate thro
 the supported amendment/reseal/binding route when existing authorization covers the
 scope and identifiable revision under project policy. Ask only for genuinely
 uncovered decisions; do not infer that Start universally approves changed scope.
-Record amendment rationale and approval applicability, then rerun admission.
+Record amendment rationale and authorization applicability, then rerun local guards.
 
 An active task's native Plan may be editable where the host supports it. Keep that
 dispatch description and the authoritative local sealed plan consistent through
@@ -345,22 +332,20 @@ quiescence or use its supported authorized cancellation route. Do not stop unrel
 work. A later amendment cannot retroactively authorize edits or certify old results.
 Assess already-made changes against the approved scope and rerun affected checks.
 
-Immediately before implementation dispatch, establish agreement among the current
-task, admitted plan revision, binding, lifecycle and approval evidence using the
-host's supported revision/concurrency checks. Reject stale context rather than
+Immediately before local dispatch, establish agreement among task context,
+sealed plan revision and binding using the project's local coordination checks.
+The Agent remains responsible for native cancellation and scope changes.
+Reject stale local context rather than
 silently continuing after another amendment. Admission remains read-only on sealed
 plans; preparation/amendment is a separate explicit operation with recorded results.
 
 Document actual enforcement coverage. A local runner can deny its own dispatch;
 it does not thereby intercept Replit's Start button or all Agent file edits.
 An Agent-first preflight is cooperative instruction, not platform interception.
-Supported host-enabled dispatch must obtain fresh applicable host lifecycle and
-authorization evidence and recheck local admission before work. A JSON-only CLI
-without those capabilities must refuse; an Agent's earlier inspection or a local
-context file cannot manufacture trusted callbacks or approval receipts. If the
-required execution route is unavailable, report BLOCKED, not runtime acceptance.
-Recheck after coordination gaps; do not claim atomic host/editor interception
-unless the actual host provides and enforces it.
+The documented CLI and exported runner execute a locally valid plan's bound
+workload without custom native evidence. Recheck local revision and context after
+coordination gaps. Never claim atomic host/editor interception or native approval
+authentication from these checks.
 If a supported amendment route is missing, report the exact prerequisite and use
 owner-directed gate repair where applicable—not in-place edits, invented authority
 or a blanket new reviewer/bootstrap requirement. Preserve historical contracts;
@@ -377,17 +362,16 @@ export TASK_PLAN_FILE=.local/tasks/<task-id>.md
 
 Follow the project's documented invocation for the bound validation tier.
 At admission, require agreement among the task ID, supplied plan, current
-sealed/admitted revision, registered tier and applicable approval evidence.
+sealed revision and registered tier.
 Reject mismatched or stale context before workload execution. Use the host's
-actual context requirements; setting `TASK_PLAN_FILE` alone is not proof that
+local context requirements; setting `TASK_PLAN_FILE` alone is not proof that
 these checks passed. Do not execute a plan for one ID using another ID's binding.
 
-Check current task eligibility under the host's supported lifecycle before
-implementation or validation. Cancellation, supersession or closure must not
-silently retain permission for ordinary execution. Historical revalidation may
-use an explicitly authorized supported route without reopening the task or
-reassigning its ID. Do not impose universal lifecycle labels or a new approval
-step when existing authorization already covers that operation.
+The executing Agent must respect cancellation, supersession, closure and changed
+scope before implementation or validation. The local gate does not independently
+check native lifecycle. Historical revalidation still needs applicable
+authorization and the original governing rules or a supported amendment; never
+silently move historical seals to the current policy.
 
 - **Tier lock:** A top-level tier invocation that does not match the ID's bound
   tier must be blocked immediately. Supported workload steps supervised by that

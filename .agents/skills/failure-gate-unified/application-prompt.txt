@@ -11,18 +11,17 @@ scope, baseline, skill-revision, or tier changes only through
 `scripts/failure-gate/amend-plan.mjs`, after confirming the applicable approval
 policy covers the scope and revision.
 
-Before implementation or validation, perform an Agent-first preflight of the
-current native task lifecycle, authorization, plan revision, and local sealed
-plan. This is cooperative guidance, not platform interception. Do not treat
-caller-supplied environment variables or local records as host authorization.
-This repository has no verified native publication, full-record readback,
-separate association, amendment, or dispatch interface. The `run-tier.mjs` CLI
-therefore blocks dispatch after local checks; report the exact host capability
-as BLOCKED rather than claiming runtime acceptance.
+Before implementation or validation, perform an Agent-first preflight of scope,
+ordinary task authorization and the current local sealed plan/revision. Respect
+native cancellation and scope changes. This is cooperative guidance, not platform
+interception or independent authentication of native task state. Both run-tier.mjs
+and runTaskTier execute the validated bound workload without custom host admission,
+native approval evidence, publication/readback/association integration, receipts,
+signatures, environment opt-ins or another approval authority. A local guard PASS
+proves neither implementation approval nor successful tests.
 
 Use only the actual dedicated follow-up proposal route and its documented
-limits; it is not a substitute for ordinary task publication or sealed-plan
-readback. Do not retry uncertain writes, mint replacement identities, or
+limits. Do not blindly retry uncertain writes, mint replacement identities, or
 retrofit historical native tasks. Preserve exact contract snapshots and keep
 `.local/tasks/` environment-local. Do not call gate-maintenance checks an
 ordinary tier PASS.

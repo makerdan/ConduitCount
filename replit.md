@@ -47,23 +47,26 @@ timeout as passing, or commit `.local/tasks/` archive state. These local checks
 do not intercept Replit's native Start control or arbitrary Agent edits.
 
 The current canonical contract pin is
-`ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b`; preserve
+`1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`; preserve
 the previous exact snapshot and all historical records when updating it. Before
 implementation or validation, inspect the current native task lifecycle,
 authorization, visible plan revision, and local sealed plan. This Agent-first
-preflight is cooperative, not a host hook. This project has no verified native
-task publication/full-readback/association/amendment or dispatch interface.
-Accordingly, both the `run-tier.mjs` CLI and exported `runTaskTier()` refuse host
-dispatch after checking the local plan and task context under revision-aware
-coordination; report host-dependent execution as `BLOCKED`. The separate
+preflight is cooperative, not a host hook. Ordinary task approval authorizes the
+Agent's work; the Agent must respect cancellation and scope changes. There is no
+custom host-admission, publication/readback/association or native-approval evidence
+requirement. Both the CLI and exported `runTaskTier()` execute the validated
+bound workload under revision-aware local coordination, timeout and process-group
+cleanup. They do not authenticate native state or intercept platform actions.
+Historical seals retain their original rules until supported authorized amendment.
+The separate
 `scripts/failure-gate/testing/fixture-runner.mjs` can execute only in its freshly
 allocated disposable roots, labels all results `fixtureOnly`, and is not a host
 adapter. Regression Guard declarations are required provisioning inputs;
 `docs/validation/regression-guard/cutover.json` records the installed adoption.
 Unknown history blocks only dependent records, not unrelated current preparation.
 Do not treat
-local JSON, caller-provided environment variables, task proposals, or
-maintenance checks as native authorization, full readback, association, or a
+local JSON, a plan guard PASS, caller-provided environment variables, proposals, or
+maintenance checks as implementation approval or a
 Failure Gate tier PASS. Use the dedicated follow-up proposal route only under
 its own instructions and limits; it is not ordinary task publication. Never
 blindly retry uncertain writes or retrofit historical native tasks.
@@ -76,9 +79,8 @@ It adds Failure Gate Unified admission and applicable Regression Guard coverage
 **before** the dedicated proposal call displays tasks to the user. Preserve the
 platform route, parent linkage, categories, duplicate avoidance and one-shot/
 standalone limits. Do not publish incomplete tasks and promise to add guards later.
-Missing complete sealed-payload publication, full readback or separate association
-capability blocks the ordinary suggestion batch; report the specific blocker
-without bypassing it through a general creation API.
+The actual dedicated route and payload limits remain required; custom publication,
+full-readback, association or native-approval evidence integration is not required.
 
 The executing Agent must then perform first-action preflight after Start before
 implementation, even when proposal-time checks passed. Recheck current scope,
@@ -104,9 +106,11 @@ delivery must identify the actual case and observed assertion.
 New local plans require `--regression-guard` JSON. Qualifying plans contain exactly
 one `## Regression Guard` section: normal coverage, a factually supported permitted
 N/A, or genuinely pure-test-only self-satisfaction. Wholly excluded work records
-its classification/rationale without that section. Deferral is blocked while
-committed follow-up scope and approval cannot be verified through a genuine host
-interface; a pasted reference or approval claim cannot waive coverage.
+its classification/rationale without that section. This local declaration format
+does not support admitting deferrals from strings alone: a pasted reference or
+approval claim cannot waive coverage. Deliver the guard here or use separately
+authorized maintenance to implement a supported deferral route. This is not a
+native integration prerequisite for ordinary covered plans.
 
 Automatically prepare missing declarations through the supported creation or
 amendment route where existing authorization covers the scope. Scope-changing

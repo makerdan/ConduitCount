@@ -2,6 +2,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GateError, readSealedTask } from "./core.mjs";
+import { runBoundWorkload } from "./workload.mjs";
 import {
   acquireTaskLock,
   assertSameRevision,
@@ -10,10 +11,13 @@ import {
   persistResult,
 } from "./runner-state.mjs";
 
-// The exported route and CLI have exactly the same admission. There is no
-// injected adapter, environment override, local receipt, or fixture flag.
-// No production workload primitive is reachable until a genuine supported
-// host interface is implemented and reviewed in separately authorized work.
+// Compatibility mapping, not approval evidence. Historical seals are not
+// silently migrated when the canonical pin changes.
+export const localExecutionRevisions = Object.freeze([
+  "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+]);
+
+// The exported route and CLI have identical local guards, with no injection API.
 export async function runTaskTier(root, id, tier) {
   const inspected = await readSealedTask(root, id);
   let release;
@@ -31,13 +35,27 @@ export async function runTaskTier(root, id, tier) {
       // Re-establish local admission immediately at the dispatch boundary.
       const dispatch = await readSealedTask(root, id);
       assertSameRevision(current.record, dispatch.record);
-      result = blockedResult(
-        "HOST_ADMISSION_UNAVAILABLE",
-        `Host task dispatch BLOCKED for ${id}: no verified host interface is available to confirm the current task lifecycle, authorization, native revision, or association. The local sealed-plan checks do not provide that evidence; no validation workload was started.`,
-      );
+      result = checkTaskContext(root, id, tier, dispatch.record);
+      if (!result && !localExecutionRevisions.includes(dispatch.record.skillRevision)) {
+        result = blockedResult(
+          "HISTORICAL_POLICY_BLOCKED",
+          `Revision ${dispatch.record.skillRevision} retains its original governing rules, not the cooperative local execution policy. Use a supported authorized skill-revision amendment before dispatch under the new policy.`,
+        );
+      }
+      if (!result) result = await runBoundWorkload(root, dispatch.record);
     }
-    // Admission denial is evidence, not a new task completion or tier result.
-    return { result, evidencePath: await persistResult(root, current.record, result) };
+    return {
+      result,
+      evidencePath: await persistResult(root, current.record, result, {
+        updateRecord: result.cleanupConfirmed !== undefined,
+      }),
+    };
+  } catch (error) {
+    if (!error.evidencePath) {
+      const result = blockedResult("LOCAL_ADMISSION_BLOCKED", error.message);
+      await persistResult(root, inspected.record, result);
+    }
+    throw error;
   } finally {
     await release();
   }
@@ -52,7 +70,8 @@ async function main() {
   }
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const { result } = await runTaskTier(root, args[0], args[2]);
-  throw new GateError(result.message);
+  console.log(`Failure Gate execution ${result.completionState}: ${result.message}`);
+  if (result.completionState !== "PASS") process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
