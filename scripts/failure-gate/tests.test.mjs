@@ -157,6 +157,22 @@ test("a missing or malformed baseline never passes as an empty catalog", async (
   await assert.rejects(readContract(root), /failure baseline catalog unavailable/);
   await writeFile(baseline, "{");
   await assert.rejects(readContract(root), /failure baseline catalog is malformed/);
+  await writeFile(
+    baseline,
+    JSON.stringify({
+      schemaVersion: 1,
+      entries: [
+        {
+          id: " ",
+          suite: "example suite",
+          test: "example test",
+          signature: "example failure",
+          status: "ignored",
+        },
+      ],
+    }),
+  );
+  await assert.rejects(readContract(root), /non-empty id, suite, test, signature/);
 });
 
 test("provisioning atomically reserves a UUID and seals one bound tier", async (t) => {
@@ -384,6 +400,19 @@ test("exact baseline declarations are sealed and stale catalog identity is rejec
     readSealedTask(root, created.id),
     /exact suite, test, and signature|changed after task/,
   );
+  await assert.rejects(
+    amendTask(root, created.id, {
+      reason: "Reinspect the changed failure signature.",
+    }),
+    /changed or disappeared.*explicit --baseline decisions/,
+  );
+  const amendment = await amendTask(root, created.id, {
+    reason: "Reinspect and accept the updated failure signature.",
+    baselineDeclarations: ["ignored:known-1"],
+  });
+  assert.equal(amendment.revision, 2);
+  const amended = await readSealedTask(root, created.id);
+  assert.match(amended.plan, /signature: `changed failure`/);
 });
 
 test("edited sealed plans are blocked before execution", async (t) => {
@@ -552,6 +581,39 @@ test("amendments preserve old plan, binding, evidence, and rationale", async (t)
     "test-standard-plus",
   );
   assert.equal(amendedRun.result.completionState, "PASS");
+});
+
+test("a changed bound workload blocks use until it is amended with fresh rationale", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput());
+  const tiersPath = path.join(root, "docs/validation/tiers.json");
+  const tiers = JSON.parse(await readFile(tiersPath, "utf8"));
+  tiers.tiers["test-standard"].coverage =
+    "Updated standard coverage requires a new plan assessment.";
+  await writeFile(tiersPath, JSON.stringify(tiers));
+
+  await assert.rejects(
+    readSealedTask(root, created.id),
+    /bound tier workload.*differs from the current tier catalog/,
+  );
+  await assert.rejects(
+    amendTask(root, created.id, {
+      reason: "Reassess the registered standard workload.",
+    }),
+    /requires a new --why rationale/,
+  );
+
+  const amendment = await amendTask(root, created.id, {
+    reason: "Reassess and bind the revised standard workload.",
+    why: "The current full-workspace typecheck still covers the task's changed scope.",
+  });
+  assert.equal(amendment.revision, 2);
+  const current = await readSealedTask(root, created.id);
+  assert.equal(current.record.revision, 2);
+  assert.equal(
+    current.record.validation.coverage,
+    tiers.tiers["test-standard"].coverage,
+  );
 });
 
 test("an amendment cannot change a task while its validation lock is active", async (t) => {

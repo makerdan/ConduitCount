@@ -46,18 +46,23 @@ The tier catalog is based on existing workspace scripts, not tier names:
 
 Choose the lightest tier that adequately covers the task. `amend-plan.mjs`
 creates a new sealed revision for authorized scope, baseline, skill-revision, or
-tier changes. A tier change requires a new coverage rationale; the tool records
-the old/new workloads, plan digests, baseline declarations, and reason while
-preserving the prior sealed record and evidence. It blocks while validation is
-running. Before amending, the executing agent must confirm the task's actual
-approval policy covers the amended scope and identifiable revision; the local
-script cannot verify Replit task approval or arbitrary edits.
+tier changes. Before execution, the guard compares the sealed workload with the
+currently registered command, timeout, definition, and coverage. A workload
+change blocks use until a new revision reassesses it with a fresh `--why`
+rationale. A declared baseline whose exact suite, test, or signature changed or
+disappeared also requires explicit `--baseline` decisions; old declarations are
+not silently rebound to new failures. The tool records old/new workloads, plan
+digests, baseline declarations, and reason while preserving the prior sealed
+record and evidence. It blocks while validation is running. Before amending, the
+executing agent must confirm the task's actual approval policy covers the
+amended scope and identifiable revision; the local script cannot verify Replit
+task approval or arbitrary edits.
 
 The runner enforces the recorded tier, plan digest, sealed admission metadata,
-matching local-plan copy, canonical revision snapshot, baseline catalog,
-timeout, task ID/plan context, and single-flight lock in its project-owned
-runner logic. The executable CLI first checks the sealed plan and caller context,
-then refuses dispatch because this repository has no verified host interface
+matching local-plan copy, canonical revision snapshot, current tier workload,
+baseline catalog, timeout, task ID/plan context, and single-flight lock in its
+project-owned runner logic. The executable CLI first checks the sealed plan and
+caller context, then refuses dispatch because this repository has no verified host interface
 for fresh task lifecycle, native revision, authorization, or association. It
 does not start a workload or claim runtime acceptance. The internal runner
 function is exercised only by bounded isolated maintenance fixtures; its test

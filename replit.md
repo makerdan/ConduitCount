@@ -24,6 +24,9 @@ with `node scripts/failure-gate/run-tier.mjs <task-id> --tier <tier>`.
 Use `node scripts/failure-gate/amend-plan.mjs` for an authorized plan, baseline,
 skill-revision, or tier change; never edit sealed records directly. Confirm the
 applicable approval policy covers the new scope and revision before amending.
+The guard also blocks when the registered workload differs from the sealed
+command, timeout, definition, or coverage until a rationale-bearing amendment
+records the updated workload.
 Report the recorded `PASS`, `FAIL`, `BLOCKED`, or `INCOMPLETE` state and its
 evidence. Do not manually assign IDs, edit sealed plans, switch tiers, treat a
 timeout as passing, or commit `.local/tasks/` archive state. These local checks

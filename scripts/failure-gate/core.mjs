@@ -35,6 +35,31 @@ export function sha256(content) {
   return createHash("sha256").update(content).digest("hex");
 }
 
+function sameTierWorkload(tier, validation) {
+  return (
+    Boolean(tier) &&
+    Boolean(validation) &&
+    tier.definition === validation.definition &&
+    tier.coverage === validation.coverage &&
+    tier.timeoutMs === validation.timeoutMs &&
+    Array.isArray(tier.command) &&
+    Array.isArray(validation.command) &&
+    JSON.stringify(tier.command) === JSON.stringify(validation.command)
+  );
+}
+
+function declaredBaselinesStillMatch(record, baseline) {
+  return (record.baselineEntries ?? []).every((declared) => {
+    const current = baseline.entries.find((entry) => entry.id === declared.id);
+    return (
+      current &&
+      current.suite === declared.suite &&
+      current.test === declared.test &&
+      current.signature === declared.signature
+    );
+  });
+}
+
 async function readJson(root, relativePath, label) {
   let text;
   try {
@@ -101,14 +126,18 @@ export async function readContract(root) {
       (entry) =>
         !entry ||
         typeof entry.id !== "string" ||
+        !entry.id.trim() ||
         typeof entry.suite !== "string" ||
+        !entry.suite.trim() ||
         typeof entry.test !== "string" ||
+        !entry.test.trim() ||
         typeof entry.signature !== "string" ||
+        !entry.signature.trim() ||
         !["ignored", "owned"].includes(entry.status),
     )
   ) {
     throw new GateError(
-      `${baselinePath} must contain schemaVersion 1 and entries with id, suite, test, signature, and ignored/owned status. Repair the catalog; it is not an empty baseline.`,
+      `${baselinePath} must contain schemaVersion 1 and entries with non-empty id, suite, test, signature, and ignored/owned status. Repair the catalog; it is not an empty baseline.`,
     );
   }
   const ids = baseline.entries.map((entry) => entry.id);
@@ -131,9 +160,15 @@ export function getRegisteredTier(tierCatalog, name) {
     definition?.status !== "registered" ||
     !Array.isArray(definition.command) ||
     definition.command.length < 2 ||
-    !definition.command.every((part) => typeof part === "string") ||
+    !definition.command.every(
+      (part) => typeof part === "string" && part.trim().length > 0,
+    ) ||
     !Number.isInteger(definition.timeoutMs) ||
-    definition.timeoutMs < 1000
+    definition.timeoutMs < 1000 ||
+    typeof definition.definition !== "string" ||
+    !definition.definition.trim() ||
+    typeof definition.coverage !== "string" ||
+    !definition.coverage.trim()
   ) {
     throw new GateError(
       `Validation tier ${name} is not runnable: ${definition?.definition ?? "no workload definition"}. Register a meaningful workload from actual checks before selecting it.`,
@@ -582,7 +617,7 @@ export function validatePlanText({
   }
 }
 
-export async function readSealedTask(root, id) {
+export async function readSealedTask(root, id, { allowCatalogDrift = false } = {}) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new GateError(`Invalid Unified task ID ${id}; expected a provisioned UUID.`);
   }
@@ -606,6 +641,17 @@ export async function readSealedTask(root, id) {
     );
   }
   const contract = await readContract(root);
+  if (!allowCatalogDrift) {
+    const currentTier = getRegisteredTier(
+      contract.tiers,
+      record.validation?.tier,
+    );
+    if (!sameTierWorkload(currentTier, record.validation)) {
+      throw new GateError(
+        `The bound tier workload for ${id} differs from the current tier catalog. Do not execute this revision; reassess coverage and use amend-plan.mjs with a new --why rationale after confirming approval.`,
+      );
+    }
+  }
   if (!/^[a-f0-9]{64}$/.test(record.skillRevision ?? "")) {
     throw new GateError(
       `Task ${id} has an invalid canonical skill revision ${record.skillRevision}. Restore its recorded contract revision from history.`,
@@ -661,25 +707,44 @@ export async function readSealedTask(root, id) {
     }
     await atomicWrite(localPlanPath, plan);
   }
-  validatePlanText({
-    id,
-    plan,
-    contract: {
+  let planContract = contract;
+  if (allowCatalogDrift) {
+    if (!Array.isArray(record.baselineEntries)) {
+      throw new GateError(
+        `Task ${id} has no preserved baseline declarations to validate for amendment. Preserve its history and repair the record through owner-directed gate maintenance.`,
+      );
+    }
+    planContract = {
       ...contract,
       tiers: {
         ...contract.tiers,
         tiers: {
           ...contract.tiers.tiers,
-          [record.validation.tier]: {
+          [record.validation?.tier]: {
             status: "registered",
-            command: record.validation.command,
-            timeoutMs: record.validation.timeoutMs,
-            definition: record.validation.definition,
-            coverage: record.validation.coverage,
+            command: record.validation?.command,
+            timeoutMs: record.validation?.timeoutMs,
+            definition: record.validation?.definition,
+            coverage: record.validation?.coverage,
           },
         },
       },
-    },
+      baseline: {
+        ...contract.baseline,
+        entries: record.baselineEntries.map((entry) => ({
+          id: entry.id,
+          suite: entry.suite,
+          test: entry.test,
+          signature: entry.signature,
+          status: entry.ownership === "ignored" ? "ignored" : "owned",
+        })),
+      },
+    };
+  }
+  validatePlanText({
+    id,
+    plan,
+    contract: planContract,
     expectedTier: record.validation?.tier,
     record,
   });
@@ -712,7 +777,11 @@ export async function amendTask(root, id, input) {
   }
 
   try {
-    const { record, contract, plan, recordPath } = await readSealedTask(root, id);
+    const { record, contract, plan, recordPath } = await readSealedTask(
+      root,
+      id,
+      { allowCatalogDrift: true },
+    );
     if (!record.draft || !Number.isInteger(record.revision)) {
       throw new GateError(
         `Task ${id} lacks amendment-ready sealed metadata. Preserve its historical plan; do not retrofit it in place.`,
@@ -720,9 +789,23 @@ export async function amendTask(root, id, input) {
     }
     const nextTierName = input.tier ?? record.validation.tier;
     const tier = getRegisteredTier(contract.tiers, nextTierName);
-    if (nextTierName !== record.validation.tier && !input.why?.trim()) {
+    const workloadChanged =
+      nextTierName !== record.validation.tier ||
+      !sameTierWorkload(
+        contract.tiers.tiers[record.validation.tier],
+        record.validation,
+      );
+    if (workloadChanged && !input.why?.trim()) {
       throw new GateError(
-        `A tier change for ${id} requires a new --why rationale naming the changed coverage and workload evidence.`,
+        `A tier or workload change for ${id} requires a new --why rationale naming the changed coverage and workload evidence.`,
+      );
+    }
+    if (
+      !declaredBaselinesStillMatch(record, contract.baseline) &&
+      !(input.baselineDeclarations?.length > 0)
+    ) {
+      throw new GateError(
+        `A declared baseline for ${id} changed or disappeared from the current catalog. Reinspect it and pass explicit --baseline decisions for the amended plan; do not silently reuse the old declaration.`,
       );
     }
     const declarationsInput =
