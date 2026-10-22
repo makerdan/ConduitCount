@@ -20,6 +20,7 @@ import {
   GetCountSessionForAccountParams,
   GetCountSessionForAccountResponse,
   ListCountSessionsResponse,
+  ListSuppliedCatalogResponse,
   ListYardItemsResponse,
   SaveCountLineForAccountBody,
   SaveCountLineForAccountParams,
@@ -66,7 +67,7 @@ import {
 } from "@workspace/db";
 import {
   importSuppliedCatalogForUser,
-  suppliedCatalog,
+  listSuppliedCatalog,
 } from "../data/suppliedCatalog";
 import { seedAdminCatalogDefaultsOnOwnCatalog } from "./pipeyardAdminDefaults";
 import {
@@ -75,6 +76,7 @@ import {
   type CountLineValues,
 } from "./pipeyardCountTotals";
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
+import { getCountSessionTitle } from "./countSessionTitle";
 import {
   authorizePipeyardOwner,
   getPipeyardAccount,
@@ -1059,6 +1061,12 @@ router.get("/yard/items", async (req, res): Promise<void> => {
   res.json(ListYardItemsResponse.parse(items));
 });
 
+router.get("/yard/items/supplied", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  res.json(ListSuppliedCatalogResponse.parse(listSuppliedCatalog()));
+});
+
 router.post("/yard/items", async (req, res): Promise<void> => {
   const scope = await requireScope(req, res);
   if (!scope) return;
@@ -1304,11 +1312,12 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Choose a valid count method and distinct, non-empty area names" });
     return;
   }
+  const title = getCountSessionTitle(parsed.data.title, parsed.data.countDate);
   const session = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(countSessionsTable)
       .values({
-        title: parsed.data.title,
+        title,
         countMethod: parsed.data.countMethod,
         countDate: parsed.data.countDate.toISOString().slice(0, 10),
         userId: scope.userId,

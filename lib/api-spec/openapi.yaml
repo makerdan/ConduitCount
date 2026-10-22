@@ -132,6 +132,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportSuppliedCatalogResult"
+  /yard/items/supplied:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listSuppliedCatalog
+      tags: [pipeyard]
+      summary: List the supplied catalog items available for counting
+      responses:
+        "200":
+          description: Supplied catalog items sorted by vendor and SKU
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SuppliedCatalogItem"
   /yard/items/import:
     post:
       operationId: importCatalogItems
@@ -758,6 +774,19 @@ components:
         total: { type: integer, minimum: 0 }
         created: { type: integer, minimum: 0 }
         existing: { type: integer, minimum: 0 }
+    SuppliedCatalogItem:
+      type: object
+      required: [vendor, sku, description, expandedDescription, unitLength, liftSizes, idNotes]
+      properties:
+        vendor: { type: string }
+        sku: { type: string }
+        description: { type: string }
+        expandedDescription: { type: string }
+        unitLength: { type: integer, enum: [10, 16, 20] }
+        liftSizes:
+          type: array
+          items: { type: integer, minimum: 1 }
+        idNotes: { type: ["string", "null"] }
     CatalogImportInput:
       type: object
       additionalProperties: false
@@ -828,9 +857,9 @@ components:
             totalLinearFeet: { type: integer }
     CountSessionInput:
       type: object
-      required: [title, countDate, countMethod]
+      required: [countDate, countMethod]
       properties:
-        title: { type: string, minLength: 1, maxLength: 120 }
+        title: { type: string, maxLength: 120 }
         countDate: { type: string, format: date }
         countMethod: { type: string, enum: [primary_only, areas_first] }
         areaNames:

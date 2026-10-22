@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NextFunction, Request, Response } from "express";
+import {
+  CreateCountSessionBody,
+  CreateYardItemBody,
+  ListSuppliedCatalogResponse,
+} from "@workspace/api-zod";
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
+import { getCountSessionTitle } from "./countSessionTitle";
+import { listSuppliedCatalog } from "../data/suppliedCatalog";
 
 type ImportItem = {
   vendor: string;
@@ -166,4 +173,44 @@ test("in-file duplicates, unknown ownership fields, and row overflow fail before
   assert.equal(limitResponse.statusCode, 400);
   assert.equal(writes, 0);
   assert.equal(store.users.size, 0);
+});
+
+test("count session names are optional, blank names use a readable fallback, and supplied names remain", () => {
+  const countDate = new Date("2026-10-22T00:00:00.000Z");
+  const baseSession = { countDate, countMethod: "primary_only" };
+  assert.equal(CreateCountSessionBody.safeParse(baseSession).success, true);
+  assert.equal(CreateCountSessionBody.safeParse({ title: "", ...baseSession }).success, true);
+  assert.equal(getCountSessionTitle(undefined, countDate), "Count — Oct 22, 2026");
+  assert.equal(getCountSessionTitle("   ", countDate), "Count — Oct 22, 2026");
+  assert.equal(getCountSessionTitle("  Morning count  ", countDate), "Morning count");
+  assert.equal(
+    CreateCountSessionBody.safeParse({ title: "Morning count", ...baseSession }).success,
+    true,
+  );
+  assert.equal(
+    CreateCountSessionBody.safeParse({
+      countDate,
+      countMethod: "areas_first",
+      areaNames: ["North yard"],
+    }).success,
+    true,
+  );
+});
+
+test("supplied catalog choices validate and are sorted by vendor and SKU", () => {
+  const sorted = listSuppliedCatalog();
+  const response = ListSuppliedCatalogResponse.safeParse(listSuppliedCatalog());
+  assert.equal(response.success, true);
+  assert.deepEqual(
+    sorted.map(({ vendor, sku }) => `${vendor}\u0000${sku}`),
+    [...sorted]
+      .sort((left, right) => left.vendor.localeCompare(right.vendor) || left.sku.localeCompare(right.sku))
+      .map(({ vendor, sku }) => `${vendor}\u0000${sku}`),
+  );
+  const first = sorted[0];
+  assert.ok(first);
+  assert.equal(CreateYardItemBody.safeParse({
+    ...first,
+    images: [],
+  }).success, true);
 });

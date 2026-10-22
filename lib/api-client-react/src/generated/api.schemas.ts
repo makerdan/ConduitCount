@@ -110,6 +110,7 @@ export interface ImportSuppliedCatalogResult {
   existing: number;
 }
 
+export type SuppliedCatalogItemUnitLength = typeof SuppliedCatalogItemUnitLength[keyof typeof SuppliedCatalogItemUnitLength];
 export type CatalogImportItemInputUnitLength = typeof CatalogImportItemInputUnitLength[keyof typeof CatalogImportItemInputUnitLength];
 
 
@@ -231,11 +232,8 @@ export const CountSessionInputCountMethod = {
 } as const;
 
 export interface CountSessionInput {
-  /**
-     * @minLength 1
-     * @maxLength 120
-     */
-  title: string;
+  /** @maxLength 120 */
+  title?: string;
   countDate: string;
   countMethod: CountSessionInputCountMethod;
   /**
@@ -426,6 +424,8 @@ export interface YardWorkspaceMember {
 
 export type YardWorkspaceInvitationRole = typeof YardWorkspaceInvitationRole[keyof typeof YardWorkspaceInvitationRole];
 
+export type YardWorkspaceInvitationRole = typeof YardWorkspaceInvitationRole[keyof typeof YardWorkspaceInvitationRole];
+
 
 export const YardWorkspaceInvitationRole = {
   admin: 'admin',
@@ -572,3 +572,26 @@ export type RequestImageUploadUrlParams = {
 userId?: TargetUserIdQueryParameter;
 };
 
+
+export const SuppliedCatalogItemUnitLength = {
+  NUMBER_10: 10,
+  NUMBER_16: 16,
+  NUMBER_20: 20,
+} as const;
+
+export interface SuppliedCatalogItem {
+  vendor: string;
+  sku: string;
+  description: string;
+  expandedDescription: string;
+  unitLength: SuppliedCatalogItemUnitLength;
+  /** @items.minimum 1 */
+  liftSizes: number[];
+  /** @nullable */
+  idNotes: string | null;
+}
+
+export const YardWorkspaceInvitationRole = {
+  admin: 'admin',
+  member: 'member',
+} as const;

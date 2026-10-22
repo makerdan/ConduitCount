@@ -12,9 +12,9 @@ import {
 } from 'lucide-react';
 import {
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getGetYardWorkspacePrivateCopyQueryKey,
-  getListCountSessionsQueryKey, getListYardItemsQueryKey,
+  getListCountSessionsQueryKey, getListSuppliedCatalogQueryKey, getListYardItemsQueryKey,
   useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
-  useImportSuppliedCatalog,
+  useImportSuppliedCatalog, useListSuppliedCatalog,
   useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
   useRequestImageUploadUrl, useSaveCountLineForAccount, useUpdateCountSessionForAccount, useUpdateYardItemForAccount,
   useSaveLocationCountLineForAccount,
@@ -32,6 +32,7 @@ import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { AdminRouter } from './Admin';
+import { groupSuppliedCatalogByVendor, suppliedEntryToCatalogInput } from '@/lib/supplied-catalog';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -511,7 +512,6 @@ function Metric({ label, value, icon: Icon, accent = false }: { label: string; v
 function SessionsPage() {
   const list = useListCountSessions();
   const summary = useGetYardSummary();
-  const items = useListYardItems();
   const create = useCreateCountSession();
   const client = useQueryClient();
   const [, setLocation] = useLocation();
@@ -529,14 +529,14 @@ function SessionsPage() {
     setDialog(true);
   };
   const start = () => {
-    if (!title.trim()) { setError('Give this count a name before starting.'); return; }
     const names = areaNames.map(name => name.trim()).filter(Boolean);
     if (countMethod === 'areas_first' && names.length === 0) { setError('Add at least one named area.'); return; }
     if (countMethod === 'primary_only' && names.length > 0) { setError('Remove area names or choose the areas-first method.'); return; }
     if (new Set(names.map(name => name.toLocaleLowerCase())).size !== names.length) { setError('Area names must be distinct.'); return; }
     setError('');
-    create.mutate({ data: { title: title.trim(), countDate, countMethod, ...(countMethod === 'areas_first' ? { areaNames: names } : {}) } }, { onSuccess: async session => {
+    create.mutate({ data: { title: title.trim() || undefined, countDate, countMethod, ...(countMethod === 'areas_first' ? { areaNames: names } : {}) } }, { onSuccess: async session => {
       await Promise.all([client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      setTitle('');
       setLocation(`/sessions/${session.id}`);
     }, onError: () => setError('The session could not be created. Check your connection and try again.') });
   };
@@ -556,7 +556,7 @@ function SessionsPage() {
       {!list.isLoading && !list.isError && complete.length === 0 && <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#7b827b]">Completed counts will appear here.</p>}
     </section>
     {dialog && <Modal title="Start a count" close={() => setDialog(false)} wide><div className="space-y-4">
-      <label className="block text-sm font-semibold">Session name<input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. North yard — morning count" className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3 outline-none focus:border-[#537a5e] focus:ring-2 focus:ring-[#537a5e]/15" data-testid="input-session-title"/></label>
+      <label className="block text-sm font-semibold">Session name <span className="font-normal text-[#7b837c]">(optional)</span><input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. North yard — morning count" className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3 outline-none focus:border-[#537a5e] focus:ring-2 focus:ring-[#537a5e]/15" data-testid="input-session-title"/></label>
       <label className="block text-sm font-semibold">Count date<input type="date" value={countDate} onChange={e => setCountDate(e.target.value)} className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3" data-testid="input-session-date"/></label>
       <fieldset className="space-y-2"><legend className="text-sm font-semibold">Counting method</legend>
         <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'primary_only'} onChange={() => { setCountMethod('primary_only'); setAreaNames(['']); }} data-testid="radio-primary-only"/><span><span className="block text-sm font-bold">Primary location</span><span className="mt-0.5 block text-xs text-[#69736d]">Count the main location, as usual.</span></span></label>
@@ -567,7 +567,6 @@ function SessionsPage() {
         {areaNames.map((name, index) => <div key={index} className="flex gap-2"><input value={name} maxLength={80} onChange={event => setAreaNames(current => current.map((value, i) => i === index ? event.target.value : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-area-name-${index}`}/><button type="button" aria-label={`Remove area ${index + 1}`} disabled={areaNames.length === 1} onClick={() => setAreaNames(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 text-[#86594d] disabled:opacity-40"><X size={16}/></button></div>)}
         <button type="button" disabled={areaNames.length >= 20} onClick={() => setAreaNames(current => [...current, ''])} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40"><Plus size={14}/>Add area</button>
       </section>}
-      {!items.isLoading && (items.data?.length ?? 0) === 0 && <div className="rounded-lg bg-[#f3eee1] p-3 text-sm text-[#6a5a37]">Your catalog is empty. You can create this session now, then add items from Item catalog.</div>}
       {error && <p className="text-sm text-[#9b3d33]" role="alert">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button variant="outline" onClick={() => setDialog(false)}>Cancel</Button><Button onClick={start} disabled={create.isPending} className="bg-[#315e45] text-white" data-testid="button-create-session">{create.isPending ? 'Starting…' : 'Start counting'}</Button></div>
     </div></Modal>}
   </Shell>;
@@ -717,14 +716,22 @@ function Modal({ title, children, close, wide = false }: { title: string; childr
 
 function SessionPage() {
   const [, params] = useRoute('/sessions/:sessionId');
-  const [, setLocation] = useLocation();
   const id = params?.sessionId ?? '';
   const detail = useGetCountSessionForAccount(id, { query: { queryKey: getGetCountSessionForAccountQueryKey(id), enabled: !!id } });
   const itemsQuery = useListYardItems();
   const updateSession = useUpdateCountSessionForAccount();
+  const createItem = useCreateYardItem();
   const client = useQueryClient();
   const [calculator, setCalculator] = useState(false);
   const [error, setError] = useState('');
+  const [suppliedPickerOpen, setSuppliedPickerOpen] = useState(false);
+  const [pickerError, setPickerError] = useState('');
+  const suppliedQuery = useListSuppliedCatalog({
+    query: {
+      queryKey: getListSuppliedCatalogQueryKey(),
+      enabled: suppliedPickerOpen && (itemsQuery.data?.length ?? 0) === 0,
+    },
+  });
   const [selectedLocationId, setSelectedLocationId] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (detail.data) setSelectedLocationId(detail.data.currentLocationId ?? detail.data.locations[0]?.id ?? null);
@@ -732,6 +739,10 @@ function SessionPage() {
   const items = itemsQuery.data ?? [];
   const lines = detail.data?.lines ?? [];
   const locations = detail.data?.locations ?? [];
+  const suppliedGroups = useMemo(
+    () => groupSuppliedCatalogByVendor(suppliedQuery.data ?? []),
+    [suppliedQuery.data],
+  );
   const activeLocationId = selectedLocationId === undefined
     ? detail.data?.currentLocationId ?? locations[0]?.id ?? null
     : selectedLocationId;
@@ -741,6 +752,19 @@ function SessionPage() {
   const totalPieces = lines.reduce((sum, line) => sum + line.totalPieces, 0);
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
   const countedItems = new Set(lines.filter(line => line.totalPieces > 0).map(line => line.itemId)).size;
+  const countSuppliedItem = (entry: NonNullable<typeof suppliedQuery.data>[number]) => {
+    setPickerError('');
+    createItem.mutate({ data: suppliedEntryToCatalogInput(entry) }, {
+      onSuccess: async () => {
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
+          client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() }),
+        ]);
+        setSuppliedPickerOpen(false);
+      },
+      onError: () => setPickerError('That item could not be added to this count. Try again.'),
+    });
+  };
   const locationIndex = Math.max(0, locations.findIndex(location => location.id === activeLocation?.id));
   const moveToLocation = (location: (typeof locations)[number]) => {
     if (!detail.data || detail.data.status !== 'in_progress') {
@@ -802,15 +826,38 @@ function SessionPage() {
           </button>;
         })}</div>
       </section>
-      {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? <CatalogEmpty onAdd={() => setLocation('/catalog')}/> : <>
+      {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : items.length === 0 ? detail.data.status === 'completed' ? <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={() => { setPickerError(''); setSuppliedPickerOpen(true); }}/> : <>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{locations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(locations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= locations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(locations[locationIndex + 1])} className="bg-[#315e45] text-white">{locationIndex === locations.length - 2 ? 'Continue to primary' : 'Next area'}<ArrowRight size={15}/></Button></div>}</div>
         <div className="space-y-4">{items.map(item => <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} existing={lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id))} sessionId={id} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} readOnly={detail.data?.status === 'completed'}/>)}</div>
       </>}
+      {suppliedPickerOpen && <Modal title="Count your first item" close={() => { if (!createItem.isPending) setSuppliedPickerOpen(false); }} wide>
+        <p className="mb-4 text-sm leading-6 text-[#69736d]">Choose an item from the supplied catalog. It will be added to this yard and appear below as a count card.</p>
+        {suppliedQuery.isLoading ? <p className="py-6 text-sm text-[#69736d]" role="status">Loading supplied items…</p> :
+          suppliedQuery.isError ? <ErrorState message="The supplied catalog could not be loaded." retry={() => suppliedQuery.refetch()}/> :
+          <div className="max-h-[55vh] space-y-5 overflow-y-auto pr-1">
+            {suppliedGroups.map(group => <section key={group.vendor} aria-label={`${group.vendor} items`}>
+              <h3 className="sticky top-0 z-10 border-b border-[#e2dfd5] bg-[#fbfaf6] py-2 text-sm font-bold">{group.vendor}</h3>
+              <ul className="divide-y divide-[#ece9e1]">{group.items.map(entry => <li key={`${entry.vendor}-${entry.sku}`} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0"><p className="mono text-sm font-semibold">{entry.sku} <span className="font-sans font-normal text-[#7b837c]">· {entry.unitLength} ft</span></p><p className="mt-1 text-sm text-[#59655e]">{entry.description}</p></div>
+                <Button onClick={() => countSuppliedItem(entry)} disabled={createItem.isPending} className="shrink-0 bg-[#315e45] text-white" data-testid={`button-count-first-item-${entry.sku}`}>{createItem.isPending ? 'Adding…' : 'Count your first item'}</Button>
+              </li>)}</ul>
+            </section>)}
+          </div>}
+        {pickerError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{pickerError}</p>}
+      </Modal>}
       <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)} · Combined: {fmt(totalPieces)} pieces · {fmt(totalFeet)} linear feet</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Location','Vendor','SKU','Description','Length','Singles','Bundles','Bundle size','Additional singles','Lifts','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
     </>}
   </Shell>;
 }
 
+function EmptyCountSession({ onCountFirstItem }: { onCountFirstItem: () => void }) {
+  return <div className="yard-grid rounded-2xl border border-dashed border-[#c9c6bb] bg-[#f7f6f0] px-6 py-10 text-center sm:py-14">
+    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8ebe1] text-[#496d51]"><Package size={26}/></div>
+    <h2 className="brand mt-4 text-xl font-bold">Ready to start counting.</h2>
+    <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#6b756e]">Choose an item from the supplied catalog to add it to this session and open its count controls.</p>
+    <Button onClick={onCountFirstItem} className="mt-5 bg-[#315e45] text-white" data-testid="button-count-first-item"><Plus size={16}/>Count your first item</Button>
+  </div>;
+}
 const initialLine = (): CountLineInput => ({ primarySingles: 0, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0, overstockLifts: [] });
 function CountCard({ item, existing, sessionId, locationId, locationName, readOnly }: { item: CatalogItem; existing?: CountLine; sessionId: string; locationId: string | null; locationName: string; readOnly: boolean }) {
   const saveLine = useSaveCountLineForAccount();

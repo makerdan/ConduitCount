@@ -9,7 +9,8 @@
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test:branding": "node --test tests/branding.test.mjs",
-    "test:catalog-ui": "node --test tests/catalog-card.test.mjs"
+    "test:catalog-ui": "node --test tests/catalog-card.test.mjs",
+    "test:supplied-catalog": "node --experimental-strip-types --test tests/supplied-catalog.test.mjs"
   },
   "devDependencies": {
     "@hookform/resolvers": "^3.10.0",

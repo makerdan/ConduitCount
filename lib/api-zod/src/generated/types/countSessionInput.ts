@@ -8,11 +8,8 @@
 import type { CountSessionInputCountMethod } from './countSessionInputCountMethod';
 
 export interface CountSessionInput {
-  /**
-     * @minLength 1
-     * @maxLength 120
-     */
-  title: string;
+  /** @maxLength 120 */
+  title?: string;
   countDate: Date;
   countMethod: CountSessionInputCountMethod;
   /**

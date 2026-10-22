@@ -50,6 +50,8 @@ export * from './pipeyardAccessRole';
 export * from './pipeyardAccount';
 export * from './requestImageUploadUrlParams';
 export * from './searchPipeyardUsersParams';
+export * from './suppliedCatalogItem';
+export * from './suppliedCatalogItemUnitLength';
 export * from './targetUserIdQueryParameter';
 export * from './workspaceIdParameter';
 export * from './yardSummary';

@@ -84,6 +84,13 @@ export const suppliedCatalog: SuppliedCatalogItem[] = [
   item("PVC", "PVC4", 'SCH 40 4" 10\' PVC CONDUIT', 'Schedule 40, 4-inch, 10-foot polyvinyl chloride (PVC) conduit.', 10, [57]),
 ];
 
+export function listSuppliedCatalog() {
+  return [...suppliedCatalog].sort(
+    (left, right) =>
+      left.vendor.localeCompare(right.vendor) || left.sku.localeCompare(right.sku),
+  );
+}
+
 export type SuppliedCatalogImportRow = SuppliedCatalogItem & {
   images: string[];
   userId: string;
