@@ -973,6 +973,7 @@ router.post(
               primaryBundleSize: line.primaryBundleSize,
               overstockSingles: line.overstockSingles,
               overstockLifts: line.overstockLifts,
+              unitLengthSnapshot: line.unitLengthSnapshot,
               updatedAt: line.updatedAt,
             })),
           );
@@ -995,6 +996,7 @@ router.post(
               primaryBundleSize: line.primaryBundleSize,
               overstockSingles: line.overstockSingles,
               overstockLifts: line.overstockLifts,
+              unitLengthSnapshot: line.unitLengthSnapshot,
               updatedAt: line.updatedAt,
             };
           });
@@ -1231,6 +1233,7 @@ router.get("/yard/sessions", async (req, res): Promise<void> => {
       itemId: countLinesTable.itemId,
       sessionId: countLinesTable.sessionId,
       unitLength: yardItemsTable.unitLength,
+      unitLengthSnapshot: countLinesTable.unitLengthSnapshot,
     })
     .from(countLinesTable)
     .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
@@ -1241,15 +1244,26 @@ router.get("/yard/sessions", async (req, res): Promise<void> => {
       itemId: countLocationLinesTable.itemId,
       sessionId: countLocationsTable.sessionId,
       unitLength: yardItemsTable.unitLength,
+      unitLengthSnapshot: countLocationLinesTable.unitLengthSnapshot,
     })
     .from(countLocationLinesTable)
     .innerJoin(countLocationsTable, eq(countLocationLinesTable.locationId, countLocationsTable.id))
     .innerJoin(yardItemsTable, eq(countLocationLinesTable.itemId, yardItemsTable.id))
     .where(itemScope(scope));
-  const linesBySession = new Map<string, Array<{ line: CountLineValues; itemId: string; unitLength: number }>>();
+  const linesBySession = new Map<string, Array<{
+    line: CountLineValues;
+    itemId: string;
+    unitLength: number;
+    unitLengthSnapshot: number | null;
+  }>>();
   for (const row of [...legacyRows, ...locatedRows]) {
     const sessionLines = linesBySession.get(row.sessionId) ?? [];
-    sessionLines.push({ line: row.line, itemId: row.itemId, unitLength: row.unitLength });
+    sessionLines.push({
+      line: row.line,
+      itemId: row.itemId,
+      unitLength: row.unitLength,
+      unitLengthSnapshot: row.unitLengthSnapshot,
+    });
     linesBySession.set(row.sessionId, sessionLines);
   }
   const totals = new Map<string, ReturnType<typeof calculateCountSessionTotals>>();
@@ -1361,6 +1375,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     .select({
       line: countLinesTable,
       unitLength: yardItemsTable.unitLength,
+      unitLengthSnapshot: countLinesTable.unitLengthSnapshot,
     })
     .from(countLinesTable)
     .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
@@ -1382,6 +1397,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
           line: countLocationLinesTable,
           location: countLocationsTable,
           unitLength: yardItemsTable.unitLength,
+          unitLengthSnapshot: countLocationLinesTable.unitLengthSnapshot,
         })
         .from(countLocationLinesTable)
         .innerJoin(countLocationsTable, eq(countLocationLinesTable.locationId, countLocationsTable.id))
@@ -1390,21 +1406,21 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
         .orderBy(asc(yardItemsTable.vendor), asc(yardItemsTable.sku))
     : [];
   const lines = [
-    ...legacyRows.map(({ line, unitLength }) => ({
+    ...legacyRows.map(({ line, unitLength, unitLengthSnapshot }) => ({
       ...line,
       itemId: line.itemId,
       locationId: null,
       locationName: "Primary location",
       locationKind: "primary" as const,
-      ...calculateCountLineTotals(line, unitLength),
+      ...calculateCountLineTotals(line, unitLength, unitLengthSnapshot),
     })),
-    ...locatedRows.map(({ line, location, unitLength }) => ({
+    ...locatedRows.map(({ line, location, unitLength, unitLengthSnapshot }) => ({
       ...line,
       itemId: line.itemId,
       locationId: location.id,
       locationName: location.name,
       locationKind: location.kind as "area" | "primary",
-      ...calculateCountLineTotals(line, unitLength),
+      ...calculateCountLineTotals(line, unitLength, unitLengthSnapshot),
     })),
   ];
   res.json(GetCountSessionForAccountResponse.parse({
@@ -1568,10 +1584,15 @@ router.put(
         ...parsed.data,
         sessionId: session.id,
         itemId: item.id,
+        unitLengthSnapshot: item.unitLength,
       })
       .onConflictDoUpdate({
         target: [countLinesTable.sessionId, countLinesTable.itemId],
-        set: { ...parsed.data, updatedAt: new Date() },
+        set: {
+          ...parsed.data,
+          unitLengthSnapshot: sql`coalesce(${countLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+          updatedAt: new Date(),
+        },
       })
       .returning();
     res.json(
@@ -1580,7 +1601,11 @@ router.put(
         locationId: null,
         locationName: "Primary location",
         locationKind: "primary",
-        ...calculateCountLineTotals(line, item.unitLength),
+        ...calculateCountLineTotals(
+          line,
+          item.unitLength,
+          line.unitLengthSnapshot,
+        ),
       }),
     );
   },
@@ -1636,10 +1661,19 @@ router.put(
     }
     const [line] = await db
       .insert(countLocationLinesTable)
-      .values({ ...parsed.data, locationId: location.id, itemId: item.id })
+      .values({
+        ...parsed.data,
+        locationId: location.id,
+        itemId: item.id,
+        unitLengthSnapshot: item.unitLength,
+      })
       .onConflictDoUpdate({
         target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
-        set: { ...parsed.data, updatedAt: new Date() },
+        set: {
+          ...parsed.data,
+          unitLengthSnapshot: sql`coalesce(${countLocationLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+          updatedAt: new Date(),
+        },
       })
       .returning();
     res.json(
@@ -1648,7 +1682,11 @@ router.put(
         locationId: location.id,
         locationName: location.name,
         locationKind: location.kind,
-        ...calculateCountLineTotals(line, item.unitLength),
+        ...calculateCountLineTotals(
+          line,
+          item.unitLength,
+          line.unitLengthSnapshot,
+        ),
       }),
     );
   },
@@ -1785,14 +1823,24 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
   const [legacyRows, locatedRows, activeSessions] = await Promise.all([
     latestSession
       ? db
-          .select({ line: countLinesTable, itemId: countLinesTable.itemId, unitLength: yardItemsTable.unitLength })
+          .select({
+            line: countLinesTable,
+            itemId: countLinesTable.itemId,
+            unitLength: yardItemsTable.unitLength,
+            unitLengthSnapshot: countLinesTable.unitLengthSnapshot,
+          })
           .from(countLinesTable)
           .innerJoin(yardItemsTable, eq(countLinesTable.itemId, yardItemsTable.id))
           .where(and(eq(countLinesTable.sessionId, latestSession.id), itemScope(scope)))
       : Promise.resolve([]),
     latestSession
       ? db
-          .select({ line: countLocationLinesTable, itemId: countLocationLinesTable.itemId, unitLength: yardItemsTable.unitLength })
+          .select({
+            line: countLocationLinesTable,
+            itemId: countLocationLinesTable.itemId,
+            unitLength: yardItemsTable.unitLength,
+            unitLengthSnapshot: countLocationLinesTable.unitLengthSnapshot,
+          })
           .from(countLocationLinesTable)
           .innerJoin(countLocationsTable, eq(countLocationLinesTable.locationId, countLocationsTable.id))
           .innerJoin(yardItemsTable, eq(countLocationLinesTable.itemId, yardItemsTable.id))

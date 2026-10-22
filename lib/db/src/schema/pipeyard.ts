@@ -143,6 +143,7 @@ export const countLinesTable = pgTable(
     primaryBundleSize: integer("primary_bundle_size").notNull().default(5),
     overstockSingles: integer("overstock_singles").notNull().default(0),
     overstockLifts: jsonb("overstock_lifts").$type<LiftCount[]>().notNull().default(sql`'[]'::jsonb`),
+    unitLengthSnapshot: integer("unit_length_snapshot"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },
   (table) => [
@@ -202,6 +203,7 @@ export const countLocationLinesTable = pgTable(
     primaryBundleSize: integer("primary_bundle_size").notNull().default(5),
     overstockSingles: integer("overstock_singles").notNull().default(0),
     overstockLifts: jsonb("overstock_lifts").$type<LiftCount[]>().notNull().default(sql`'[]'::jsonb`),
+    unitLengthSnapshot: integer("unit_length_snapshot"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },
   (table) => [

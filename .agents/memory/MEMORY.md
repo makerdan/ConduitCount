@@ -2,3 +2,4 @@
 - [ZIP stream integrity](zip-stream-integrity.md) — checking decoded bytes and CRC may not prove a compressed member reached its stream end.
 - [PDF.js legacy worker setup](pdfjs-legacy-worker.md) — In the Vite app, use the legacy PDF.js build with a bundled worker URL.
 - [Area-first count compatibility](area-first-count-storage.md) — preserve legacy lines as primary counts; use location-scoped rows for new sessions.
+- [Count footage snapshots](pipeyard-count-length-snapshots.md) — save stock length per counted line; null historical snapshots retain live-catalog totals.
