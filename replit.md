@@ -68,6 +68,27 @@ Failure Gate tier PASS. Use the dedicated follow-up proposal route only under
 its own instructions and limits; it is not ordinary task publication. Never
 blindly retry uncertain writes or retrofit historical native tasks.
 
+## Follow-up suggestions: check before display and again after Start
+
+Read the project-editable canonical
+`.agents/skills/follow-up-tasks/SKILL.md` before proposing follow-up suggestions.
+It adds Failure Gate Unified admission and applicable Regression Guard coverage
+**before** the dedicated proposal call displays tasks to the user. Preserve the
+platform route, parent linkage, categories, duplicate avoidance and one-shot/
+standalone limits. Do not publish incomplete tasks and promise to add guards later.
+Missing complete sealed-payload publication, full readback or separate association
+capability blocks the ordinary suggestion batch; report the specific blocker
+without bypassing it through a general creation API.
+
+The executing Agent must then perform first-action preflight after Start before
+implementation, even when proposal-time checks passed. Recheck current scope,
+authorization, native/local plan agreement, contract revision, baseline, assigned
+adequate tier/workload and Regression Guard. This is cooperative instruction,
+not native Start interception. A platform refresh can replace default skill text;
+retain this project rule, use the canonical editable source and reconcile its
+requirements before the next proposal. Library update approval and propagation
+are separate from this project's instruction change.
+
 ## Regression Guard
 
 Apply the canonical `.agents/skills/regression-guard/SKILL.md` to new work.
