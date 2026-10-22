@@ -10,7 +10,9 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "failure-gate:test": "node --test .agents/scripts/failure-gate-policy.test.mjs",
     "skills:audit": "node .agents/scripts/audit-canonical-skills.mjs",
-    "skills:audit:test": "node --test .agents/scripts/audit-canonical-skills.test.mjs"
+    "skills:audit:test": "node --test .agents/scripts/audit-canonical-skills.test.mjs",
+    "runtime:ports": "node .agents/skills/port-authority/scripts/free-ports.mjs 8080 19299",
+    "runtime:health": "node scripts/port-authority/api-health.mjs"
   },
   "private": true,
   "dependencies": {

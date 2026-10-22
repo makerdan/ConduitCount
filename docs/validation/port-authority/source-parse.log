@@ -1,0 +1,9 @@
+Static parse checks only; no imports, tests or validation workload dispatched.
+scripts/port-authority/api-health.mjs raw_exit=0
+scripts/port-authority/validation-step.mjs raw_exit=0
+scripts/port-authority/tests/health.test.mjs raw_exit=0
+scripts/port-authority/tests/runtime.test.mjs raw_exit=0
+final_source scripts/port-authority/validation-step.mjs raw_exit=0
+final_source scripts/port-authority/tests/health.test.mjs raw_exit=0
+final_caller_map scripts/port-authority/validation-step.mjs raw_exit=0
+final_caller_map scripts/port-authority/tests/runtime.test.mjs raw_exit=0

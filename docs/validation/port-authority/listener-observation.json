@@ -1,0 +1,140 @@
+{
+  "scope": "read-only-observation-not-canonical-inventory",
+  "listeners": [
+    {
+      "port": 8080,
+      "inode": "3936",
+      "holders": [
+        {
+          "pid": 679,
+          "parentPid": 678,
+          "state": "S",
+          "startTime": "66413",
+          "processGroup": 611,
+          "session": 611,
+          "name": "MainThread",
+          "observedAncestry": [
+            {
+              "pid": 679,
+              "parentPid": 678,
+              "startTime": "66413",
+              "name": "MainThread",
+              "cwd": "/home/runner/workspace/artifacts/api-server",
+              "exe": "/nix/store/9cyx2v23dip6p9q98384k9v06c96qskb-nodejs-24.13.0/bin/node"
+            },
+            {
+              "pid": 678,
+              "parentPid": 666,
+              "startTime": "66413",
+              "name": "sh",
+              "cwd": "/home/runner/workspace/artifacts/api-server",
+              "exe": "/usr/bin/dash"
+            },
+            {
+              "pid": 666,
+              "parentPid": 629,
+              "startTime": "66385",
+              "name": "MainThread",
+              "cwd": "/home/runner/workspace/artifacts/api-server",
+              "exe": "/nix/store/cikdc61gfwvdma6y0p9b5d5d448aqcv6-nodejs-24.12.0/bin/node"
+            },
+            {
+              "pid": 629,
+              "parentPid": 611,
+              "startTime": "66305",
+              "name": "sh",
+              "cwd": "/home/runner/workspace/artifacts/api-server",
+              "exe": "/usr/bin/dash"
+            },
+            {
+              "pid": 611,
+              "parentPid": 32,
+              "startTime": "66248",
+              "name": "MainThread",
+              "cwd": "/home/runner/workspace/artifacts/api-server",
+              "exe": "/nix/store/cikdc61gfwvdma6y0p9b5d5d448aqcv6-nodejs-24.12.0/bin/node"
+            },
+            {
+              "pid": 32,
+              "parentPid": 14,
+              "startTime": "177",
+              "name": "node",
+              "cwd": "/home/runner/workspace",
+              "exe": "/nix/store/bl6iwirn83qj9r8wng43kfdqd5mfahj8-nodejs-22.22.0/bin/node"
+            },
+            {
+              "pid": 14,
+              "parentPid": 0,
+              "startTime": "165",
+              "name": "pid1",
+              "cwd": "/home/runner/workspace",
+              "exe": "/nix/store/3428ly6qrvhm0zpdpivzxqcdxr7gaa6h-pid1-0.0.1/bin/pid1"
+            }
+          ]
+        }
+      ],
+      "ownership": "observed process incarnation; stopping authority not inferred"
+    },
+    {
+      "port": 19299,
+      "inode": "1653",
+      "holders": [
+        {
+          "pid": 724,
+          "parentPid": 723,
+          "state": "S",
+          "startTime": "66520",
+          "processGroup": 705,
+          "session": 705,
+          "name": "MainThread",
+          "observedAncestry": [
+            {
+              "pid": 724,
+              "parentPid": 723,
+              "startTime": "66520",
+              "name": "MainThread",
+              "cwd": "/home/runner/workspace/artifacts/pipeyard-count",
+              "exe": "/nix/store/9cyx2v23dip6p9q98384k9v06c96qskb-nodejs-24.13.0/bin/node"
+            },
+            {
+              "pid": 723,
+              "parentPid": 705,
+              "startTime": "66519",
+              "name": "sh",
+              "cwd": "/home/runner/workspace/artifacts/pipeyard-count",
+              "exe": "/usr/bin/dash"
+            },
+            {
+              "pid": 705,
+              "parentPid": 32,
+              "startTime": "66487",
+              "name": "MainThread",
+              "cwd": "/home/runner/workspace/artifacts/pipeyard-count",
+              "exe": "/nix/store/cikdc61gfwvdma6y0p9b5d5d448aqcv6-nodejs-24.12.0/bin/node"
+            },
+            {
+              "pid": 32,
+              "parentPid": 14,
+              "startTime": "177",
+              "name": "node",
+              "cwd": "/home/runner/workspace",
+              "exe": "/nix/store/bl6iwirn83qj9r8wng43kfdqd5mfahj8-nodejs-22.22.0/bin/node"
+            },
+            {
+              "pid": 14,
+              "parentPid": 0,
+              "startTime": "165",
+              "name": "pid1",
+              "cwd": "/home/runner/workspace",
+              "exe": "/nix/store/3428ly6qrvhm0zpdpivzxqcdxr7gaa6h-pid1-0.0.1/bin/pid1"
+            }
+          ]
+        }
+      ],
+      "ownership": "observed process incarnation; stopping authority not inferred"
+    }
+  ],
+  "foreignFdVisibilityIncomplete": true,
+  "signalsSent": false,
+  "ancestryIsNotStopPermission": true
+}

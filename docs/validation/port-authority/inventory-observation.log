@@ -1,0 +1,7 @@
+
+> workspace@0.0.0 runtime:ports /home/runner/workspace
+> node .agents/skills/port-authority/scripts/free-ports.mjs 8080 19299
+
+{"tool":"free-ports","state":"PROHIBITED","reason":"core has no development-workspace exception; production indicator blocks"}
+ ELIFECYCLE  Command failed with exit code 2.
+raw_exit=2

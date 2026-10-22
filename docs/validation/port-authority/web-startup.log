@@ -1,0 +1,16 @@
+workflow: artifacts/pipeyard-count: web
+status: RUNNING
+run_id: SmPPEcQGjyU6_qLi_3Eeb
+timestamp: 2026-10-22T04:54:09.604Z
+
+
+> @workspace/pipeyard-count@0.0.0 dev /home/runner/workspace/artifacts/pipeyard-count
+> vite --config vite.config.ts --host 0.0.0.0
+
+[replit-cartographer] Loaded @theme tokens from /home/runner/workspace/artifacts/pipeyard-count/src/index.css
+
+  VITE v7.3.6  ready in 272 ms
+
+  ➜  Local:   http://localhost:19299/
+  ➜  Network: http://172.24.0.2:19299/
+  ➜  press h + enter to show help

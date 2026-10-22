@@ -1,0 +1,6 @@
+
+> workspace@0.0.0 runtime:health /home/runner/workspace
+> node scripts/port-authority/api-health.mjs
+
+{"tool":"api-health","state":"HEALTHY","path":"/api/healthz","statusCode":200,"contentType":"application/json; charset=utf-8","body":{"status":"ok"},"elapsedMs":54}
+raw_exit=0

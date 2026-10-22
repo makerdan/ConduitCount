@@ -4,7 +4,11 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- Replit-managed API workflow: `artifacts/api-server: API Server` — injected port 8080, proxy path `/api`.
+- Replit-managed web workflow: `artifacts/pipeyard-count: web` — injected port 19299, preview path `/`.
+- Start these exact managed workflows; do not create detached servers or replacement workflows.
+- `pnpm run runtime:ports` — read-only canonical inventory of 8080 and 19299. Busy/unknown targets stay protected; production-marked contexts deny.
+- `pnpm run runtime:health` — bounded 5-second probe of `http://localhost:80/api/healthz`, requiring HTTP 200, JSON media/body `{ "status": "ok" }` and no redirect.
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
@@ -79,3 +83,4 @@ _Populate as you build — sharp edges, "always run X before Y" rules._
 ## Pointers
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- Port Authority source, staging/activation limits, caller map and raw evidence: `docs/validation/port-authority/handoff.md`.

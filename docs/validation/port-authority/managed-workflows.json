@@ -1,0 +1,37 @@
+{
+  "scope": "observed managed development services; not lease activation evidence",
+  "source": "Replit listWorkflows/getWorkflowStatus and startup logs",
+  "explicitLifecycleActions": [
+    "WorkflowsRestart artifacts/api-server: API Server",
+    "WorkflowsRestart artifacts/pipeyard-count: web"
+  ],
+  "services": [
+    {
+      "name": "artifacts/api-server: API Server",
+      "command": "pnpm --filter @workspace/api-server run dev",
+      "state": "running",
+      "openPorts": [8080],
+      "waitForPort": 8080,
+      "previewPath": "/api",
+      "healthPath": "/api/healthz",
+      "startupLog": "api-startup.log"
+    },
+    {
+      "name": "artifacts/pipeyard-count: web",
+      "command": "pnpm --filter @workspace/pipeyard-count run dev",
+      "state": "running",
+      "openPorts": [19299],
+      "waitForPort": 19299,
+      "previewPath": "/",
+      "startupLog": "web-startup.log"
+    }
+  ],
+  "outOfScopeWorkflowObservation": {
+    "name": "artifacts/mockup-sandbox: Component Preview Server",
+    "state": "running",
+    "explicitLifecycleActions": [],
+    "sourceChanges": [],
+    "stoppedOrSignaled": false
+  },
+  "runtimeReadinessClaim": "only observed development service startup and routed process-health; no complete core/validation/readiness certification"
+}
