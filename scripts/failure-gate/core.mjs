@@ -714,7 +714,8 @@ async function persistContractSnapshot(root, skillHash, skill) {
   }
 }
 
-export async function provisionTask(root, input, { beforePublish } = {}) {
+// Shared read-only preparation: no snapshots, reservations or bindings.
+export async function prepareDraft(root, input) {
   const {
     skill,
     skillHash,
@@ -736,7 +737,6 @@ export async function provisionTask(root, input, { beforePublish } = {}) {
     }
     throw error;
   }
-  await persistContractSnapshot(root, skillHash, skill);
   for (const [key, label] of [
     ["title", "title"],
     ["objective", "objective"],
@@ -749,6 +749,13 @@ export async function provisionTask(root, input, { beforePublish } = {}) {
     }
   }
 
+  return { skill, skillHash, tiers, baseline, regressionGuardHash, tier, declarations, regressionGuard };
+}
+
+export async function provisionTask(root, input, { beforePublish, onReserved } = {}) {
+  const { skill, skillHash, tiers, baseline, regressionGuardHash, tier, declarations, regressionGuard } =
+    await prepareDraft(root, input);
+  await persistContractSnapshot(root, skillHash, skill);
   const id = randomUUID();
   const recordsDir = path.join(root, stateRoot, "records");
   const planDir = path.join(root, stateRoot, "plans");
@@ -790,6 +797,7 @@ export async function provisionTask(root, input, { beforePublish } = {}) {
   }
 
   try {
+    await onReserved?.(id);
     let plan = renderPlan({
       id,
       ...input,

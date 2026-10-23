@@ -30,10 +30,10 @@ other validation or the Failure Gate's own contract-pin checks.
 Failure Gate Unified is active for project task planning and validation. Follow
 `.agents/skills/failure-gate-unified/SKILL.md` as the canonical contract and
 `docs/validation/failure-gate/README.md` for this repository's supported
-commands. Replit Plan mode is read-only: use it to inspect requirements and
-draft a candidate, but do not run the provisioner there. After entering Build
-mode, provision and guard the sealed local plan before publishing a task or
-starting its implementation. If the required gate cannot be completed in Build
+commands. Planner shell write restrictions do not prohibit supported native
+task-file/publication tools. Publish complete `UNADMITTED_NATIVE_DRAFT` proposals
+without running the writing provisioner or switching modes. Before implementation,
+the executor must provision and guard a sealed local plan. If admission cannot be completed in the execution
 mode, stop and report the blocker; never label a draft as admitted or write the
 plan to another location.
 
@@ -102,7 +102,7 @@ blindly retry uncertain writes or retrofit historical native tasks.
 
 Read the project-editable canonical
 `.agents/skills/follow-up-tasks/SKILL.md` before proposing follow-up suggestions.
-It adds Failure Gate Unified admission and applicable Regression Guard coverage
+It adds reviewable native draft declarations and applicable Regression Guard coverage
 **before** the dedicated proposal call displays tasks to the user. Preserve the
 platform route, parent linkage, categories, duplicate avoidance and one-shot/
 standalone limits. Do not publish incomplete tasks and promise to add guards later.
@@ -110,7 +110,9 @@ The actual dedicated route and payload limits remain required; custom publicatio
 full-readback, association or native-approval evidence integration is not required.
 
 The executing Agent must then perform first-action preflight after Start before
-implementation, even when proposal-time checks passed. Recheck current scope,
+implementation, even when proposal-time checks passed. Admit unadmitted drafts via
+`native-draft.mjs admit`; reuse existing valid seals or amend covered changes.
+Recheck current scope,
 authorization, native/local plan agreement, contract revision, baseline, assigned
 adequate tier/workload and Regression Guard. This is cooperative instruction,
 not native Start interception. A platform refresh can replace default skill text;

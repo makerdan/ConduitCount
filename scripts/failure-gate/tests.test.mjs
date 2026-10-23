@@ -27,6 +27,7 @@ import {
   legacyStateRoot,
 } from "./core.mjs";
 import { runTaskTier, localExecutionRevisions } from "./run-tier.mjs";
+import { admitNativeDraft } from "./native-draft.mjs";
 import { createFixtureRoot, runFixtureTaskTier } from "./testing/fixture-runner.mjs";
 import { acquireTaskLock, assertSameRevision, persistResult } from "./runner-state.mjs";
 import { validatePlanText } from "./core.mjs";
@@ -40,6 +41,76 @@ const projectRoot = path.resolve(
   "../..",
 );
 const execFileAsync = promisify(execFile);
+
+test("native draft preparation succeeds with ledger writes denied; admission stops", async t => {
+  const root = await fixture(t);
+  const candidate = path.join(root, "candidate.json");
+  await writeFile(candidate, JSON.stringify(provisionInput()));
+  const monitor = path.join(projectRoot, "scripts/failure-gate/testing/write-boundary.mjs");
+  const env = { ...process.env, FG_TEST_DENY_LOCAL_WRITES: "1" };
+  delete env.NODE_TEST_CONTEXT;
+  const args = ["--import", monitor, "scripts/failure-gate/native-draft.mjs"];
+  const before = await fileSnapshot(root);
+  const prepared = await execFileAsync(process.execPath, [...args, "prepare", candidate], { cwd: root, env });
+  assert.equal(JSON.parse(prepared.stdout).status, "UNADMITTED_NATIVE_DRAFT");
+  assert.deepEqual(await fileSnapshot(root), before);
+  await assert.rejects(readFile(path.join(root, ".local/failure-gate/native-drafts/901.json")), /ENOENT/);
+  await assert.rejects(execFileAsync(process.execPath, [...args, "admit", candidate, "901"], { cwd: root, env }), /Execution must stop/);
+  await assert.rejects(readdir(path.join(root, ".local/failure-gate/records")), /ENOENT/);
+  const admitted = await admitNativeDraft(root, "901", provisionInput());
+  assert.equal(admitted.record.state, "SEALED");
+});
+
+test("native draft retries and concurrent admission never duplicate identities", async t => {
+  const root = await fixture(t);
+  const input = provisionInput();
+  const attempts = await Promise.allSettled([
+    admitNativeDraft(root, "902", input),
+    admitNativeDraft(root, "#902", input),
+  ]);
+  assert.ok(attempts.some(a => a.status === "fulfilled"));
+  const first = attempts.find(a => a.status === "fulfilled").value;
+  const before = await readFile(first.recordPath);
+  const retry = await admitNativeDraft(root, "902", input);
+  assert.equal(retry.record.id, first.record.id);
+  assert.deepEqual(await readFile(first.recordPath), before);
+  assert.equal((await readdir(path.join(root, ".local/failure-gate/records"))).length, 1);
+  await assert.rejects(admitNativeDraft(root, "902", { ...input, scope: "different work" }), /supported amendment/);
+});
+
+test("interrupted native admission fails closed without replacement or historical writes", async t => {
+  const root = await fixture(t);
+  const dir = path.join(root, ".local/failure-gate/native-drafts");
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, "903.json"), "{");
+  await assert.rejects(admitNativeDraft(root, "903", provisionInput()), /Interrupted native admission/);
+  assert.equal(await readFile(path.join(dir, "903.json"), "utf8"), "{");
+  await assert.rejects(readdir(path.join(root, ".local/failure-gate/records")), /ENOENT/);
+});
+
+test("draft policy cutover preserves prior cooperative admissions byte for byte", async t => {
+  const root = await fixture(t);
+  const skillPath = ".agents/skills/failure-gate-unified/SKILL.md";
+  const pinPath = ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json";
+  const currentSkill = await readFile(path.join(root, skillPath));
+  const currentPin = await readFile(path.join(root, pinPath));
+  const oldHash = "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52";
+  const oldSkill = await readFile(path.join(projectRoot, `docs/validation/failure-gate/contracts/${oldHash}.md`));
+  assert.equal(sha256(oldSkill), oldHash);
+  const pin = JSON.parse(currentPin);
+  pin.files["SKILL.md"] = { bytes: oldSkill.length, sha256: oldHash };
+  await writeFile(path.join(root, skillPath), oldSkill);
+  await writeFile(path.join(root, pinPath), JSON.stringify(pin));
+  const old = await provisionTask(root, provisionInput());
+  const original = await readSealedTask(root, old.id);
+  const bytes = await readFile(original.recordPath);
+  await writeFile(path.join(root, skillPath), currentSkill);
+  await writeFile(path.join(root, pinPath), currentPin);
+  const restored = await readSealedTask(root, old.id);
+  assert.equal(restored.record.skillRevision, oldHash);
+  assert.ok(localExecutionRevisions.includes(oldHash));
+  assert.deepEqual(await readFile(original.recordPath), bytes);
+});
 
 async function fixture(t, { productionOnly = false } = {}) {
   const root = productionOnly
@@ -65,6 +136,7 @@ async function fixture(t, { productionOnly = false } = {}) {
   const gateScripts = [
     "core.mjs",
     "new-plan.mjs",
+    "native-draft.mjs",
     "amend-plan.mjs",
     "guard-plan.mjs",
     "run-tier.mjs",
@@ -244,7 +316,7 @@ test("supported CLI provisioning, guard, amendment and runner write only inside 
   );
 });
 
-test("a read-only local provisioner failure directs Replit Plan mode to Build without fallback writes", async (t) => {
+test("a read-only provisioner failure blocks execution but permits native draft proposals", async (t) => {
   const root = await fixture(t, { productionOnly: true });
   const before = await fileSnapshot(root);
   const result = await execFileAsync(
@@ -270,9 +342,9 @@ test("a read-only local provisioner failure directs Replit Plan mode to Build wi
   ).catch((error) => error);
   assert.equal(result.code, 1);
   assert.match(String(result.stderr), /EROFS: read-only file system/);
-  assert.match(String(result.stderr), /Plan Mode is read-only/);
-  assert.match(String(result.stderr), /must run in Build mode/);
-  assert.match(String(result.stderr), /will not redirect the sealed plan elsewhere/);
+  assert.match(String(result.stderr), /Execution admission requires writable local storage/);
+  assert.match(String(result.stderr), /unadmitted native draft/);
+  assert.match(String(result.stderr), /Do not redirect ledger writes/);
   assert.deepEqual(await fileSnapshot(root), before);
 });
 
@@ -632,7 +704,7 @@ test("canonical pin and baseline catalog load as project-owned inputs", async (t
   const contract = await readContract(root);
   assert.equal(
     contract.skillHash,
-    "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+    "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd",
   );
   assert.deepEqual(contract.baseline.entries, []);
   assert.equal(contract.tiers.tiers["test-heavy"].status, "unavailable");

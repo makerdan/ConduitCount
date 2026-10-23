@@ -1,6 +1,6 @@
 ---
 name: follow-up-tasks
-description: Propose follow-up tasks before completing current work. In adopting projects, require Failure Gate Unified admission and applicable Regression Guard coverage before suggestions are shown, preserving the dedicated follow-up route and its limits.
+description: Propose reviewable native drafts with Regression Guard coverage; require local admission before execution, preserving dedicated follow-up routes and limits.
 ---
 
 # Follow-Up Tasks
@@ -48,9 +48,10 @@ For every ordinary implementation follow-up in an adopting project:
    actual code to scope actionable work. Identify every material component, not
    just the title or category. A `test_gaps` label does not make a material repair
    self-satisfying; unrelated additive work cannot exempt changed behavior.
-2. **Prepare Failure Gate admission.** Inspect the baseline catalog and exact
-   applicable suite/test/signature records. Use the verified project provisioner
-   for a permanently unique ID, complete plan and one adequate registered tier.
+2. **Prepare an unadmitted native draft.** Inspect the baseline catalog and exact
+   applicable suite/test/signature records. Mark it `UNADMITTED_NATIVE_DRAFT`;
+   prepare a complete plan and one intended adequate registered tier, not yet bound.
+   Do not invoke a writing provisioner just to propose work.
    Inspect the tier's actual workload, definition and supported invocation; record
    the coverage rationale. Missing or malformed baseline data is not “None known.”
    An unavailable adequate workload is not permission to choose weaker coverage.
@@ -64,10 +65,10 @@ For every ordinary implementation follow-up in an adopting project:
    Planned tests are not delivered tests. Deferral requires a real committed
    follow-up owning the recurrence and verifiable applicable approval; proposed
    suggestions, pasted references or caller approval claims cannot supply that.
-4. **Seal and guard every candidate.** Supply complete baseline and Validation
+4. **Prepare every candidate.** Supply complete baseline and Validation
    sections, applicable Regression Guard form and revision metadata through the
-   supported creation/amendment route. Emit the classification announcement before
-   publication. Run read-only local guards against the sealed revision. Invalid,
+   supported draft route. Emit the classification announcement before
+   publication. Validate candidate declarations without ledger writes. Invalid,
    missing, contradictory, duplicate or placeholder declarations block publication.
    Never rewrite sealed plans or retrofit historical tasks to make admission pass.
 5. **Check the dedicated publication capability and complete batch.** Before the
@@ -76,15 +77,16 @@ For every ordinary implementation follow-up in an adopting project:
    Custom publication intent, exact host readback and a separate association route
    are not prerequisites. Missing custom readback or association integration alone
    does not block publication.
-   Every ordinary item must be locally admitted;
+   Every ordinary item must be explicitly a native draft or already admitted;
    every complete payload must fit. Initial publication carries exact complete
-   sealed content, permanent ID, revision/hash, tier and governing contracts using
+   draft scope, baseline, intended tier, guard and first-action admission instructions
+   (or complete sealed content, ID, revision/hash and contracts) using
    actual supported fields. Include retrieval context for the required
    requirement-to-delivery handoff. No unsupported fields, truncated contract,
    pointer-only substitute, placeholder task, fabricated native reference or
    fallback to general task creation. Keep the local sealed revision retrievable.
 6. **Refuse incomplete publication.** If any intended item lacks required
-   admission or the required dedicated host capability, do not call the proposal
+   draft declarations or the required dedicated host capability, do not call the proposal
    API for that batch. Report the precise blocker in chat, not as a purported
    implementation task. Preserve consumed reservations. Correct candidates before
    the single call; do not spend it on a partial or diagnostic batch.
@@ -130,7 +132,9 @@ For adopted Failure Gate/Regression Guard tasks, the executing Agent's **first
 action after Start** is preflight, before implementation or validation workloads.
 Inspect actual scope, eligibility, authorization, current native/local plan
 agreement, governing revisions, baseline declarations, assigned tier/workload and
-the applicable Regression Guard. Reuse adequate declarations; prepare and apply
+the applicable Regression Guard. Provision and seal unadmitted drafts only in the
+writable execution environment before implementation; stop on missing capability.
+Reuse adequate declarations; prepare and apply
 supported amendments where existing authorization covers them. Ask only for
 uncovered decisions. Start is not blanket approval of changed scope.
 
@@ -168,7 +172,7 @@ there is no assigned task, with these additional restrictions:
 The actual callback is `proposeFollowUpTasks({ tasks: [...] })`; each task has
 `title`, `category`, `description`, and `artifactKinds` only where applicable.
 Use the supported live schema, not invented gate fields. In adopting projects,
-`description` must carry the complete admitted content and required context.
+`description` must carry the complete reviewable draft or admitted content and context.
 This callback shape is not an ungated executable example. Do not call it until
 the admission checkpoint above succeeds for the complete batch.
 

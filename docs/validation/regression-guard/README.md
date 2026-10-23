@@ -1,5 +1,10 @@
 # Regression Guard — project integration
 
+Native draft proposals follow `../failure-gate/native-drafts.md`: concrete
+classification and planned recurrence coverage remain required before display,
+but local identity/binding/sealing wait for executor admission. This distinction
+does not waive declarations or allow placeholder coverage.
+
 Authority: `.agents/skills/regression-guard/SKILL.md`, with adoption recorded in
 `cutover.json`. Use only the canonical source as instructions; no copied skill
 definition is introduced here. Sealed declarations carry its SHA-256 revision,

@@ -4,8 +4,8 @@
   "scope": "Cooperative ordinary task authorization; sealed local plan validation and bounded bound-workload dispatch. No custom host-admission, publication/readback/association or native-approval evidence requirement. Historical seals retain their governing revisions.",
   "files": {
     "SKILL.md": {
-      "bytes": 26198,
-      "sha256": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52"
+      "bytes": 27538,
+      "sha256": "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd"
     },
     "application-prompt.txt": {
       "bytes": 1739,

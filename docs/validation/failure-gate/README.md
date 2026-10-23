@@ -9,8 +9,10 @@ Each newly admitted task retains the exact skill revision it was sealed under in
 `docs/validation/failure-gate/contracts/` paths.
 
 The current contract revision is
-`1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`. The
+`97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd`. The
 immediately prior canonical revision remains byte-identical at
+`contracts/1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52.md`;
+the earlier revision remains at
 `contracts/ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b.md`;
 the older snapshot also remains at
 `contracts/2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22.md`.
@@ -23,15 +25,21 @@ updated elsewhere.
 
 ## Project-owned commands
 
+See [native drafts and executor checklist](native-drafts.md) for proposal-time
+preparation, existing-task admission, interrupted retries and the Catalog ID Notes
+handoff. That guide replaces the former pre-publication sealing requirement for
+explicitly unadmitted native drafts only.
+
 ### Replit Agent mode boundary
 
-Replit Plan mode is read-only and cannot create or modify workspace files. It
-may inspect requirements and draft the candidate in the conversation, but must
-not invoke the project provisioner or claim the candidate is sealed. After
-entering Build mode, the Agent can run the supported provisioner and guard
-before publishing a task or starting implementation. If the workflow cannot
-reach Build mode before a task must be published or work must start, stop and
-report the gate blocker; do not bypass the gate or redirect writes elsewhere.
+Planner shell writes and supported native task-file/publication capabilities are
+different boundaries. A Planner may write a reviewable native task draft using the
+host's task-file tool and publish it using its supported proposal route, without
+running a writing provisioner or claiming admission. Mark it
+`UNADMITTED_NATIVE_DRAFT`. No mode switch is needed just to propose work.
+Only execution requires local write capability, provisioning, binding and sealing.
+If that capability is missing, stop execution and name the prerequisite; do not
+redirect writes or retry uncertain admissions.
 
 This is a platform mode restriction, not a reason to weaken the provisioner's
 `.local/failure-gate/` boundary. In Build mode, a write-denial error still needs

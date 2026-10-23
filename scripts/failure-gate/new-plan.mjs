@@ -71,7 +71,7 @@ main().catch((error) => {
     )
   ) {
     console.error(
-      "Plan Mode is read-only; this provisioner must run in Build mode. It writes only under .local/failure-gate and will not redirect the sealed plan elsewhere. If this already ran in Build mode, resolve the .local filesystem denial there. Check whether a reservation was created before retrying; consumed IDs must not be reused.",
+      "Execution admission requires writable local storage. Stop execution and resolve this denial; inspect reservations before retrying. Do not redirect ledger writes. A Planner may publish an explicitly unadmitted native draft using supported task-file/publication tools without running this provisioner.",
     );
   }
   process.exitCode = 1;

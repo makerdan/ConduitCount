@@ -18,7 +18,7 @@ unauthorized validation-tier escalation, or silent failures.
 Apply it to every task plan and validation execution in a project that adopts
 Failure Gate Unified. Govern both phases:
 
-1. **Plan time:** provision a transactional task ID, inspect the baseline
+1. **Execution admission:** provision a transactional task ID, inspect the baseline
    catalog, establish known failures, and bind one validation tier.
 2. **Execution time:** run only the bound tier and classify failures using the
    catalog and available evidence.
@@ -42,7 +42,7 @@ gate" below.
   concurrency. Preserve consumed reservations after partial provisioning
   failures; do not reissue them or expose partially provisioned tasks as
   admitted. A supported retry may finish the same reservation for the same
-  task, but must not assign it to different work. Publish only after generation,
+   task, but must not assign it to different work. Publish admitted plans only after generation,
   single-tier binding, complete declarations and sealed-plan guards succeed.
   The storage and transaction mechanism remain project-specific.
 - Random, collision-resistant IDs (such as UUIDs) satisfy uniqueness without a
@@ -178,8 +178,17 @@ historical results into a fresh validation PASS.
 
 ## Plan-time procedure
 
-Preparation and generated stubs are not publication of an implementation task.
-Complete the following before proposing or publishing the plan. Follow the
+Native draft proposals are not admitted execution plans. This is an explicit
+policy change, not a reinterpretation of earlier contracts. Mark a draft
+`UNADMITTED_NATIVE_DRAFT`; include complete reviewable scope, baseline findings,
+one intended adequate tier and coverage rationale, Regression Guard declarations,
+and first-action execution admission instructions. No ID or binding is claimed.
+Use supported Planner task-file/publication tools without shell ledger writes.
+Do not redirect denied writes or require a mode switch just to propose work.
+Read-only preparation may validate inputs without reservation, snapshot or binding.
+Unknown prerequisites must be stated, not reported as successful admission.
+
+Complete the following before implementation or validation workloads. Follow the
 supported provisioner's input order, including supplying a tier/specification
 upfront when required; do not impose an impossible "no headings before a plan"
 sequence.
@@ -219,12 +228,13 @@ sequence.
    validation section, then seal through the project's supported mechanism.
    Run local plan guards against that revision and resolve admission errors.
 
-Before proposing or publishing an implementation task, confirm the provisioner
+Before treating a draft as an admitted execution plan, confirm the provisioner
 generated its unique ID, exactly one adequate registered tier is bound, baseline
 declarations are complete, and the sealed plan passes local plan guards.
 A diagnostic or prerequisite record is not an admitted implementation plan.
 
-Every plan must include this section, naming exactly one authorized tier:
+Every admitted plan must include this section, naming exactly one authorized tier.
+Native drafts name one intended tier, explicitly not yet bound:
 
 ```markdown
 ## Validation
@@ -239,8 +249,9 @@ specific to the task.
 
 ### Publication and ordinary authorization
 
-Prepare, allocate, bind, complete, seal and locally guard the plan before
-publication. Use the platform's actual supported route and payload limits.
+A complete reviewable native draft may be published without local admission.
+An admitted plan must be allocated, bound, completed, sealed and guarded.
+Use the platform's actual supported route and payload limits.
 Retain complete local sealed content and revision context for execution and
 handoff; native task descriptions are not themselves local seals.
 
@@ -266,8 +277,9 @@ Inspect the host's dedicated follow-up instructions, actual capabilities and
 limits. Keep its required route, parent linkage, categories, duplicate avoidance,
 one-shot/batch limits and standalone-session restrictions.
 
-Admit every ordinary item before a batch call and check each complete supported
-payload fits. Include complete admitted content and retrieval context in the
+Prepare every ordinary item as an explicitly unadmitted native draft or already
+admitted plan before a batch call and check each complete supported payload fits.
+Include complete reviewable content and retrieval context in the
 supported description. Partial or uncertain batches require per-item
 reconciliation without repeating the one-shot call. Missing the actual dedicated
 route or exceeding its real payload limits blocks that batch; absence of custom
@@ -313,7 +325,13 @@ do not amend just to produce a new revision or demand redundant tests.
 Automatically prepare concrete missing declarations, planned guard tests/assertions
 and the lightest adequate registered tier from inspected evidence. This prepares
 the plan; it does not deliver tests or justify weak coverage. Complete unsealed
-drafts through provisioning. For an existing sealed task, apply a candidate through
+drafts through provisioning in a writable execution environment. Current unadmitted
+native tasks use the same route; native references are retry keys, not Unified IDs.
+Do not bulk-retrofit historical work or imply its earlier activity was admitted.
+Interrupted admission must preserve claims and consumed reservations; inspect them
+before retrying, never silently mint duplicates. Missing write capability blocks
+execution with an actionable prerequisite, not repeated attempts or alternate writes.
+For an existing sealed task, apply a candidate through
 the supported amendment/reseal/binding route when existing authorization covers the
 scope and identifiable revision under project policy. Ask only for genuinely
 uncovered decisions; do not infer that Start universally approves changed scope.

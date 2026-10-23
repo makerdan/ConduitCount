@@ -14,6 +14,7 @@ import {
 // Compatibility mapping, not approval evidence. Historical seals are not
 // silently migrated when the canonical pin changes.
 export const localExecutionRevisions = Object.freeze([
+  "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd",
   "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
 ]);
 
