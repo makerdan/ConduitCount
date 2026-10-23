@@ -229,32 +229,51 @@ test("area edits preserve existing location IDs and keep primary location last",
       { id: "area-1", name: "Inbound", position: 0 },
       { id: "area-2", name: "North rack", position: 1 },
     ],
-    addedAreaNames: ["Overflow"],
+    addedAreas: [{ name: "Overflow", position: 2 }],
     primaryLocationId: "primary",
     primaryPosition: 3,
   });
 });
 
-test("area reordering keeps saved location IDs attached to their areas", () => {
+test("new areas can be inserted between saved areas without changing their IDs", () => {
   const plan = planCountAreaUpdate([
     { id: "area-1", name: "Receiving", kind: "area", position: 0 },
     { id: "area-2", name: "North rack", kind: "area", position: 1 },
     { id: "primary", name: "Primary location", kind: "primary", position: 2 },
-  ], ["North rack", "Receiving", "New area"], ["area-2", "area-1"]);
+  ], ["North rack", "Overflow", "Receiving"], ["area-2", null, "area-1"]);
 
   assert.deepEqual(plan, {
     ok: true,
     renamedAreas: [
       { id: "area-2", name: "North rack", position: 0 },
-      { id: "area-1", name: "Receiving", position: 1 },
+      { id: "area-1", name: "Receiving", position: 2 },
     ],
-    addedAreaNames: ["New area"],
+    addedAreas: [{ name: "Overflow", position: 1 }],
     primaryLocationId: "primary",
     primaryPosition: 3,
   });
 });
 
-test("area reordering rejects missing, duplicate, or foreign location IDs", () => {
+test("older clients can continue appending new areas with an existing-area-only order", () => {
+  const plan = planCountAreaUpdate([
+    { id: "area-1", name: "Receiving", kind: "area", position: 0 },
+    { id: "area-2", name: "North rack", kind: "area", position: 1 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 2 },
+  ], ["Receiving", "North rack", "Overflow"], ["area-1", "area-2"]);
+
+  assert.deepEqual(plan, {
+    ok: true,
+    renamedAreas: [
+      { id: "area-1", name: "Receiving", position: 0 },
+      { id: "area-2", name: "North rack", position: 1 },
+    ],
+    addedAreas: [{ name: "Overflow", position: 2 }],
+    primaryLocationId: "primary",
+    primaryPosition: 3,
+  });
+});
+
+test("area reordering rejects missing, duplicate, or foreign location IDs and missing new-area markers", () => {
   const locations = [
     { id: "area-1", name: "Receiving", kind: "area", position: 0 },
     { id: "area-2", name: "North rack", kind: "area", position: 1 },
@@ -263,6 +282,8 @@ test("area reordering rejects missing, duplicate, or foreign location IDs", () =
   assert.equal(planCountAreaUpdate(locations, ["Receiving", "North rack"], ["area-1"]).ok, false);
   assert.equal(planCountAreaUpdate(locations, ["Receiving", "North rack"], ["area-1", "area-1"]).ok, false);
   assert.equal(planCountAreaUpdate(locations, ["Receiving", "North rack"], ["area-1", "other"]).ok, false);
+  assert.equal(planCountAreaUpdate(locations, ["Receiving", "North rack", "Overflow"], ["area-1", null]).ok, false);
+  assert.equal(planCountAreaUpdate(locations, ["Receiving", "North rack", "Overflow"], ["area-1", "area-1", null]).ok, false);
 });
 
 test("area edits reject deleting existing areas or exceeding the area limit", () => {
@@ -282,7 +303,7 @@ test("area edits preserve legacy primary counts by keeping the primary step virt
   assert.deepEqual(plan, {
     ok: true,
     renamedAreas: [{ id: "area-1", name: "Receiving", position: 0 }],
-    addedAreaNames: ["Overflow"],
+    addedAreas: [{ name: "Overflow", position: 1 }],
     primaryLocationId: null,
     primaryPosition: 2,
   });

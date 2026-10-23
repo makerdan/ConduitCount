@@ -882,7 +882,7 @@ components:
         areaOrder:
           type: array
           maxItems: 20
-          items: { type: string, format: uuid }
+          items: { type: [string, "null"], format: uuid }
     LiftCount:
       type: object
       required: [piecesPerLift, liftCount]

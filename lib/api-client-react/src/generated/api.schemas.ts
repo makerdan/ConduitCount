@@ -288,7 +288,7 @@ export interface CountSessionUpdate {
      */
   areaNames?: string[];
   /** @maxItems 20 */
-  areaOrder?: string[];
+  areaOrder?: (string | null)[];
 }
 
 export interface LiftCount {
@@ -555,12 +555,14 @@ export type ListYardItemsParams = {
  */
 userId?: TargetUserIdQueryParameter;
 };
+
 export type CreateYardItemParams = {
 /**
  * Target account ID, honored only for a verified administrator
  */
 userId?: TargetUserIdQueryParameter;
 };
+
 export type ImportSuppliedCatalogParams = {
 /**
  * Target account ID, honored only for a verified administrator
@@ -595,3 +597,4 @@ export type RequestImageUploadUrlParams = {
  */
 userId?: TargetUserIdQueryParameter;
 };
+

@@ -1526,9 +1526,9 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       const plan = planCountAreaUpdate(locations, areaNames, parsed.data.areaOrder);
       if (!plan.ok) return { ...plan };
 
-      // Keep every existing area and the primary row's stable ID. Moving the
-      // primary row to a temporary position frees the unique position index
-      // while appended areas are inserted immediately before it.
+      // Keep every existing area and the primary row's stable ID. Moving all
+      // rows to temporary positions frees the unique position index while the
+      // requested route order is rebuilt.
       for (const location of locations) {
         await tx
           .update(countLocationsTable)
@@ -1541,13 +1541,13 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
           .set({ name: area.name, position: area.position })
           .where(eq(countLocationsTable.id, area.id));
       }
-      if (plan.addedAreaNames.length > 0) {
+      if (plan.addedAreas.length > 0) {
         await tx.insert(countLocationsTable).values(
-          plan.addedAreaNames.map((name, index) => ({
+          plan.addedAreas.map(({ name, position }) => ({
             sessionId: existing.id,
             name,
             kind: "area",
-            position: plan.renamedAreas.length + index,
+            position,
           })),
         );
       }
