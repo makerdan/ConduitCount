@@ -595,6 +595,11 @@ type ItemDraft = {
 };
 const blankDraft = (): ItemDraft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: '', liftSizesText: '', idNotes: '', images: [] });
 function CatalogPage() {
+  const [, setLocation] = useLocation();
+  const requestedReturnSessionId = new URLSearchParams(window.location.search).get('returnTo');
+  const returnSessionId = requestedReturnSessionId && /^[A-Za-z0-9_-]{1,128}$/.test(requestedReturnSessionId)
+    ? requestedReturnSessionId
+    : null;
   const items = useListYardItems();
   const access = useGetPipeyardAccess();
   const create = useCreateYardItem();
@@ -605,7 +610,7 @@ function CatalogPage() {
   const client = useQueryClient();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<CatalogItem | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(() => Boolean(returnSessionId));
   const [draft, setDraft] = useState<ItemDraft>(blankDraft());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -618,18 +623,28 @@ function CatalogPage() {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
     setError(''); setEditing(item);
   };
-  const closeForm = () => { setAdding(false); setEditing(null); setError(''); };
+  const closeForm = () => {
+    setAdding(false);
+    setEditing(null);
+    setError('');
+    if (returnSessionId) setLocation(`/sessions/${encodeURIComponent(returnSessionId)}`);
+  };
   const save = () => {
     const sizes = draft.liftSizesText.split(/[,\s]+/).map(v => Number(v)).filter(v => Number.isInteger(v) && v > 0 && v <= 10000);
     if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { setError('Vendor, SKU, description and stock length are required.'); return; }
     const payload: CatalogItemInput = { vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(), expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength, liftSizes: [...new Set(sizes)], idNotes: draft.idNotes.trim() || null, images: draft.images };
     setError('');
-    const success = async () => {
+    const success = async (createdItemId?: string) => {
       await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      if (!editing && returnSessionId && createdItemId) {
+        const itemQuery = `?selectItem=${encodeURIComponent(createdItemId)}`;
+        setLocation(`/sessions/${encodeURIComponent(returnSessionId)}${itemQuery}`);
+        return;
+      }
       closeForm(); setNotice(editing ? 'Item details saved.' : 'Item added to the catalog.'); window.setTimeout(() => setNotice(''), 3500);
     };
-    if (editing) update.mutate({ itemId: editing.id, data: payload }, { onSuccess: success, onError: () => setError('Could not save this item. Please try again.') });
-    else create.mutate({ data: payload }, { onSuccess: success, onError: () => setError('Could not add this item. Please try again.') });
+    if (editing) update.mutate({ itemId: editing.id, data: payload }, { onSuccess: () => success(), onError: () => setError('Could not save this item. Please try again.') });
+    else create.mutate({ data: payload }, { onSuccess: created => success(created.id), onError: () => setError('Could not add this item. Please try again.') });
   };
   const uploadImage = async (file?: File) => {
     if (!file) return;
@@ -719,6 +734,7 @@ function Modal({ title, children, close, wide = false }: { title: string; childr
 
 function SessionPage() {
   const [, params] = useRoute('/sessions/:sessionId');
+  const [, setLocation] = useLocation();
   const id = params?.sessionId ?? '';
   const detail = useGetCountSessionForAccount(id, { query: { queryKey: getGetCountSessionForAccountQueryKey(id), enabled: !!id } });
   const itemsQuery = useListYardItems();
@@ -817,6 +833,14 @@ function SessionPage() {
     setItemSearch('');
     setPickerOpen(false);
   };
+  const requestedSelectItemId = new URLSearchParams(window.location.search).get('selectItem');
+  useEffect(() => {
+    if (!requestedSelectItemId || !itemsQuery.data) return;
+    const requestedItem = itemsQuery.data.find(item => item.id === requestedSelectItemId);
+    if (!requestedItem) return;
+    selectCatalogItem(requestedItem);
+    setLocation(`/sessions/${encodeURIComponent(id)}`, { replace: true });
+  }, [id, itemsQuery.data, requestedSelectItemId, setLocation]);
   const moveToLocation = (location: (typeof locations)[number]) => {
     if (!detail.data || detail.data.status !== 'in_progress') {
       setSelectedLocationId(location.id);
@@ -964,7 +988,7 @@ function SessionPage() {
         {suppliedQuery.isLoading ? <p className="py-6 text-sm text-[#69736d]" role="status">Loading supplied items…</p> :
           suppliedQuery.isError ? <ErrorState message="The supplied catalog could not be loaded." retry={() => suppliedQuery.refetch()}/> :
           <div className="max-h-[55vh] space-y-5 overflow-y-auto pr-1">
-            {suppliedGroups.length === 0 ? <p className="py-6 text-center text-sm text-[#69736d]" role="status">{availableSuppliedItems.length ? `No supplied items match “${suppliedSearch.trim()}”.` : suppliedQuery.data?.length ? 'All supplied items are already in your catalog.' : 'No supplied items are available yet.'}</p> :
+            {suppliedGroups.length === 0 ? <div className="py-6 text-center"><p className="text-sm text-[#69736d]" role="status">{availableSuppliedItems.length ? `No supplied items match “${suppliedSearch.trim()}”.` : suppliedQuery.data?.length ? 'All supplied items are already in your catalog.' : 'No supplied items are available yet.'}</p><Button type="button" onClick={() => setLocation(`/catalog?returnTo=${encodeURIComponent(id)}`)} className="mt-3 bg-[#315e45] text-white" data-testid="button-add-custom-first-item"><Plus size={16}/>Add a custom item</Button></div> :
               suppliedGroups.map(group => <section key={group.vendor} aria-label={`${group.vendor} items`}>
                 <h3 className="sticky top-0 z-10 border-b border-[#e2dfd5] bg-[#fbfaf6] py-2 text-sm font-bold">{group.vendor}</h3>
                 <ul className="divide-y divide-[#ece9e1]">{group.items.map(entry => <li key={`${entry.vendor}-${entry.sku}`} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">

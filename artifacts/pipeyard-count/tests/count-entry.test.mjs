@@ -93,6 +93,30 @@ test("a session can add a second supplied item while retaining the first saved c
   assert.match(suppliedChooser, /onClick=\{\(\) => countSuppliedItem\(entry\)\}/);
 });
 
+test("first-item no-match offers the existing custom-item form without saving from search", () => {
+  const noMatchState = suppliedChooser.match(/\{suppliedGroups\.length === 0 \?([\s\S]*?):\s*suppliedGroups\.map/)?.[1];
+  assert.ok(noMatchState, "the supplied chooser has an explicit no-match state");
+  assert.match(noMatchState, /No supplied items match/);
+  assert.match(noMatchState, /button-add-custom-first-item/);
+  assert.match(noMatchState, /Add a custom item/);
+  assert.match(noMatchState, /setLocation\(`\/catalog\?returnTo=/);
+  assert.doesNotMatch(noMatchState, /createItem\.mutate|countSuppliedItem|suppliedEntryToCatalogInput/);
+
+  const searchInput = suppliedChooser.match(/<input id="supplied-item-search"[\s\S]*?\/>/)?.[0];
+  assert.ok(searchInput);
+  assert.doesNotMatch(searchInput, /createItem\.mutate|countSuppliedItem|suppliedEntryToCatalogInput/);
+});
+
+test("custom item is saved explicitly and returns selected in the count session", () => {
+  assert.match(app, /const \[adding, setAdding\] = useState\(\(\) => Boolean\(returnSessionId\)\)/);
+  assert.match(app, /<Button onClick=\{save\}[^>]*data-testid="button-save-item"/);
+  assert.match(app, /else create\.mutate\(\{ data: payload \}, \{ onSuccess: created => success\(created\.id\)/);
+  assert.match(app, /setLocation\(`\/sessions\/\$\{encodeURIComponent\(returnSessionId\)\}\$\{itemQuery\}`\)/);
+  assert.match(sessionPage, /const requestedSelectItemId = new URLSearchParams\(window\.location\.search\)\.get\('selectItem'\)/);
+  assert.match(sessionPage, /const requestedItem = itemsQuery\.data\.find\(item => item\.id === requestedSelectItemId\)/);
+  assert.match(sessionPage, /selectCatalogItem\(requestedItem\)/);
+});
+
 test("count arithmetic adds damaged singles and excludes disabled or unselected bundles", () => {
   const line = {
     primarySingles: 2,
