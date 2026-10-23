@@ -19,6 +19,9 @@ const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8"
 const suppliedChooserStart = app.indexOf('{suppliedPickerOpen && <Modal');
 const suppliedChooserEnd = app.indexOf('<div className="print-area mt-8', suppliedChooserStart);
 const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
+const sessionPageStart = app.indexOf("function SessionPage()");
+const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
+const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
 
 test("catalog search matches vendor, SKU, and description without creating selections", () => {
   const items = [
@@ -54,7 +57,7 @@ test("first-item search filters supplied fields, preserves vendor groups, clears
   ]);
   assert.deepEqual(entries.map(entry => entry.sku), ["R-10", "EMT-20", "S-30"]);
 
-  assert.match(app, /groupSuppliedCatalogByVendor\(filterCatalogItems\(suppliedQuery\.data \?\? \[\], suppliedSearch\)\)/);
+  assert.match(app, /groupSuppliedCatalogByVendor\(filterCatalogItems\(availableSuppliedItems, suppliedSearch\)\)/);
   assert.match(suppliedChooser, /<label htmlFor="supplied-item-search"/);
   assert.match(suppliedChooser, /onChange=\{event => setSuppliedSearch\(event\.target\.value\)\}/);
   assert.match(suppliedChooser, /aria-label="Clear supplied item search"/);
@@ -68,6 +71,26 @@ test("first-item search filters supplied fields, preserves vendor groups, clears
   assert.ok(searchInput, "the supplied item search input is present");
   assert.doesNotMatch(searchInput, /countSuppliedItem|createItem|suppliedEntryToCatalogInput/);
   assert.match(suppliedChooser, /<Button type="button" onClick=\{\(\) => countSuppliedItem\(entry\)\}/);
+});
+
+test("a session can add a second supplied item while retaining the first saved count", () => {
+  assert.match(sessionPage, /enabled: suppliedPickerOpen/);
+  assert.match(sessionPage, /data-testid="button-add-supplied-item"/);
+  assert.match(sessionPage, /detail\.data\.status === 'in_progress' && <Button type="button" variant="outline" onClick=\{openSuppliedPicker\}/);
+  assert.match(sessionPage, /const availableSuppliedItems = useMemo/);
+  assert.match(sessionPage, /existingKeys\.has\(`\$\{entry\.vendor\}\\u0000\$\{entry\.sku\}`\)/);
+
+  const addSuppliedItem = sessionPage.match(/const countSuppliedItem =[\s\S]*?const openSuppliedPicker/)?.[0];
+  assert.ok(addSuppliedItem, "the explicit supplied-item action is wired");
+  assert.match(addSuppliedItem, /createItem\.mutate/);
+  assert.match(addSuppliedItem, /setSelectedItemId\(created\.id\)/);
+  assert.match(addSuppliedItem, /setSuppliedPickerOpen\(false\)/);
+  assert.doesNotMatch(addSuppliedItem, /setLines|setCount|saveCountLine/);
+
+  assert.match(sessionPage, /const lines = detail\.data\?\.lines \?\? \[\]/);
+  assert.match(sessionPage, /const existingLine = lineByLocationAndItem\.get\(lineKey\(activeLocation\?\.id \?\? null, item\.id\)\)/);
+  assert.match(sessionPage, /existing=\{existingLine\}/);
+  assert.match(suppliedChooser, /onClick=\{\(\) => countSuppliedItem\(entry\)\}/);
 });
 
 test("count arithmetic adds damaged singles and excludes disabled or unselected bundles", () => {
