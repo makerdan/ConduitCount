@@ -4,3 +4,4 @@
 - [Area-first count compatibility](area-first-count-storage.md) — preserve legacy lines as primary counts; use location-scoped rows for new sessions.
 - [Count footage snapshots](pipeyard-count-length-snapshots.md) — save stock length per counted line; null historical snapshots retain live-catalog totals.
 - [Port Authority host admission](port-authority-host-admission.md) — healthy development workflows do not override production markers on the task host.
+- [Nested Node test context](nested-node-test-context.md) — inherited child test context can make subprocess test sentinels falsely succeed.

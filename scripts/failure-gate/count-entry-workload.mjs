@@ -1,0 +1,80 @@
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+
+export const suiteRoots = [
+  "artifacts/api-server/test",
+  "artifacts/api-server/src/routes",
+  "artifacts/pipeyard-count/tests",
+  "artifacts/pipeyard-count/src/lib",
+];
+export const requiredSuites = [
+  "artifacts/api-server/src/routes/pipeyard.test.ts",
+  "artifacts/api-server/src/routes/pipeyardCountTotals.test.ts",
+  "artifacts/api-server/test/pipeyardPrivateCopy.test.mjs",
+  "artifacts/pipeyard-count/tests/supplied-catalog.test.mjs",
+  "artifacts/pipeyard-count/tests/catalog-card.test.mjs",
+  "artifacts/pipeyard-count/src/lib/catalog-import.test.ts",
+];
+
+export async function discoverSuites(root) {
+  async function walk(relative) {
+    const entries = await readdir(path.join(root, relative), { withFileTypes: true });
+    const files = await Promise.all(entries.map(async (entry) => {
+      const name = path.posix.join(relative, entry.name);
+      if (entry.isDirectory() && entry.name !== "node_modules") return walk(name);
+      return entry.isFile() && /\.test\.(mjs|ts|tsx)$/.test(entry.name) ? [name] : [];
+    }));
+    return files.flat().sort();
+  }
+  const groups = await Promise.all(suiteRoots.map(async (directory) => {
+    const files = await walk(directory);
+    if (!files.length) throw new Error(`Required regression root has no suites: ${directory}`);
+    return files;
+  }));
+  const files = groups.flat();
+  for (const required of requiredSuites) {
+    if (!files.includes(required)) throw new Error(`Required regression suite is absent: ${required}`);
+  }
+  return { api: groups.slice(0, 2).flat(), ui: groups.slice(2).flat() };
+}
+
+function command(root, args) {
+  console.log(`[count-entry] pnpm ${args.join(" ")}`);
+  return new Promise((resolve, reject) => {
+    // Inherit the Failure Gate process group: its sealed timeout and cleanup
+    // supervise the build and every test child, without detached processes.
+    const child = spawn("pnpm", args, {
+      cwd: root, stdio: "inherit",
+      // Build/SSR metadata only: no listening server or managed-service change.
+      env: { ...process.env, PORT: process.env.PORT ?? "5001",
+        BASE_PATH: process.env.BASE_PATH ?? "/" },
+    });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => {
+      if (code === 0 && !signal) resolve();
+      else reject(new Error(`Workload step failed (exit ${code}, signal ${signal})`));
+    });
+  });
+}
+
+export async function runCountEntryWorkload(root) {
+  // Discover before building so a deleted suite cannot turn into build-only PASS.
+  const suites = await discoverSuites(root);
+  await command(root, ["run", "build"]);
+  for (const [label, files] of Object.entries(suites)) {
+    console.log(`[count-entry] ${label}: ${files.length} discovered suites\n${files.join("\n")}`);
+    // Use the API package's existing tsx dependency for both TS and MJS suites.
+    await command(root, ["--filter", "@workspace/api-server", "exec", "tsx", "--test",
+      ...files.map((file) => path.join(root, file))]);
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  runCountEntryWorkload(root).catch((error) => {
+    console.error(`[count-entry] FAIL: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

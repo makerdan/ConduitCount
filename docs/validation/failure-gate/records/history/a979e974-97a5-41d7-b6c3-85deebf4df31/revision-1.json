@@ -1,0 +1,76 @@
+{
+  "id": "a979e974-97a5-41d7-b6c3-85deebf4df31",
+  "state": "SEALED",
+  "reservedAt": "2026-10-23T01:16:39.432Z",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "regressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "tier": "test-standard-plus",
+  "revision": 1,
+  "sealedAt": "2026-10-23T01:16:39.449Z",
+  "planPath": "docs/validation/failure-gate/plans/a979e974-97a5-41d7-b6c3-85deebf4df31.md",
+  "localPlanPath": ".local/tasks/a979e974-97a5-41d7-b6c3-85deebf4df31.md",
+  "planSha256": "56ca7833ef98d52e0315dfcc87c3296a0b0d5f14310a71ec8fcfcd2feb47797c",
+  "validation": {
+    "tier": "test-standard-plus",
+    "definition": "package.json#scripts.build",
+    "coverage": "Type-checks the workspace and runs each package's configured production build.",
+    "command": [
+      "pnpm",
+      "run",
+      "build"
+    ],
+    "timeoutMs": 600000,
+    "rationale": "Initial existing workspace build binding; authorized preparation will explicitly amend this revision after registering build plus API/UI regression workload and maintenance checks, before dispatch."
+  },
+  "regressionGuard": {
+    "form": "normal",
+    "classification": [
+      "behavior",
+      "compatibility"
+    ],
+    "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+    "risks": [
+      {
+        "categories": [
+          "behavior",
+          "compatibility"
+        ],
+        "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+        "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+        "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+      }
+    ]
+  },
+  "baselineEntries": [],
+  "draft": {
+    "title": "Prepare Count Entry Validation",
+    "objective": "Prepare a bounded build and regression workload and a separate sealed local execution plan for native Task #78 without implementing its features.",
+    "scope": "Authorized Task #133 validation preparation only: tier definition, regression discovery/checks, current-plan amendment, distinct future local-plan preparation and handoff. Preserve historical records and native identities; no application behavior changes or independent host lifecycle verification.",
+    "done": "The registered workload builds the workspace, invokes existing API/UI suites, fails closed for missing/failing suites, and discovers future focused tests. The preparation plan is amended and exercised through the runner; a separate guarded local plan preserves the complete count-entry specification and planned Regression Guard coverage without claiming feature completion.",
+    "why": "Initial existing workspace build binding; authorized preparation will explicitly amend this revision after registering build plus API/UI regression workload and maintenance checks, before dispatch.",
+    "regressionGuard": {
+      "form": "normal",
+      "classification": [
+        "behavior",
+        "compatibility"
+      ],
+      "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+      "risks": [
+        {
+          "categories": [
+            "behavior",
+            "compatibility"
+          ],
+          "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+          "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+          "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+        }
+      ]
+    },
+    "baselineDeclarations": []
+  },
+  "amendmentHistory": [],
+  "latestCompletionState": "INCOMPLETE",
+  "runs": [],
+  "sealSha256": "0d4ea692447b131f515e850f3c809fe59bcf6fc61b437ee93046fdc1d7920968"
+}

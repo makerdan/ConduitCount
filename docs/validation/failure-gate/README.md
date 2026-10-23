@@ -79,7 +79,7 @@ The tier catalog is based on existing workspace scripts, not tier names:
 | --- | --- | --- |
 | `test-fast` | `pnpm run typecheck:libs` | Shared-library-only changes |
 | `test-standard` | `pnpm run typecheck` | Full workspace typecheck |
-| `test-standard-plus` | `pnpm run build` | Full workspace typecheck and package builds |
+| `test-standard-plus` | `pnpm run validate:count-entry` | Gate maintenance checks, workspace typecheck/builds, required API and UI regression suites |
 | `test-heavy` | Unavailable | No qualifying workload currently exists |
 
 Choose the lightest tier that adequately covers the task. `amend-plan.mjs`
@@ -193,9 +193,27 @@ That report describes the prior contract, not current dispatch instructions.
 The current policy delta, production-route evidence and limitations are in
 [`host-admission-removal-handoff.md`](host-admission-removal-handoff.md).
 
-The registered `test-standard-plus` workload remains `pnpm run build`. A run
-performed as owner-directed gate maintenance is a separate workspace
-maintenance check, not a Failure Gate tier PASS. This workload does not cover the
-behavioral, persistence or upload-security regressions promised by the counting
-task. That task's native description is not a sealed local plan. Removing this
-host blocker neither prepares that plan nor supplies adequate coverage or a PASS.
+The registered `test-standard-plus` workload is now
+`pnpm run validate:count-entry`, still bounded by the sealed 600000 ms timeout.
+It runs maintenance checks, the complete workspace build, and recursively
+discovered `.test.mjs`, `.test.ts`, and `.test.tsx` files under API `test/` and
+`src/routes/`, and Pipeyard UI `tests/` and `src/lib/`. Missing roots, empty roots,
+missing required count anchor suites, and nonzero test exits fail the command.
+There is no `--if-present` test fallback. Add future focused cases in those roots;
+tests elsewhere need an explicitly reassessed workload, not an assumed PASS.
+The existing API `tsx` dependency executes both API and UI suites. Build/SSR
+children receive `PORT=5001` and `BASE_PATH=/` only when those variables are absent;
+these are configuration inputs, not a listener or managed-service change.
+
+This is an explicit owner-authorized tier-definition change. Existing seals
+retain their original workload; the supported amendment route must reassess
+affected plans before dispatch. Do not edit old seals to match the catalog.
+Maintenance fixture results remain maintenance evidence, not application PASS.
+The ordinary bound runner's observed successful execution is recorded separately.
+
+The counting task has a distinct newly provisioned **local preparation plan**,
+not a new native task or a retroactive identity assignment. Its declaration
+plans focused behavioral, persistence and upload-security tests; those cases
+are not delivered by registering a command or passing today's existing suites.
+See [count-entry-validation-handoff.md](count-entry-validation-handoff.md) for
+the exact revisions, observed results, remaining gaps and resume instructions.

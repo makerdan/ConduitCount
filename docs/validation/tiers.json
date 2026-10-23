@@ -17,10 +17,10 @@
     },
     "test-standard-plus": {
       "status": "registered",
-      "command": ["pnpm", "run", "build"],
+      "command": ["pnpm", "run", "validate:count-entry"],
       "timeoutMs": 600000,
-      "definition": "package.json#scripts.build",
-      "coverage": "Type-checks the workspace and runs each package's configured production build."
+      "definition": "package.json#scripts.validate:count-entry",
+      "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage."
     },
     "test-heavy": {
       "status": "unavailable",

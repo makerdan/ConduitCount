@@ -1,0 +1,120 @@
+{
+  "id": "da7de3e7-ddd6-470f-97b5-c508e17615a8",
+  "state": "SEALED",
+  "reservedAt": "2026-10-23T01:19:43.460Z",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "regressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "tier": "test-standard-plus",
+  "revision": 1,
+  "sealedAt": "2026-10-23T01:19:43.470Z",
+  "planPath": "docs/validation/failure-gate/plans/da7de3e7-ddd6-470f-97b5-c508e17615a8.md",
+  "localPlanPath": ".local/tasks/da7de3e7-ddd6-470f-97b5-c508e17615a8.md",
+  "planSha256": "8ee942feb21830f20c6be75dd4bb1824add0c3cc5a453f05d7e156c06bd3c4ec",
+  "validation": {
+    "tier": "test-standard-plus",
+    "definition": "package.json#scripts.validate:count-entry",
+    "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+    "command": [
+      "pnpm",
+      "run",
+      "validate:count-entry"
+    ],
+    "timeoutMs": 600000,
+    "rationale": "docs/validation/tiers.json and package.json#scripts.validate:count-entry: gate maintenance checks, full workspace build/typecheck, recursive API test/ and src/routes/ plus UI tests/ and src/lib/ regressions, including required current count anchors and future .test.mjs/.test.ts/.test.tsx cases. 600000ms total runner timeout; missing or failing suites cannot PASS. The implementation must add the focused declared cases; existing tests and build do not prove unwritten features or real-browser coverage. Reassess via supported amendment if needed, never select unavailable test-heavy."
+  },
+  "regressionGuard": {
+    "form": "normal",
+    "classification": [
+      "behavior",
+      "compatibility",
+      "data-integrity",
+      "security-privacy",
+      "concurrency-lifecycle"
+    ],
+    "rationale": "Changes existing count selection, defaults, arithmetic, persistence, protected uploads and lifecycle behavior for legacy and area-first sessions; each material boundary needs focused regressions.",
+    "risks": [
+      {
+        "categories": [
+          "behavior",
+          "compatibility"
+        ],
+        "covers": "Search selects unintended items or loses drafts; blank quantities become zero; bundle disable hides counted quantities; area traversal, read-only sessions or saved edits regress.",
+        "testLocation": "artifacts/pipeyard-count/tests/count-entry.test.mjs (planned focused interaction cases)",
+        "whatItChecks": "Keyboard/touch explicit vendor/SKU/description selection, loading/error/empty/clear states and supplied onboarding; exact section order, empty/cleared drafts versus saved edits, safe bundle toggle, location-isolated drafts, read-only controls; stats toggle, keypad size/bold/no clipping and spinner styling."
+      },
+      {
+        "categories": [
+          "data-integrity",
+          "compatibility"
+        ],
+        "covers": "Damaged singles are omitted or double-counted, snapshots drift, metadata or private copies disappear, or exports disagree with saved/session totals.",
+        "testLocation": "artifacts/api-server/src/routes/pipeyardCountTotals.test.ts; artifacts/api-server/src/routes/count-entry.test.ts; artifacts/api-server/test/pipeyardPrivateCopy.test.mjs; artifacts/pipeyard-count/tests/count-entry.test.mjs (new cases planned)",
+        "whatItChecks": "Exact damaged-inclusive arithmetic across live preview/save/readback/session/print/spreadsheets; saved stock-length versus legacy null fallback; both primary and location persistence; notes/photos survive reopen and copies with deduplicated protected path remapping."
+      },
+      {
+        "categories": [
+          "security-privacy",
+          "concurrency-lifecycle",
+          "behavior"
+        ],
+        "covers": "Unowned or invalid attachments are accepted, partial uploads falsely report saved, or stale entry uploads overwrite another item/location and leak preview resources.",
+        "testLocation": "artifacts/api-server/src/routes/count-entry-upload.test.ts; artifacts/pipeyard-count/tests/count-entry.test.mjs (planned focused upload cases)",
+        "whatItChecks": "Cross-user/workspace/session/location denial; actual JPG/PNG/WEBP content and 10MB/12-photo limits; partial failure/retry/removal/progress and save truthfulness; stable hidden contents, identity-isolated async updates and preview URL cleanup."
+      }
+    ]
+  },
+  "baselineEntries": [],
+  "draft": {
+    "title": "Simplify Item Count Entry — separate local execution preparation",
+    "objective": "Implement the complete preserved count-entry specification for native Task #78 only after its ordinary native resumption authorization. This distinct local identity is not assigned to the native task or historical draft.",
+    "scope": "Local execution preparation for the existing native task. Preserve the full specification below; the historical draft is read-only context, not current dispatch policy. This provision does not implement features, publish a new native task, change native identity, or authorize execution by itself.\n\n# Simplify Item Count Entry\n\n## What & Why\nSimplify ConduitCount's catalog selection and item-count form so crews can select an item quickly, enter counts in a predictable order, and see total footage as the main result. Add saved damaged singles, optional entry notes, and multiple protected entry photos without cluttering the initial form. This expands the existing item-picker draft rather than creating overlapping work.\n\nThe user confirmed that damaged pieces contribute to total footage. An entry means the selected catalog item's count in the current session/location, not the catalog item itself.\n\n## Done looks like\n- Users choose a catalog item from a dropdown with built-in search and autocomplete suggestions matching vendor, SKU, and description. It supports keyboard and touch selection, loading/error/empty states, and clearing the search; typing alone never creates an item or selects an unintended match.\n- The picker works when starting a count and selecting another item within a session. Existing supplied-item onboarding remains available without confusing supplied choices with items already in the yard catalog.\n- Each item's count form has these sections in this exact visual and keyboard order: **1) Primary Location 2) Other Loose Pieces 3) Overstock Lift Counts 4) Damaged**. Existing area-first sessions retain their separate locations and saved progress; changing field layout does not change location traversal or merge area counts.\n- Primary Location contains individual pieces and an initially unchecked bundle-calculation checkbox. Bundle size and bundle quantity appear only when checked; no size is silently preselected for a new entry. Saved nonzero bundles reopen enabled, and disabling bundles cannot silently discard saved quantities or leave hidden quantities contributing unexpectedly.\n- Damaged accepts singles only, with no bundle or lift controls. Total pieces = primary singles + enabled bundle quantity × selected bundle size + other loose pieces + sum of lift quantity × pieces per lift + damaged singles. Total footage = total pieces × the applicable saved stock length, with no double counting or estimates.\n- The highlighted count total always displays total footage with an explicit ft label; pieces may remain secondary. Live preview, saved line totals, session totals, summaries, print, and spreadsheet exports agree, including damaged singles and historical stock-length behavior.\n- New text and numeric input boxes start empty throughout the app, including new count quantities, added lift quantities, and new catalog-item fields; placeholders may explain units without becoming actual values. Clearing a number leaves it visually empty rather than restoring 0. Saved text/numeric values still populate edit and review forms, and blank required inputs produce clear validation instead of being silently defaulted.\n- Optional **Note** and **Photos** controls are collapsed/off initially for each entry and expand only on user action. Hiding them preserves their contents; saved notes and multiple photos survive saving, reload, location changes, and reopening the session, without overwriting catalog ID notes or catalog photos.\n- Multiple entry photos support selection, preview, removal, upload progress, and explicit per-file failure/retry feedback. Save cannot claim unsaved or failed attachments were stored. Reuse existing protected storage and the established JPG/PNG/WEBP, 10 MB/file, 12-photo bounds, validating ownership/scope and actual uploaded content before attachment acceptance.\n- Session statistics are hidden until an explicit Show stats action; Hide stats collapses them again. This includes aggregate and per-location quantity/footage statistics, while location navigation and the item's highlighted footage remain available.\n- Calculator key numbers and symbols are twice their current rendered font size and bold, including operator/delete symbols, without clipping or breaking the mobile keypad.\n- Native increment/decrement spinners are absent from text/number entry controls across the app in Chromium, Firefox, and Safari; numeric keyboards, accessible labels, and bounds validation remain intact.\n- Existing sessions, legacy primary-only counts, area-first counts, completed read-only sessions, and private-to-workspace copies continue to work without losing counts, stock-length snapshots, notes, or entry photos.\n\n## Out of scope\n- Changing branding, authentication providers, or the underlying counting product.\n- Changing area-first traversal, introducing new bundle sizes, estimating quantities, or treating damaged stock as a subtraction.\n- Automatic catalog-item creation from search text, general catalog import changes, or redesigning unrelated app pages beyond blank new-input defaults and spinner removal.\n- Public photo URLs, a new storage provider, general orphan-upload cleanup, large-file resumable uploads, or embedding photo binaries into spreadsheets/PDFs.\n- Independent verification tasks or unrelated validation-gate repair; the implementation agent owns its regression coverage and truthful completion report.\n\n## Steps\n1. **Preserve current behavior and draft the contract** — Trace item selection, both count-storage variants, arithmetic, snapshot handling, protected uploads, and private-yard copying. Define compatible damaged-single, note, and photo fields with safe empty defaults for historical rows, without inventing historical values.\n2. **Persist entry data securely** — Extend database and source API contracts for both primary and location entries, regenerate derived clients/validators, and support atomic saves and readback. Keep session/account/workspace authorization on every operation and verify attachment scope and uploaded content rather than trusting client paths or file metadata.\n3. **Keep arithmetic and history consistent** — Include damaged singles in shared totals and preserve saved stock-length snapshots and null historical fallback. Carry the new fields through summaries, print/spreadsheet quantity columns, and private-yard copies, including deduplicated protected photo copying and path remapping.\n4. **Build the searchable item chooser** — Replace count-item browsing with an accessible searchable dropdown offering autocomplete suggestions and explicit selection. Preserve supplied-item onboarding and session/location progress, and prevent item switches or refetches from silently losing unsaved edits or applying one item's draft to another.\n5. **Reorganize count entry** — Render the four requested sections in order, make bundle controls opt-in, add damaged singles, and promote footage in the highlighted result. Separate empty display drafts from validated numeric save values, require bundle size only when relevant, and make disabling nonempty bundles explicit and safe.\n6. **Add collapsible notes and photos** — Add separate entry-scoped toggles with saved text and multiple-photo controls using the existing protected upload flow. Preserve contents when panels collapse, isolate drafts/uploads by session-location-item identity, handle partial failures, and release preview resources when no longer needed.\n7. **Apply remaining presentation changes** — Make session statistics explicitly expandable, double and bold all calculator key glyphs, and remove native numeric spinners consistently. Remove preset text/numeric values from new-entry forms across the app while preserving stored values in edit forms, required validation, responsive layouts, and read-only review behavior.\n8. **Protect the changed behavior** — Add focused regression coverage for selection, blank inputs, section order, bundle enable/disable, damaged arithmetic, snapshot compatibility, entry metadata persistence, upload failure/authorization, copies, and export totals. Exercise keyboard/mobile interactions, hidden stats, calculator typography, and spinner-free inputs through a supported bounded validation route; report unavailable execution honestly rather than claiming a pass.\n\n## Relevant files\n- `artifacts/pipeyard-count/src/App.tsx`\n- `artifacts/pipeyard-count/src/index.css`\n- `artifacts/pipeyard-count/src/components/ui/command.tsx`\n- `artifacts/pipeyard-count/src/components/ui/popover.tsx`\n- `artifacts/pipeyard-count/src/lib/supplied-catalog.ts`\n- `artifacts/pipeyard-count/tests/supplied-catalog.test.mjs`\n- `artifacts/api-server/src/routes/pipeyard.ts`\n- `artifacts/api-server/src/routes/storage.ts`\n- `artifacts/api-server/src/routes/pipeyardCountTotals.ts`\n- `artifacts/api-server/src/routes/pipeyardCountTotals.test.ts`\n- `artifacts/api-server/src/lib/pipeyardPrivateCopy.ts`\n- `artifacts/api-server/test/pipeyardPrivateCopy.test.mjs`\n- `lib/db/src/schema/pipeyard.ts`\n- `lib/api-spec/openapi.yaml`\n- `docs/validation/tiers.json`\n- `docs/validation/failure-baseline.json`\n- `docs/validation/failure-gate/README.md`\n\n",
+    "done": "All Done looks like requirements in the preserved specification are implemented and their focused API/UI regressions exist and pass through the registered workload. Exercise keyboard/mobile, stats, keypad and spinner behavior through supported bounded checks; assess real-browser needs before claiming them covered. Existing sessions, legacy primary and area counts, snapshots, protected attachments, private copies, print and exports remain compatible. Report missing execution honestly. The preparation task claims none of this delivered yet.",
+    "why": "docs/validation/tiers.json and package.json#scripts.validate:count-entry: gate maintenance checks, full workspace build/typecheck, recursive API test/ and src/routes/ plus UI tests/ and src/lib/ regressions, including required current count anchors and future .test.mjs/.test.ts/.test.tsx cases. 600000ms total runner timeout; missing or failing suites cannot PASS. The implementation must add the focused declared cases; existing tests and build do not prove unwritten features or real-browser coverage. Reassess via supported amendment if needed, never select unavailable test-heavy.",
+    "regressionGuard": {
+      "form": "normal",
+      "classification": [
+        "behavior",
+        "compatibility",
+        "data-integrity",
+        "security-privacy",
+        "concurrency-lifecycle"
+      ],
+      "rationale": "Changes existing count selection, defaults, arithmetic, persistence, protected uploads and lifecycle behavior for legacy and area-first sessions; each material boundary needs focused regressions.",
+      "risks": [
+        {
+          "categories": [
+            "behavior",
+            "compatibility"
+          ],
+          "covers": "Search selects unintended items or loses drafts; blank quantities become zero; bundle disable hides counted quantities; area traversal, read-only sessions or saved edits regress.",
+          "testLocation": "artifacts/pipeyard-count/tests/count-entry.test.mjs (planned focused interaction cases)",
+          "whatItChecks": "Keyboard/touch explicit vendor/SKU/description selection, loading/error/empty/clear states and supplied onboarding; exact section order, empty/cleared drafts versus saved edits, safe bundle toggle, location-isolated drafts, read-only controls; stats toggle, keypad size/bold/no clipping and spinner styling."
+        },
+        {
+          "categories": [
+            "data-integrity",
+            "compatibility"
+          ],
+          "covers": "Damaged singles are omitted or double-counted, snapshots drift, metadata or private copies disappear, or exports disagree with saved/session totals.",
+          "testLocation": "artifacts/api-server/src/routes/pipeyardCountTotals.test.ts; artifacts/api-server/src/routes/count-entry.test.ts; artifacts/api-server/test/pipeyardPrivateCopy.test.mjs; artifacts/pipeyard-count/tests/count-entry.test.mjs (new cases planned)",
+          "whatItChecks": "Exact damaged-inclusive arithmetic across live preview/save/readback/session/print/spreadsheets; saved stock-length versus legacy null fallback; both primary and location persistence; notes/photos survive reopen and copies with deduplicated protected path remapping."
+        },
+        {
+          "categories": [
+            "security-privacy",
+            "concurrency-lifecycle",
+            "behavior"
+          ],
+          "covers": "Unowned or invalid attachments are accepted, partial uploads falsely report saved, or stale entry uploads overwrite another item/location and leak preview resources.",
+          "testLocation": "artifacts/api-server/src/routes/count-entry-upload.test.ts; artifacts/pipeyard-count/tests/count-entry.test.mjs (planned focused upload cases)",
+          "whatItChecks": "Cross-user/workspace/session/location denial; actual JPG/PNG/WEBP content and 10MB/12-photo limits; partial failure/retry/removal/progress and save truthfulness; stable hidden contents, identity-isolated async updates and preview URL cleanup."
+        }
+      ]
+    },
+    "baselineDeclarations": []
+  },
+  "amendmentHistory": [],
+  "latestCompletionState": "INCOMPLETE",
+  "runs": [],
+  "sealSha256": "aea4f50713121b48ae3962bd0c3bc3d678e08f5998761b634ac6c93f1ba91565"
+}

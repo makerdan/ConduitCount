@@ -1,0 +1,233 @@
+{
+  "id": "a979e974-97a5-41d7-b6c3-85deebf4df31",
+  "state": "SEALED",
+  "reservedAt": "2026-10-23T01:16:39.432Z",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "regressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "tier": "test-standard-plus",
+  "revision": 2,
+  "sealedAt": "2026-10-23T01:17:38.823Z",
+  "planPath": "docs/validation/failure-gate/plans/a979e974-97a5-41d7-b6c3-85deebf4df31-r2.md",
+  "localPlanPath": ".local/tasks/a979e974-97a5-41d7-b6c3-85deebf4df31.md",
+  "planSha256": "851e5b0c4ae0e023f8a0c2f0a4584552e6f3f7a1f0a77c0c28bcecd1624ff059",
+  "validation": {
+    "tier": "test-standard-plus",
+    "definition": "package.json#scripts.validate:count-entry",
+    "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+    "command": [
+      "pnpm",
+      "run",
+      "validate:count-entry"
+    ],
+    "timeoutMs": 600000,
+    "rationale": "package.json#scripts.validate:count-entry runs gate maintenance negative controls, pnpm run build, then recursively discovered API and UI regression suites with required count anchors. The unchanged 600000ms runner timeout bounds all steps. Covers validation preparation and future focused cases without claiming browser or unwritten feature coverage."
+  },
+  "regressionGuard": {
+    "form": "normal",
+    "classification": [
+      "behavior",
+      "compatibility"
+    ],
+    "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+    "risks": [
+      {
+        "categories": [
+          "behavior",
+          "compatibility"
+        ],
+        "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+        "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+        "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+      }
+    ]
+  },
+  "baselineEntries": [],
+  "draft": {
+    "title": "Prepare Count Entry Validation",
+    "objective": "Prepare a bounded build and regression workload and a separate sealed local execution plan for native Task #78 without implementing its features.",
+    "scope": "Authorized Task #133 validation preparation only: tier definition, regression discovery/checks, current-plan amendment, distinct future local-plan preparation and handoff. Preserve historical records and native identities; no application behavior changes or independent host lifecycle verification.",
+    "done": "The registered workload builds the workspace, invokes existing API/UI suites, fails closed for missing/failing suites, and discovers future focused tests. The preparation plan is amended and exercised through the runner; a separate guarded local plan preserves the complete count-entry specification and planned Regression Guard coverage without claiming feature completion.",
+    "why": "package.json#scripts.validate:count-entry runs gate maintenance negative controls, pnpm run build, then recursively discovered API and UI regression suites with required count anchors. The unchanged 600000ms runner timeout bounds all steps. Covers validation preparation and future focused cases without claiming browser or unwritten feature coverage.",
+    "regressionGuard": {
+      "form": "normal",
+      "classification": [
+        "behavior",
+        "compatibility"
+      ],
+      "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+      "risks": [
+        {
+          "categories": [
+            "behavior",
+            "compatibility"
+          ],
+          "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+          "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+          "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+        }
+      ]
+    },
+    "baselineDeclarations": [
+      "none-known"
+    ]
+  },
+  "amendmentHistory": [
+    {
+      "fromRevision": 1,
+      "toRevision": 2,
+      "oldTier": "test-standard-plus",
+      "newTier": "test-standard-plus",
+      "rationale": "Task #133 explicitly authorizes expanding the existing tier workload and recording a new sealed revision; scope unchanged. Prior build-only binding retained in history.",
+      "oldPlanSha256": "56ca7833ef98d52e0315dfcc87c3296a0b0d5f14310a71ec8fcfcd2feb47797c",
+      "newPlanSha256": "851e5b0c4ae0e023f8a0c2f0a4584552e6f3f7a1f0a77c0c28bcecd1624ff059",
+      "oldSkillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+      "newSkillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+      "oldRegressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+      "newRegressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+      "oldRegressionGuard": {
+        "form": "normal",
+        "classification": [
+          "behavior",
+          "compatibility"
+        ],
+        "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+        "risks": [
+          {
+            "categories": [
+              "behavior",
+              "compatibility"
+            ],
+            "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+            "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+            "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+          }
+        ]
+      },
+      "newRegressionGuard": {
+        "form": "normal",
+        "classification": [
+          "behavior",
+          "compatibility"
+        ],
+        "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+        "risks": [
+          {
+            "categories": [
+              "behavior",
+              "compatibility"
+            ],
+            "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+            "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+            "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+          }
+        ]
+      },
+      "oldWorkload": {
+        "tier": "test-standard-plus",
+        "definition": "package.json#scripts.build",
+        "coverage": "Type-checks the workspace and runs each package's configured production build.",
+        "command": [
+          "pnpm",
+          "run",
+          "build"
+        ],
+        "timeoutMs": 600000,
+        "rationale": "Initial existing workspace build binding; authorized preparation will explicitly amend this revision after registering build plus API/UI regression workload and maintenance checks, before dispatch."
+      },
+      "newWorkload": {
+        "definition": "package.json#scripts.validate:count-entry",
+        "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+        "command": [
+          "pnpm",
+          "run",
+          "validate:count-entry"
+        ],
+        "timeoutMs": 600000
+      },
+      "oldBaselineEntries": [],
+      "newBaselineEntries": [],
+      "oldDraft": {
+        "title": "Prepare Count Entry Validation",
+        "objective": "Prepare a bounded build and regression workload and a separate sealed local execution plan for native Task #78 without implementing its features.",
+        "scope": "Authorized Task #133 validation preparation only: tier definition, regression discovery/checks, current-plan amendment, distinct future local-plan preparation and handoff. Preserve historical records and native identities; no application behavior changes or independent host lifecycle verification.",
+        "done": "The registered workload builds the workspace, invokes existing API/UI suites, fails closed for missing/failing suites, and discovers future focused tests. The preparation plan is amended and exercised through the runner; a separate guarded local plan preserves the complete count-entry specification and planned Regression Guard coverage without claiming feature completion.",
+        "why": "Initial existing workspace build binding; authorized preparation will explicitly amend this revision after registering build plus API/UI regression workload and maintenance checks, before dispatch.",
+        "regressionGuard": {
+          "form": "normal",
+          "classification": [
+            "behavior",
+            "compatibility"
+          ],
+          "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+          "risks": [
+            {
+              "categories": [
+                "behavior",
+                "compatibility"
+              ],
+              "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+              "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+              "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+            }
+          ]
+        },
+        "baselineDeclarations": []
+      },
+      "newDraft": {
+        "title": "Prepare Count Entry Validation",
+        "objective": "Prepare a bounded build and regression workload and a separate sealed local execution plan for native Task #78 without implementing its features.",
+        "scope": "Authorized Task #133 validation preparation only: tier definition, regression discovery/checks, current-plan amendment, distinct future local-plan preparation and handoff. Preserve historical records and native identities; no application behavior changes or independent host lifecycle verification.",
+        "done": "The registered workload builds the workspace, invokes existing API/UI suites, fails closed for missing/failing suites, and discovers future focused tests. The preparation plan is amended and exercised through the runner; a separate guarded local plan preserves the complete count-entry specification and planned Regression Guard coverage without claiming feature completion.",
+        "why": "package.json#scripts.validate:count-entry runs gate maintenance negative controls, pnpm run build, then recursively discovered API and UI regression suites with required count anchors. The unchanged 600000ms runner timeout bounds all steps. Covers validation preparation and future focused cases without claiming browser or unwritten feature coverage.",
+        "regressionGuard": {
+          "form": "normal",
+          "classification": [
+            "behavior",
+            "compatibility"
+          ],
+          "rationale": "The registered validation workload changes existing execution coverage and must not report success with missing or failing count suites.",
+          "risks": [
+            {
+              "categories": [
+                "behavior",
+                "compatibility"
+              ],
+              "covers": "Missing test roots, lost count anchor suites, undiscovered future cases or failed suites yield a false validation PASS.",
+              "testLocation": "scripts/failure-gate/count-entry-workload.test.mjs",
+              "whatItChecks": "Disposable project fixtures assert recursive discovery, required anchors, and nonzero propagation for missing and failing suites through the production runner."
+            }
+          ]
+        },
+        "baselineDeclarations": [
+          "none-known"
+        ]
+      },
+      "changedAt": "2026-10-23T01:17:38.823Z"
+    }
+  ],
+  "latestCompletionState": "PASS",
+  "runs": [
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/a979e974-97a5-41d7-b6c3-85deebf4df31/1792718272964-f57e089c-66dd-4af8-b67b-c5e2b64bbb22.json",
+      "revision": 2,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/a979e974-97a5-41d7-b6c3-85deebf4df31/1792718311564-ab429bc3-6825-44df-84d3-5c85138f53c5.json",
+      "revision": 2,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/a979e974-97a5-41d7-b6c3-85deebf4df31/1792718356599-91032c29-27cc-46bf-8cd4-b61c5145e7a9.json",
+      "revision": 2,
+      "completionState": "PASS",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    }
+  ],
+  "sealSha256": "50e2d38e432c7a05a1ee0943aa4580195e054bb0a5c7a189b38b1e6bbf8dd2db"
+}
