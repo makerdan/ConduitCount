@@ -21,6 +21,7 @@ lifecycle can now prepare storage through the supported migration route.
 | Requirement | Delivered behavior | Detecting regression |
 | --- | --- | --- |
 | Supported new local plan | Existing CLI creates and seals entirely inside `.local/` | `supported CLI provisioning, guard, amendment and runner write only inside .local` |
+| Replit mode boundary | Plan mode drafts only; Build mode provisions, with an actionable read-only error and no storage fallback | `a read-only local provisioner failure directs Replit Plan mode to Build without fallback writes` |
 | Unblock legacy amend/run | Shared-lock storage preparation precedes normal admission/dispatch checks | `production legacy run and amendment restore missing working copies and write only inside .local` |
 | Preserve history and policy | Same ID, revision, plan digest, tier, contracts, baseline and recorded results; exact source archives; original files untouched | `legacy migration preserves source bytes, identity, governing policy and historical evidence` |
 | Safe preparation/retry | Exclusive complete-file publication, matching-stage resume, no mismatched-copy overwrite, shared active-lock refusal | `legacy migration resumes matching preparation but refuses active locks and mismatched working copies` |
@@ -35,11 +36,12 @@ of native host interception.
 
 ## Regression Guard
 
-Classification: material compatibility, lifecycle and data-integrity repair.
-The concrete recurrence is legacy storage causing blocked lifecycle operations,
-or an attempted repair overwriting history, selecting a conflicting ledger or
-writing outside the permitted local boundary. The cases and assertions above
-cover the changed boundary; no exception or deferred coverage is used.
+Classification: material compatibility, lifecycle, data-integrity and
+environment-boundary repair. The concrete recurrence is legacy storage causing
+blocked lifecycle operations, or Plan mode being asked to write sealed state.
+The repair must not overwrite history, select a conflicting ledger or write
+outside the permitted local boundary. The cases and assertions above cover the
+changed boundary; no exception or deferred coverage is used.
 
 ## Supported use and boundaries
 
@@ -53,7 +55,7 @@ their normal authorized amendment, not silent conversion to current rules.
 ## Verification
 
 - Before repair: maintenance **51/51**, policy **12/12**.
-- After repair: maintenance **54/54**, policy **12/12**; zero skipped.
+- After repair: maintenance **56/56**, policy **12/12**; zero skipped.
 - `git diff --check`: clean.
 - No separate reviewer selected; no app workflow restart needed for on-demand
   gate scripts. Live legacy records remain unchanged until supported lifecycle

@@ -14,6 +14,14 @@ function check(file) {
   // by checked writable open calls. Unknown descriptor mutation fails closed.
   if (typeof file !== "string") throw new Error("WRITE_BOUNDARY: unknown write target");
   const resolved = path.resolve(file);
+  if (
+    process.env.FG_TEST_DENY_LOCAL_WRITES === "1" &&
+    (resolved === local || resolved.startsWith(`${local}${path.sep}`))
+  ) {
+    const error = new Error(`EROFS: read-only file system: ${resolved}`);
+    error.code = "EROFS";
+    throw error;
+  }
   if (resolved !== local && !resolved.startsWith(`${local}${path.sep}`)) {
     throw new Error(`WRITE_BOUNDARY: nonlocal write rejected: ${resolved}`);
   }

@@ -23,6 +23,20 @@ updated elsewhere.
 
 ## Project-owned commands
 
+### Replit Agent mode boundary
+
+Replit Plan mode is read-only and cannot create or modify workspace files. It
+may inspect requirements and draft the candidate in the conversation, but must
+not invoke the project provisioner or claim the candidate is sealed. After
+entering Build mode, the Agent can run the supported provisioner and guard
+before publishing a task or starting implementation. If the workflow cannot
+reach Build mode before a task must be published or work must start, stop and
+report the gate blocker; do not bypass the gate or redirect writes elsewhere.
+
+This is a platform mode restriction, not a reason to weaken the provisioner's
+`.local/failure-gate/` boundary. In Build mode, a write-denial error still needs
+its filesystem cause resolved; the provisioner does not elevate permissions.
+
 - Provision and seal a plan:
   ```sh
   node scripts/failure-gate/new-plan.mjs \

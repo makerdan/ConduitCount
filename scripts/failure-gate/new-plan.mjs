@@ -65,5 +65,14 @@ async function main() {
 
 main().catch((error) => {
   console.error(`Failure Gate provisioning ${error.state ?? "FAILED"}: ${error.message}`);
+  if (
+    /\b(EACCES|EPERM|EROFS)\b|permission denied|read-only file system/i.test(
+      `${error.code ?? ""} ${error.message ?? ""}`,
+    )
+  ) {
+    console.error(
+      "Plan Mode is read-only; this provisioner must run in Build mode. It writes only under .local/failure-gate and will not redirect the sealed plan elsewhere. If this already ran in Build mode, resolve the .local filesystem denial there. Check whether a reservation was created before retrying; consumed IDs must not be reused.",
+    );
+  }
   process.exitCode = 1;
 });

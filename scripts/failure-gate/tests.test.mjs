@@ -244,6 +244,38 @@ test("supported CLI provisioning, guard, amendment and runner write only inside 
   );
 });
 
+test("a read-only local provisioner failure directs Replit Plan mode to Build without fallback writes", async (t) => {
+  const root = await fixture(t, { productionOnly: true });
+  const before = await fileSnapshot(root);
+  const result = await execFileAsync(
+    process.execPath,
+    [
+      "--import",
+      path.join(projectRoot, "scripts/failure-gate/testing/write-boundary.mjs"),
+      path.join(root, "scripts/failure-gate/new-plan.mjs"),
+      "--title", "Read-only mode fixture",
+      "--objective", "Prove permission failures do not redirect sealed state.",
+      "--scope", "Disposable write-error fixture.",
+      "--done", "The error explains that provisioning must run in Build mode.",
+      "--tier", "test-standard",
+      "--why", "The fixture forces a read-only local filesystem before reservation.",
+      "--baseline", "none-known",
+      "--regression-guard", JSON.stringify(fixtureGuard),
+    ],
+    {
+      cwd: root,
+      timeout: 10_000,
+      env: { ...process.env, FG_TEST_DENY_LOCAL_WRITES: "1" },
+    },
+  ).catch((error) => error);
+  assert.equal(result.code, 1);
+  assert.match(String(result.stderr), /EROFS: read-only file system/);
+  assert.match(String(result.stderr), /Plan Mode is read-only/);
+  assert.match(String(result.stderr), /must run in Build mode/);
+  assert.match(String(result.stderr), /will not redirect the sealed plan elsewhere/);
+  assert.deepEqual(await fileSnapshot(root), before);
+});
+
 test("legacy migration preserves source bytes, identity, governing policy and historical evidence", async (t) => {
   const root = await fixture(t);
   for (const amended of [false, true]) {

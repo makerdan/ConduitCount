@@ -30,8 +30,15 @@ other validation or the Failure Gate's own contract-pin checks.
 Failure Gate Unified is active for project task planning and validation. Follow
 `.agents/skills/failure-gate-unified/SKILL.md` as the canonical contract and
 `docs/validation/failure-gate/README.md` for this repository's supported
-commands. Inspect `docs/validation/failure-baseline.json` and actual workloads
-in `docs/validation/tiers.json` before planning. Provision plans only through
+commands. Replit Plan mode is read-only: use it to inspect requirements and
+draft a candidate, but do not run the provisioner there. After entering Build
+mode, provision and guard the sealed local plan before publishing a task or
+starting its implementation. If the required gate cannot be completed in Build
+mode, stop and report the blocker; never label a draft as admitted or write the
+plan to another location.
+
+Inspect `docs/validation/failure-baseline.json` and actual workloads in
+`docs/validation/tiers.json` before planning. Provision plans only through
 `node scripts/failure-gate/new-plan.mjs`; guard with
 `node scripts/failure-gate/guard-plan.mjs <task-id>`; run only the bound tier
 with `node scripts/failure-gate/run-tier.mjs <task-id> --tier <tier>`.
