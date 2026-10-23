@@ -46,6 +46,19 @@ evidence. Do not manually assign IDs, edit sealed plans, switch tiers, treat a
 timeout as passing, or commit `.local/tasks/` archive state. These local checks
 do not intercept Replit's native Start control or arbitrary Agent edits.
 
+New gate reservations, sealed plans, contract snapshots, revision history and
+runner evidence live only under `.local/failure-gate/`; working plans remain
+`.local/tasks/<id>.md`. The entire `.local/` ledger is environment-local, ignored
+by Git/deployment, and not automatically retained across workspaces. Preserve
+complete state through owner-managed retention when continuity is required;
+never regenerate or reuse consumed identities. Policy catalogs remain read-only
+inputs. Existing `docs/validation/failure-gate/` records/plans/contracts stay at
+their original paths and governing revisions: guards read them without writes,
+duplicate local/legacy IDs block, and no fallback migrates or rebinds history.
+Legacy lifecycle writes and dispatch block pending owner-directed support rather
+than mutate or relocate records. No migration or remote synchronization is
+provided. See the Failure Gate README's storage compatibility boundary.
+
 The current canonical contract pin is
 `1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`; preserve
 the previous exact snapshot and all historical records when updating it. Before

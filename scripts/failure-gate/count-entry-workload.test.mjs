@@ -128,7 +128,7 @@ for (const side of ["api-server/test", "pipeyard-count/tests"]) {
     assert.notEqual(result.status, 0);
     assert.match(result.stdout + result.stderr, /focused failure sentinel/);
     const record = JSON.parse(await readFile(path.join(root,
-      `docs/validation/failure-gate/records/${id}.json`), "utf8"));
+      `.local/failure-gate/records/${id}.json`), "utf8"));
     assert.equal(record.latestCompletionState, "FAIL");
     const evidence = JSON.parse(await readFile(path.join(root, record.runs.at(-1).evidencePath), "utf8"));
     assert.equal(evidence.completionState, "FAIL");

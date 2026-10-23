@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
-import { atomicWrite, GateError, readSealedTask, stateRoot } from "./core.mjs";
+import { atomicWrite, GateError, readSealedTask, requireLocalTaskLocation } from "./core.mjs";
 
 export function blockedResult(outcome, message) {
   return {
@@ -80,7 +80,8 @@ export function checkTaskContext(root, id, tier, record) {
 // Call with updateRecord only while holding the task's coordination lock.
 // A stale completion may retain evidence, but cannot write over a newer record.
 export async function persistResult(root, record, result, { updateRecord = false } = {}) {
-  const evidenceDir = path.join(root, stateRoot, "evidence", record.id);
+  const { storageRoot } = await requireLocalTaskLocation(root, record.id);
+  const evidenceDir = path.join(root, storageRoot, "evidence", record.id);
   await mkdir(evidenceDir, { recursive: true });
   const evidencePath = path.join(evidenceDir, `${Date.now()}-${randomUUID()}.json`);
   let current;

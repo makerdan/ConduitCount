@@ -5,3 +5,4 @@
 - [Count footage snapshots](pipeyard-count-length-snapshots.md) — save stock length per counted line; null historical snapshots retain live-catalog totals.
 - [Port Authority host admission](port-authority-host-admission.md) — healthy development workflows do not override production markers on the task host.
 - [Nested Node test context](nested-node-test-context.md) — inherited child test context can make subprocess test sentinels falsely succeed.
+- [Node filesystem monitoring](node-filesystem-monitoring.md) — Node permission mode disables fsync; storage-boundary fixtures must preserve real synchronization.

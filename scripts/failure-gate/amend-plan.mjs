@@ -67,7 +67,7 @@ async function main() {
   console.log(`Amended task ID: ${result.id}`);
   console.log(`New sealed revision: ${result.revision}`);
   console.log(`Bound tier: ${result.tier}`);
-  console.log(`Durable plan: ${result.planPath}`);
+  console.log(`Environment-local sealed plan: ${result.planPath}`);
   console.log(`Plan SHA-256: ${result.planSha256}`);
   console.log(
     `Recorded amendment: ${result.amendment.oldTier} → ${result.amendment.newTier}; ${result.amendment.rationale}`,

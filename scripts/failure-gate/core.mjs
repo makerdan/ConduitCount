@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   link,
+  lstat,
   mkdir,
   open,
   readFile,
@@ -28,7 +29,8 @@ export const pinPath =
   ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json";
 export const tiersPath = "docs/validation/tiers.json";
 export const baselinePath = "docs/validation/failure-baseline.json";
-export const stateRoot = "docs/validation/failure-gate";
+export const stateRoot = ".local/failure-gate";
+export const legacyStateRoot = "docs/validation/failure-gate";
 export const regressionGuardPath = ".agents/skills/regression-guard/SKILL.md";
 export const regressionGuardCutoverPath =
   "docs/validation/regression-guard/cutover.json";
@@ -39,6 +41,45 @@ export class GateError extends Error {
     this.name = "GateError";
     this.state = state;
   }
+}
+
+function validateTaskId(id) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new GateError(`Invalid Unified task ID ${id}; expected a provisioned UUID.`);
+  }
+}
+
+// Probe existence, not JSON validity: unreadable, reserved or malformed records
+// must never cause fallback to another ledger.
+export async function resolveTaskLocation(root, id) {
+  validateTaskId(id);
+  const locations = [];
+  for (const storageRoot of [stateRoot, legacyStateRoot]) {
+    const recordPath = path.join(root, storageRoot, "records", `${id}.json`);
+    try {
+      await lstat(recordPath);
+      locations.push({ storageRoot, recordPath });
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw new GateError(`Cannot inspect task record ${recordPath}: ${error.message}`);
+      }
+    }
+  }
+  if (locations.length > 1) {
+    throw new GateError(`Conflicting local/legacy records for ${id}. Preserve both records; owner repair is required. No ledger is preferred.`);
+  }
+  if (!locations.length) {
+    throw new GateError(`No readable provisioned task record for ${id}. Provision the task through new-plan.mjs.`);
+  }
+  return locations[0];
+}
+
+export async function requireLocalTaskLocation(root, id) {
+  const location = await resolveTaskLocation(root, id);
+  if (location.storageRoot !== stateRoot) {
+    throw new GateError(`Legacy task ${id} is read-only at ${legacyStateRoot}. Lifecycle writes and dispatch are blocked: no supported migration is provided. Preserve its original revision; owner-directed legacy lifecycle support is required.`);
+  }
+  return location;
 }
 
 export function sha256(content) {
@@ -490,6 +531,14 @@ export async function provisionTask(root, input, { beforePublish } = {}) {
     mkdir(localTaskDir, { recursive: true }),
   ]);
   const recordPath = path.join(recordsDir, `${id}.json`);
+  // Never reserve an ID already consumed by either ledger, even an interrupted
+  // legacy reservation. Exclusive local creation handles concurrent new writers.
+  try {
+    await lstat(path.join(root, legacyStateRoot, "records", `${id}.json`));
+    throw new GateError(`Task ID ${id} is already consumed in the legacy ledger; provision a new UUID.`);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   const reservation = {
     id,
     state: "RESERVED",
@@ -543,7 +592,7 @@ export async function provisionTask(root, input, { beforePublish } = {}) {
       announcement: renderRegressionGuardAnnouncement(regressionGuard),
     });
     await atomicWrite(localPlanPath, plan);
-    await atomicWrite(durablePlanPath, plan);
+    await writeImmutable(durablePlanPath, plan);
     const admitted = {
       ...reservation,
       state: "SEALED",
@@ -795,10 +844,7 @@ export function validatePlanText({
 }
 
 export async function readSealedTask(root, id, { allowCatalogDrift = false } = {}) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
-    throw new GateError(`Invalid Unified task ID ${id}; expected a provisioned UUID.`);
-  }
-  const recordPath = path.join(root, stateRoot, "records", `${id}.json`);
+  const { recordPath, storageRoot } = await resolveTaskLocation(root, id);
   let record;
   try {
     record = JSON.parse(await readFile(recordPath, "utf8"));
@@ -816,6 +862,14 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
     throw new GateError(
       `Sealed task record integrity mismatch for ${id}; its admission metadata or tier binding was edited. Restore the sealed record from source history or repair the gate through its owner-directed route.`,
     );
+  }
+  const expectedPlanPath = `${storageRoot}/plans/${id}${record.revision > 1 ? `-r${record.revision}` : ""}.md`;
+  if (
+    !Number.isInteger(record.revision) || record.revision < 1 ||
+    record.planPath !== expectedPlanPath ||
+    record.localPlanPath !== `.local/tasks/${id}.md`
+  ) {
+    throw new GateError(`Task ${id} has paths inconsistent with its recorded ledger/revision. Preserve its seal; do not migrate or rebind it by path fallback.`);
   }
   const contract = await readContract(root);
   const legacyRegressionGuardRecord =
@@ -854,7 +908,7 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
   }
   const historicalContractPath = path.join(
     root,
-    stateRoot,
+    storageRoot,
     "contracts",
     `${record.skillRevision}.md`,
   );
@@ -946,13 +1000,14 @@ export async function readSealedTask(root, id, { allowCatalogDrift = false } = {
     record,
     requireRegressionGuard: !legacyRegressionGuardRecord,
   });
-  return { record, contract, plan, recordPath, planPath };
+  return { record, contract, plan, recordPath, planPath, storageRoot };
 }
 
 export async function amendTask(root, id, input, { beforePublish } = {}) {
   if (!input.reason?.trim()) {
     throw new GateError("An amendment requires a concrete rationale.");
   }
+  await requireLocalTaskLocation(root, id);
   const lockDir = path.join(root, ".local/failure-gate/locks");
   await mkdir(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, `${id}.lock`);

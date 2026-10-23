@@ -58,7 +58,7 @@ async function main() {
   });
   console.log(`Admitted task ID: ${result.id}`);
   console.log(`Working plan: ${result.planPath}`);
-  console.log(`Durable sealed plan: ${result.durablePlanPath}`);
+  console.log(`Environment-local sealed plan: ${result.durablePlanPath}`);
   console.log(`Task record: ${result.recordPath}`);
   console.log(`Plan SHA-256: ${result.planSha256}`);
 }

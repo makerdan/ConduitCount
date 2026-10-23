@@ -22,6 +22,8 @@ import {
   readSealedTask,
   sealDigest,
   sha256,
+  stateRoot,
+  legacyStateRoot,
 } from "./core.mjs";
 import { runTaskTier, localExecutionRevisions } from "./run-tier.mjs";
 import { createFixtureRoot, runFixtureTaskTier } from "./testing/fixture-runner.mjs";
@@ -115,6 +117,157 @@ function provisionInput(overrides = {}) {
     ...overrides,
   };
 }
+
+// Constructs old-format state only in a disposable root. No live history is
+// copied, edited or migrated to exercise compatibility.
+async function legacyFixture(root, { amended = false } = {}) {
+  const created = await provisionTask(root, provisionInput());
+  if (amended) await amendTask(root, created.id, { reason: "Fixture second revision." });
+  const local = await readSealedTask(root, created.id);
+  const record = {
+    ...local.record,
+    planPath: local.record.planPath.replace(stateRoot, legacyStateRoot),
+  };
+  record.sealSha256 = sealDigest(record);
+  const recordPath = path.join(root, legacyStateRoot, "records", `${record.id}.json`);
+  const planPath = path.join(root, record.planPath);
+  const contractPath = path.join(root, legacyStateRoot, "contracts", `${record.skillRevision}.md`);
+  for (const file of [recordPath, planPath, contractPath]) {
+    await mkdir(path.dirname(file), { recursive: true });
+  }
+  await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  await writeFile(planPath, local.plan);
+  await copyFile(path.join(root, stateRoot, "contracts", `${record.skillRevision}.md`), contractPath);
+  await rm(local.recordPath);
+  return { id: record.id, record, recordPath, planPath, contractPath, plan: local.plan };
+}
+
+async function fileSnapshot(root, relative = "") {
+  const entries = await readdir(path.join(root, relative), { withFileTypes: true });
+  const snapshot = {};
+  for (const entry of entries) {
+    const name = path.join(relative, entry.name);
+    if (entry.isDirectory()) Object.assign(snapshot, await fileSnapshot(root, name));
+    else snapshot[name] = sha256(await readFile(path.join(root, name)));
+  }
+  return snapshot;
+}
+
+test("supported CLI provisioning, guard, amendment and runner write only inside .local", async (t) => {
+  const root = await fixture(t, { productionOnly: true });
+  await mkdir(path.join(root, ".local"), { recursive: true });
+  const tiersFile = path.join(root, "docs/validation/tiers.json");
+  const tiers = JSON.parse(await readFile(tiersFile, "utf8"));
+  tiers.tiers["test-standard"].command = [process.execPath, "-e", "process.exit(0)"];
+  await writeFile(tiersFile, JSON.stringify(tiers));
+  const before = await fileSnapshot(root);
+  // A fixture-only preload checks filesystem mutations before module imports.
+  // Handle writes must originate from checked writable opens; fsync remains real.
+  // The fixed no-write child sentinel is not an arbitrary workload sandbox.
+  const permissions = [
+    "--import", path.join(projectRoot, "scripts/failure-gate/testing/write-boundary.mjs"),
+  ];
+  const restricted = (script, args = [], extra = {}) => execFileAsync(
+    process.execPath,
+    [...permissions, path.join(root, "scripts/failure-gate", script), ...args],
+    { cwd: root, timeout: 10_000, ...extra },
+  );
+  // Negative controls prove transient writes outside the boundary cannot pass.
+  for (const code of [
+    "require('node:fs').writeFileSync('unexpected.json','bad')",
+    "require('node:fs/promises').mkdir('docs/unexpected').catch(e=>{throw e})",
+    "require('node:fs/promises').open('docs/validation/tiers.json','r').then(h=>h.chmod(0o600)).catch(e=>{throw e})",
+  ]) {
+    await assert.rejects(execFileAsync(process.execPath, [...permissions, "-e", code], {
+      cwd: root, timeout: 10_000,
+    }), /WRITE_BOUNDARY: nonlocal write rejected/);
+  }
+  const { stdout } = await restricted("new-plan.mjs", [
+    "--title", "Local boundary fixture",
+    "--objective", "Admit a plan in a local-write-only environment.",
+    "--scope", "Disposable gate fixture.",
+    "--done", "The local lifecycle completes without external writes.",
+    "--tier", "test-standard", "--why", "Fixed disposable sentinel.",
+    "--baseline", "none-known", "--regression-guard", JSON.stringify(fixtureGuard),
+  ]);
+  const id = stdout.match(/Admitted task ID: ([0-9a-f-]+)/)?.[1];
+  assert.ok(id, stdout);
+  assert.match((await restricted("guard-plan.mjs", [id])).stdout, /PLAN GUARD PASS/);
+  const original = await readSealedTask(root, id);
+  await restricted("amend-plan.mjs", [id, "--reason", "Exercise immutable local history."]);
+  await restricted("guard-plan.mjs", [id]);
+  await execFileAsync(process.execPath, [
+    ...permissions,
+    path.join(root, "scripts/failure-gate/run-tier.mjs"), id, "--tier", "test-standard",
+  ], {
+    cwd: root, timeout: 10_000,
+    env: { ...process.env, TASK_ID: id, TASK_PLAN_FILE: `.local/tasks/${id}.md` },
+  });
+  const admitted = await readSealedTask(root, id);
+  assert.equal(admitted.record.revision, 2);
+  assert.equal(admitted.record.latestCompletionState, "PASS");
+  assert.equal(await readFile(original.planPath, "utf8"), original.plan);
+  const historyPath = path.join(root, stateRoot, "records/history", id, "revision-1.json");
+  assert.deepEqual(JSON.parse(await readFile(historyPath, "utf8")), original.record);
+  assert.equal(admitted.record.runs.length, 1);
+  for (const file of [admitted.record.planPath, admitted.record.localPlanPath, admitted.record.runs[0].evidencePath]) {
+    assert.ok(file.startsWith(".local/"), file);
+  }
+  const evidence = JSON.parse(await readFile(path.join(root, admitted.record.runs[0].evidencePath), "utf8"));
+  assert.equal(evidence.planRevision, 2);
+  assert.equal(evidence.planSha256, admitted.record.planSha256);
+  const after = await fileSnapshot(root);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(after).filter(([file]) => !file.startsWith(".local/"))),
+    before,
+  );
+});
+
+test("legacy records resolve exact original revisions without mutation or contract fallback", async (t) => {
+  const root = await fixture(t);
+  for (const amended of [false, true]) {
+    const old = await legacyFixture(root, { amended });
+    const before = await fileSnapshot(root);
+    const read = await readSealedTask(root, old.id);
+    assert.equal(read.recordPath, old.recordPath);
+    assert.equal(read.planPath, old.planPath);
+    assert.equal(read.record.revision, amended ? 2 : 1);
+    assert.equal(read.record.sealSha256, old.record.sealSha256);
+    assert.equal(read.plan, old.plan);
+    await assert.rejects(amendTask(root, old.id, { reason: "Must not migrate." }), /Legacy task.*read-only/);
+    await assert.rejects(withTaskContext(root, old.id, "test-standard"), /Legacy task.*read-only/);
+    await assert.rejects(persistResult(root, old.record, { completionState: "PASS" }, {
+      updateRecord: true,
+    }), /Legacy task.*read-only/);
+    assert.deepEqual(await fileSnapshot(root), before);
+    await rm(old.contractPath);
+    // An identical local snapshot exists, but cannot replace the legacy one.
+    await assert.rejects(readSealedTask(root, old.id), /preserved contract is unavailable/);
+    await copyFile(path.join(root, stateRoot, "contracts", `${old.record.skillRevision}.md`), old.contractPath);
+  }
+});
+
+test("conflicting local and legacy IDs fail closed even for malformed or reserved records", async (t) => {
+  const root = await fixture(t);
+  const created = await provisionTask(root, provisionInput());
+  const admitted = await readSealedTask(root, created.id);
+  const duplicate = path.join(root, legacyStateRoot, "records", `${created.id}.json`);
+  await mkdir(path.dirname(duplicate), { recursive: true });
+  for (const bytes of ["{", JSON.stringify({ id: created.id, state: "RESERVED" }), JSON.stringify(admitted.record)]) {
+    await writeFile(duplicate, bytes);
+    const before = await fileSnapshot(root);
+    await assert.rejects(readSealedTask(root, created.id), /Conflicting local\/legacy records/);
+    await assert.rejects(amendTask(root, created.id, { reason: "Must not select either." }), /Conflicting local\/legacy records/);
+    await assert.rejects(runTaskTier(root, created.id, "test-standard"), /Conflicting local\/legacy records/);
+    await assert.rejects(persistResult(root, admitted.record, {}), /Conflicting local\/legacy records/);
+    assert.deepEqual(await fileSnapshot(root), before);
+  }
+  await rm(duplicate);
+  const wrong = { ...admitted.record, planPath: admitted.record.planPath.replace(stateRoot, legacyStateRoot) };
+  wrong.sealSha256 = sealDigest(wrong);
+  await writeFile(admitted.recordPath, JSON.stringify(wrong));
+  await assert.rejects(readSealedTask(root, created.id), /paths inconsistent with its recorded ledger/);
+});
 
 test("Regression Guard forms represent concrete coverage, factual exceptions and genuine exclusions", () => {
   const na = {
@@ -348,15 +501,16 @@ test("concurrent provisioning reserves distinct task IDs", async (t) => {
   assert.equal(new Set(tasks.map((task) => task.id)).size, 12);
   for (const task of tasks) {
     const { record, contract } = await readSealedTask(root, task.id);
-    const snapshot = await readFile(path.join(root, "docs/validation/failure-gate/contracts", `${record.skillRevision}.md`), "utf8");
+    const snapshot = await readFile(path.join(root, stateRoot, "contracts", `${record.skillRevision}.md`), "utf8");
     assert.equal(snapshot, contract.skill);
   }
 });
 
-test("an interrupted reservation remains consumed after a fresh provisioning process", async (t) => {
+for (const ledger of [stateRoot, legacyStateRoot]) {
+test(`an interrupted reservation in ${ledger} remains consumed after a fresh provisioning process`, async (t) => {
   const root = await fixture(t);
   const reservedId = "123e4567-e89b-42d3-a456-426614174000";
-  const recordsDir = path.join(root, "docs/validation/failure-gate/records");
+  const recordsDir = path.join(root, ledger, "records");
   await mkdir(recordsDir, { recursive: true });
   const reservation = {
     id: reservedId,
@@ -400,6 +554,7 @@ test("an interrupted reservation remains consumed after a fresh provisioning pro
   );
   await assert.rejects(readSealedTask(root, reservedId), /RESERVED, not admitted/);
 });
+}
 
 test("production CLI provisions, guards and dispatches across fresh processes without host integration", async (t) => {
   const root = await fixture(t);
@@ -579,7 +734,7 @@ test("edited sealed plans are blocked before execution", async (t) => {
   const created = await provisionTask(root, provisionInput());
   const durablePath = path.join(
     root,
-    "docs/validation/failure-gate/plans",
+    `${stateRoot}/plans`,
     `${created.id}.md`,
   );
   await writeFile(durablePath, `${await readFile(durablePath, "utf8")}\nEdited`);
@@ -591,7 +746,7 @@ test("edited task bindings fail the sealed-record integrity guard", async (t) =>
   const created = await provisionTask(root, provisionInput());
   const recordPath = path.join(
     root,
-    "docs/validation/failure-gate/records",
+    `${stateRoot}/records`,
     `${created.id}.json`,
   );
   const record = JSON.parse(await readFile(recordPath, "utf8"));
@@ -721,7 +876,7 @@ test("amendments preserve old plan, binding, evidence, and rationale", async (t)
   assert.notEqual(amendment.planSha256, first.record.planSha256);
   const historyPath = path.join(
     root,
-    "docs/validation/failure-gate/records/history",
+    `${stateRoot}/records/history`,
     created.id,
     "revision-1.json",
   );
@@ -907,7 +1062,7 @@ test("programmatic and CLI candidates reject missing or invalid guards before re
       return true;
     });
   }
-  const records = await readdir(path.join(root, "docs/validation/failure-gate/records"))
+  const records = await readdir(path.join(root, stateRoot, "records"))
     .catch((error) => {
       if (error.code === "ENOENT") return [];
       throw error;
@@ -1043,7 +1198,7 @@ test("amendment between inspection and lock acquisition rejects stale dispatch w
   const created = await provisionTask(root, provisionInput());
   let amendedBytes;
   let historyBytes;
-  const historyPath = path.join(root, "docs/validation/failure-gate/records/history", created.id, "revision-1.json");
+  const historyPath = path.join(root, stateRoot, "records/history", created.id, "revision-1.json");
   const recordPath = path.join(root, created.recordPath);
   await assert.rejects(withTaskContext(root, created.id, "test-standard", {
     hooks: { afterInspection: async () => {
@@ -1150,7 +1305,7 @@ async function cli(root, id, tier = "test-standard", env = {}) {
 }
 
 async function evidenceFor(root, id) {
-  const dir = path.join(root, "docs/validation/failure-gate/evidence", id);
+  const dir = path.join(root, stateRoot, "evidence", id);
   const files = (await readdir(dir)).sort();
   return Promise.all(files.map(async (file) => JSON.parse(await readFile(path.join(dir, file), "utf8"))));
 }
@@ -1191,7 +1346,7 @@ test("policy cutover maps only the new revision and preserves old seals, attempt
   await installSentinel(root);
   const historical = await provisionTask(root, provisionInput());
   const original = await readSealedTask(root, historical.id);
-  const attemptPath = path.join(root, "docs/validation/failure-gate/evidence", historical.id, "prior-attempt.json");
+  const attemptPath = path.join(root, stateRoot, "evidence", historical.id, "prior-attempt.json");
   await mkdir(path.dirname(attemptPath), { recursive: true });
   const priorAttempt = '{"outcome":"HOST_ADMISSION_UNAVAILABLE","completionState":"BLOCKED"}\n';
   await writeFile(attemptPath, priorAttempt);
@@ -1217,7 +1372,7 @@ test("policy cutover maps only the new revision and preserves old seals, attempt
   const adopted = await readSealedTask(root, historical.id);
   assert.equal(adopted.record.skillRevision, contract.skillHash);
   assert.equal((await cli(root, historical.id)).code, 0);
-  const history = path.join(root, "docs/validation/failure-gate/records/history", historical.id, "revision-1.json");
+  const history = path.join(root, stateRoot, "records/history", historical.id, "revision-1.json");
   assert.equal(await readFile(history, "utf8"), before);
   assert.equal(await readFile(attemptPath, "utf8"), priorAttempt);
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { GateError, readSealedTask } from "./core.mjs";
+import { GateError, readSealedTask, requireLocalTaskLocation } from "./core.mjs";
 import { runBoundWorkload } from "./workload.mjs";
 import {
   acquireTaskLock,
@@ -20,6 +20,7 @@ export const localExecutionRevisions = Object.freeze([
 // The exported route and CLI have identical local guards, with no injection API.
 export async function runTaskTier(root, id, tier) {
   const inspected = await readSealedTask(root, id);
+  await requireLocalTaskLocation(root, id);
   let release;
   try {
     release = await acquireTaskLock(root, id);

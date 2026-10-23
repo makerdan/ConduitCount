@@ -4,8 +4,9 @@ The canonical contract is `.agents/skills/failure-gate-unified/SKILL.md`.
 Its SHA-256 revision is pinned by
 `.agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json`; the local gate
 rejects operations if the canonical file no longer matches that pin.
-Each admitted task retains the exact skill revision it was sealed under in
-`docs/validation/failure-gate/contracts/`.
+Each newly admitted task retains the exact skill revision it was sealed under in
+`.local/failure-gate/contracts/`. Historical snapshots remain at their original
+`docs/validation/failure-gate/contracts/` paths.
 
 The current contract revision is
 `1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`. The
@@ -138,9 +139,51 @@ If a run reports an existing lock, inspect the task ID and PID in
 is active. If its owner process has exited, remove only that task's stale lock
 and retry the bound tier; leave other runs untouched.
 
-Sealed plans and task records are durable under
-`docs/validation/failure-gate/plans/` and `records/`. `.local/tasks/` is only an
-environment-local working copy/archive and must not be bulk-committed.
+## Storage and legacy compatibility
+
+New provisioning writes generated state only under `.local/`:
+
+| Path | Content |
+| --- | --- |
+| `.local/tasks/<id>.md` | Working plan, checked byte-for-byte against the seal |
+| `.local/failure-gate/records/<id>.json` | Exclusive UUID reservation, then current sealed record and run references |
+| `.local/failure-gate/plans/<id>.md`, `<id>-r<N>.md` | Immutable sealed plan revisions |
+| `.local/failure-gate/records/history/<id>/revision-<N>.json` | Immutable prior record revisions |
+| `.local/failure-gate/contracts/<sha256>.md` | Exact governing skill snapshot |
+| `.local/failure-gate/evidence/<id>/` | Revision-bound runner results |
+| `.local/failure-gate/locks/<id>.lock` | Shared runner/amendment coordination |
+
+The canonical sources, pin, tier catalog, baseline catalog and Regression Guard
+cutover remain read-only provisioning inputs outside `.local/`. This storage
+change does not change the canonical policy, pin, tiers or failure baselines.
+
+**Retention:** all new gate state is environment-local. `.local/` is excluded
+from Git and deployment; it is not a cross-workspace ledger or backup. A fork,
+fresh environment or cleanup may not retain it. Preserve the complete local
+ledger, reservations, revisions, contracts and evidence through an owner-managed
+retention process when continuity is needed; never regenerate records from a
+native task number or reuse a consumed ID. UUID collision resistance does not
+provide cross-workspace synchronization. No remote ledger or migration is provided.
+
+The resolver probes both `.local/failure-gate/records/` and the original
+`docs/validation/failure-gate/records/`. Any duplicate ID blocks, even if one
+record is malformed, reserved or identical. Unreadable records are errors, not
+permission to fall back. New reservations check legacy consumption and use
+exclusive local creation. Concurrent new provisioners retain unique reservations.
+
+Legacy guards read the original record, sealed plan and contract snapshot at
+their exact original paths and revisions, without rewriting or rebinding them.
+Contract snapshots never fall back between ledgers. Recorded plan paths must
+match their ledger and revision; working copies remain `.local/tasks/<id>.md`.
+Missing working copies require explicit exact restoration, not a guard write.
+
+Legacy amendments, execution and result persistence **block before lifecycle
+writes or workload dispatch**. They cannot safely use the local-only write
+contract while changing a legacy record, and no supported migration is provided.
+The blocker asks for owner-directed legacy lifecycle support; it does not
+silently relocate, rebind or assign new policy to old work. This restriction
+preserves historical records/results rather than claiming legacy execution
+support. A missing local record never authorizes recreating legacy state locally.
 
 ## Enforcement boundary
 
@@ -185,6 +228,47 @@ timeout --signal=TERM --kill-after=5s 90s \
   pnpm run failure-gate:maintenance-check > /tmp/failure-gate-maintenance.txt 2>&1
 # Inspect the exit status and retained output; a timeout is not PASS.
 ```
+
+### Local-storage maintenance requirement map
+
+This owner-directed storage repair uses the maintenance exception, not a newly
+admitted Unified ID or tier. Governing canonical pin remains
+`1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`;
+Regression Guard remains the revision pinned by its existing cutover.
+Classification: material behavior, data integrity, concurrency/lifecycle and
+compatibility. The normal recurrence guard is delivered in
+`scripts/failure-gate/tests.test.mjs`:
+
+| Requirement | Delivered assertion / fixture |
+| --- | --- |
+| Local-only provision, seal, guard, amendment, result | `supported CLI provisioning, guard, amendment and runner write only inside .local`: fresh CLI processes under a fixture-only filesystem mutation monitor; checks revision history, seal, result paths and unchanged nonlocal files |
+| Detect unexpected transient writes | The same fixture denies nonlocal filesystem writes, including temporary files; intentional sync-write and async-mkdir negative controls must fail with `WRITE_BOUNDARY` |
+| Exact legacy reads, no silent migration | `legacy records resolve exact original revisions without mutation or contract fallback`: disposable original-format revisions 1/2, unchanged bytes/seals, missing legacy snapshot cannot use a local snapshot, lifecycle operations block without writes |
+| No ambiguous ledger selection or path rebinding | `conflicting local and legacy IDs fail closed even for malformed or reserved records`: both ledgers remain byte-identical on guard/amend/run/result rejection; a resealed cross-ledger path is also rejected |
+| Preserve existing coordination and evidence guarantees | Existing concurrent provisioning, interrupted reservation, lock, stale result, wrong-tier, tamper and process-supervision cases remain in the maintenance suite |
+
+The write monitor applies to gate processes, not arbitrary child workloads.
+The positive runner fixture permits only a fixed no-write subprocess sentinel;
+it does not establish containment of arbitrary tier commands. Fixtures use
+disposable roots only and do not alter real historical records. Separate
+read-only verification is not selected. A local admission/guard success is
+neither native task publication nor implementation authorization.
+
+Observed storage-repair maintenance outcome: **PASS**, 51 tests, zero failures,
+skips or cancellations, exit 0 in about 10 seconds using the documented 90-second
+supervisory timeout. Retained output:
+`.local/failure-gate/maintenance/local-storage-check-final.txt` (environment-local,
+not committed). This is **not a validation-tier PASS**. The initial boundary
+fixture failed because Node permission mode disables `fsync`; the fixture-only
+monitor replaced that incompatible test mechanism without removing synchronization.
+The prior failure and intermediate successful run remain alongside the final log.
+No pre-existing failure was ignored or classified from a retry.
+
+Only this README changed under the historical Failure Gate documentation tree;
+records, plans, snapshots, bindings, historical results, canonical policy/pin,
+baseline and tier catalogs remain unchanged. No normal Unified ID was provisioned
+in this project: all lifecycle exercises used disposable fixtures. Application
+code and native task publication/authorization APIs were not changed or exercised.
 
 The earlier local admission repair's historical requirement map, adoption evidence,
 negative controls and then-observed maintenance outcome are in
