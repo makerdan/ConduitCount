@@ -12,6 +12,27 @@ export function searchCountCatalogItems<T extends { vendor: string; sku: string;
   return items.filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLocaleLowerCase().includes(normalized));
 }
 
+export function getCountSessionProgress<T extends { id: string }>(
+  items: T[],
+  lines: Array<{ itemId: string; locationId: string | null; totalPieces: number }>,
+  locationId: string | null,
+): Array<{ item: T; counted: boolean; quantity: number }> {
+  const savedLines = new Map(
+    lines
+      .filter(line => line.locationId === locationId)
+      .map(line => [line.itemId, line]),
+  );
+
+  return items.map(item => {
+    const savedLine = savedLines.get(item.id);
+    return {
+      item,
+      counted: savedLine !== undefined,
+      quantity: savedLine?.totalPieces ?? 0,
+    };
+  });
+}
+
 export function calculateCountEntryPieces(line: CountEntryArithmetic, bundlesEnabled: boolean, bundleSizeChosen: boolean): number {
   return line.primarySingles
     + (bundlesEnabled && bundleSizeChosen ? line.primaryBundleCount * line.primaryBundleSize : 0)

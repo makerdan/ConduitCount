@@ -35,7 +35,7 @@ import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { AdminRouter } from './Admin';
 import { filterCatalogItems, groupSuppliedCatalogByVendor, suppliedEntryToCatalogInput } from '@/lib/supplied-catalog';
-import { calculateCountEntryPieces, countAfterBundleToggle, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
+import { calculateCountEntryPieces, countAfterBundleToggle, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -805,6 +805,10 @@ function SessionPage() {
   const activeLocation = locations.find(location => location.id === activeLocationId) ?? locations[0];
   const lineKey = (locationId: string | null, itemId: string) => `${locationId ?? 'legacy-primary'}:${itemId}`;
   const lineByLocationAndItem = useMemo(() => new Map(lines.map(line => [lineKey(line.locationId, line.itemId), line])), [lines]);
+  const sessionProgress = useMemo(
+    () => getCountSessionProgress(items, lines, activeLocation?.id ?? null),
+    [activeLocation?.id, items, lines],
+  );
   const totalPieces = lines.reduce((sum, line) => sum + line.totalPieces, 0);
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
   const countedItems = new Set(lines.filter(line => line.totalPieces > 0).map(line => line.itemId)).size;
@@ -832,6 +836,7 @@ function SessionPage() {
     setSelectedItemId(item.id);
     setItemSearch('');
     setPickerOpen(false);
+    window.requestAnimationFrame(() => document.getElementById(`card-count-item-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   const requestedSelectItemId = new URLSearchParams(window.location.search).get('selectItem');
   useEffect(() => {
@@ -942,6 +947,26 @@ function SessionPage() {
       {error && <div role="alert" className="mb-4 rounded-lg border border-[#ddb9ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#8e3b32]">{error}</div>}
       <div className="mb-5 flex justify-end"><button type="button" onClick={() => setShowStats(v => !v)} aria-expanded={showStats} className="rounded-lg border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-toggle-session-stats">{showStats ? 'Hide stats' : 'Show stats'}</button></div>
       {showStats && <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Combined pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Combined linear feet" value={`${fmt(totalFeet)} ft`} icon={ArrowRight}/><Metric label="Items counted" value={fmt(countedItems)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>}
+      <section className="mb-5 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Session item progress" data-testid="session-item-progress">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <div><h2 className="brand font-bold">Session items</h2><p className="mt-1 text-xs text-[#69736d]">Saved counts for {activeLocation?.name ?? 'Primary location'}</p></div>
+          <p className="mono text-xs font-semibold text-[#59655e]">{sessionProgress.filter(progress => progress.counted).length} of {sessionProgress.length} counted</p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {sessionProgress.map(({ item, counted, quantity }) => <button
+            key={item.id}
+            type="button"
+            aria-pressed={selectedItemId === item.id}
+            aria-label={`${item.vendor} ${item.sku}: ${counted ? 'counted' : 'not yet counted'}, ${fmt(quantity)} pieces ${counted ? 'saved' : 'not saved'} at ${activeLocation?.name ?? 'Primary location'}`}
+            onClick={() => selectCatalogItem(item)}
+            className={cx('flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#e2dfd5] bg-white hover:bg-[#f4f3ed]')}
+            data-testid={`button-session-progress-${item.id}`}
+          >
+            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{item.vendor} <span className="mono text-xs">{item.sku}</span></span><span className="block truncate text-xs text-[#69736d]">{item.description}</span></span>
+            <span className="shrink-0 text-right"><span className={cx('block text-xs font-bold', counted ? 'text-[#315e45]' : 'text-[#788079]')}>{counted ? 'Counted' : 'Not yet counted'}</span><span className="mono block text-[11px] text-[#59655e]">{fmt(quantity)} pcs{counted ? ' saved' : ''}</span></span>
+          </button>)}
+        </div>
+      </section>
       <section className="mb-6 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Location totals">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="brand font-bold">Count locations</h2><p className="mt-1 text-xs text-[#69736d]">{detail.data.countMethod === 'areas_first' ? 'Work through each area before the primary location. Your place is saved as you move.' : 'Counts are recorded at the primary location.'}</p></div><div className="flex items-center gap-3"><span className="text-xs font-semibold text-[#69736d]">Step {locationIndex + 1} of {locations.length}</span>{detail.data.status === 'in_progress' && <button type="button" onClick={openAreaEditor} className="inline-flex items-center gap-1 rounded-lg border border-[#d8d5ca] bg-white px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-edit-areas"><Plus size={14}/>Edit areas</button>}</div></div>
         <div className="flex flex-wrap gap-2">{locations.map((location, index) => {

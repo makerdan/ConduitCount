@@ -5,6 +5,7 @@ import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
 import {
   calculateCountEntryPieces,
   countAfterBundleToggle,
+  getCountSessionProgress,
   searchCountCatalogItems,
   validateCountEntryForm,
 } from "../src/lib/count-entry.ts";
@@ -38,6 +39,49 @@ test("catalog search matches vendor, SKU, and description without creating selec
   assert.match(app, /selectCatalogItem\(item\)/);
   assert.match(app, /onKeyDown=\{event => \{/);
   assert.match(app, /onChange=\{event => \{setItemSearch\(event\.target\.value\)/);
+});
+
+test("session progress uses saved lines for the active location and distinguishes saved zero from uncounted", () => {
+  const items = [
+    { id: "counted", vendor: "Acme", sku: "R-10", description: "Rigid conduit" },
+    { id: "zero", vendor: "Acme", sku: "R-20", description: "EMT conduit" },
+    { id: "uncounted", vendor: "North", sku: "S-30", description: "Strut channel" },
+  ];
+  const lines = [
+    { itemId: "counted", locationId: "north-yard", totalPieces: 12 },
+    { itemId: "counted", locationId: "south-yard", totalPieces: 7 },
+    { itemId: "zero", locationId: "north-yard", totalPieces: 0 },
+  ];
+
+  assert.deepEqual(
+    getCountSessionProgress(items, lines, "north-yard"),
+    [
+      { item: items[0], counted: true, quantity: 12 },
+      { item: items[1], counted: true, quantity: 0 },
+      { item: items[2], counted: false, quantity: 0 },
+    ],
+  );
+  assert.deepEqual(
+    getCountSessionProgress(items, lines, "south-yard").map(({ counted, quantity }) => ({ counted, quantity })),
+    [
+      { counted: true, quantity: 7 },
+      { counted: false, quantity: 0 },
+      { counted: false, quantity: 0 },
+    ],
+  );
+
+  assert.match(sessionPage, /getCountSessionProgress\(items, lines, activeLocation\?\.id \?\? null\)/);
+  assert.match(sessionPage, /aria-label="Session item progress"/);
+  assert.match(sessionPage, /data-testid=\{`button-session-progress-\$\{item\.id\}`\}/);
+  assert.match(sessionPage, /onClick=\{\(\) => selectCatalogItem\(item\)\}/);
+  assert.match(sessionPage, /counted \? 'Counted' : 'Not yet counted'/);
+  assert.match(sessionPage, /fmt\(quantity\)/);
+  const selectItem = sessionPage.match(/const selectCatalogItem =[\s\S]*?const moveToLocation/)?.[0];
+  assert.ok(selectItem, "the progress action uses the existing item-selection handler");
+  assert.match(selectItem, /setSelectedItemId\(item\.id\)/);
+  assert.match(selectItem, /card-count-item-\$\{item\.id\}/);
+  assert.doesNotMatch(selectItem, /saveCount|saveLocationLine|setLines|setCount/);
+  assert.match(sessionPage, /existing=\{existingLine\}/);
 });
 
 test("first-item search filters supplied fields, preserves vendor groups, clears, and requires explicit selection", () => {
