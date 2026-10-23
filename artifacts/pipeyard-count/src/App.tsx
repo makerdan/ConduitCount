@@ -30,10 +30,11 @@ import {
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { CatalogItemCard } from '@/components/catalog-item-card';
+import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { AdminRouter } from './Admin';
-import { groupSuppliedCatalogByVendor, suppliedEntryToCatalogInput } from '@/lib/supplied-catalog';
+import { filterCatalogItems, groupSuppliedCatalogByVendor, suppliedEntryToCatalogInput } from '@/lib/supplied-catalog';
 import { calculateCountEntryPieces, countAfterBundleToggle, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -671,7 +672,7 @@ function CatalogPage() {
     setNotice(`Imported ${result.created} catalog items; ${result.existing} matching items were left unchanged.`);
     window.setTimeout(() => setNotice(''), 5000);
   };
-  const filtered = useMemo(() => (items.data ?? []).filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLowerCase().includes(query.toLowerCase())), [items.data, query]);
+  const filtered = useMemo(() => filterCatalogItems(items.data ?? [], query), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
   return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -683,7 +684,7 @@ function CatalogPage() {
       items.isError ? <ErrorState message="The catalog could not be loaded." retry={() => items.refetch()}/> :
       items.data?.length === 0 ? <CatalogEmpty onAdd={openNew}/> :
       filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
-      <div className="space-y-3">{filtered.map(item => <CatalogItemCard key={item.id} item={item} imageUrl={imageUrl} onEdit={openEdit} onDelete={setDeleteTarget}/>)}</div>}
+      <CatalogItemGroups items={filtered} imageUrl={imageUrl} onEdit={openEdit} onDelete={setDeleteTarget}/>}
     {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. Preset pieces per lift are based on supplier lift-sheet footage divided by each item's stock length; rigid conduit notes also ask staff to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
     {bulkImportOpen && <Modal title="Import catalog file" close={() => setBulkImportOpen(false)} wide><CatalogImportDialog existingItems={items.data ?? []} close={() => setBulkImportOpen(false)} onImported={finishBulkImport}/></Modal>}
     {(adding || editing) && <Modal title={editing ? 'Edit catalog item' : 'Add catalog item'} close={closeForm} wide><div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">

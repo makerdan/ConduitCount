@@ -19,6 +19,12 @@ try {
   const { CatalogItemCard } = await vite.ssrLoadModule(
     '/src/components/catalog-item-card.tsx',
   );
+  const { CatalogItemGroups } = await vite.ssrLoadModule(
+    '/src/components/catalog-item-groups.tsx',
+  );
+  const { filterCatalogItems } = await vite.ssrLoadModule(
+    '/src/lib/supplied-catalog.ts',
+  );
 
   function renderCard(overrides) {
     const item = {
@@ -95,6 +101,79 @@ try {
     assert.match(html, /100 pcs × 20 ft = 2000 ft per lift/);
     assert.match(html, /140 pcs × 20 ft = 2800 ft per lift/);
     assert.match(html, /225 pcs × 20 ft = 4500 ft per lift/);
+  });
+
+  test('search-filtered catalog renders sorted cards under only their matching type headings', () => {
+    const items = [
+      {
+        id: 'emt-2',
+        vendor: 'CON',
+        sku: 'EMT2',
+        description: '2-inch EMT conduit, blue finish.',
+        expandedDescription: '',
+        unitLength: 10,
+        liftSizes: [],
+        idNotes: null,
+        images: [],
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'pvc-34',
+        vendor: 'PVC',
+        sku: 'PVC34',
+        description: '3/4-inch Schedule 40 PVC conduit, blue finish.',
+        expandedDescription: '',
+        unitLength: 10,
+        liftSizes: [],
+        idNotes: null,
+        images: [],
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'emt-12',
+        vendor: 'CON',
+        sku: 'EMT12',
+        description: '1/2-inch EMT conduit, blue finish.',
+        expandedDescription: '',
+        unitLength: 10,
+        liftSizes: [],
+        idNotes: null,
+        images: [],
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'emt-no-match',
+        vendor: 'CON',
+        sku: 'EMT4',
+        description: '4-inch EMT conduit, green finish.',
+        expandedDescription: '',
+        unitLength: 10,
+        liftSizes: [],
+        idNotes: null,
+        images: [],
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+    const filtered = filterCatalogItems(items, 'blue');
+    const html = renderToStaticMarkup(
+      React.createElement(CatalogItemGroups, {
+        items: filtered,
+        imageUrl: (path) => path,
+        onEdit: () => {},
+        onDelete: () => {},
+      }),
+    );
+
+    assert.match(html, /catalog-group-emt/);
+    assert.match(html, /catalog-group-pvc-schedule-40/);
+    assert.doesNotMatch(html, /catalog-group-pvc-schedule-80/);
+    assert.doesNotMatch(html, /emt-no-match/);
+    assert.ok(html.indexOf('EMT12') < html.indexOf('EMT2'));
+    assert.ok(html.indexOf('catalog-group-emt') < html.indexOf('catalog-group-pvc-schedule-40'));
   });
 
   test('rigid conduit card renders its stock-label verification note', () => {
