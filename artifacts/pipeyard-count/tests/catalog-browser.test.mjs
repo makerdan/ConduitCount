@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const clerkFixture = fileURLToPath(new URL('./fixtures/mobile-clerk.tsx', import.meta.url));
+const entry = `${root}tests/fixtures/mobile-entry.tsx`;
+
+// Explicit expectations, not computed with the production grouping/sorting code.
+const emtOrder = [
+  'EMT12', 'EMT34', 'EMT1', 'EMT1BLUE', 'EMT114', 'EMT112',
+  'EMT2', 'EMT212', 'EMT3', 'EMT312', 'EMT4',
+];
+const descriptions = {
+  EMT12: '1/2" EMT conduit', EMT34: '3/4" EMT conduit',
+  EMT1: '1" EMT conduit', EMT1BLUE: '1" EMT blue conduit',
+  EMT114: '1-1/4" EMT conduit', EMT112: '1-1/2" EMT conduit',
+  EMT2: '2" EMT conduit', EMT212: '2-1/2" EMT conduit',
+  EMT3: '3" EMT conduit', EMT312: '3-1/2" EMT conduit', EMT4: '4" EMT conduit',
+};
+const item = (sku, description, expandedDescription = '') => ({
+  id: sku, sku, vendor: 'Fixture supplier', description, expandedDescription,
+  unitLength: 10, liftSizes: [100], idNotes: null, images: [],
+  createdAt: '2026-01-01', updatedAt: '2026-01-01',
+});
+const items = [
+  item('MISC', 'Unclassified connector'),
+  item('CHANNEL', 'Slotted strut channel', 'Selected finish'),
+  item('80PVC2', '2" PVC conduit, Schedule 80'),
+  ...['EMT4', 'EMT2', 'EMT312', 'EMT1BLUE', 'EMT212', 'EMT12', 'EMT3',
+    'EMT112', 'EMT114', 'EMT34', 'EMT1'].map(sku =>
+    item(sku, descriptions[sku], ['EMT12', 'EMT1', 'EMT1BLUE', 'EMT2'].includes(sku) ? 'Selected finish' : '')),
+  item('PVC34', '3/4" PVC conduit, Schedule 40'),
+  item('GAL12', '1/2" galvanized rigid conduit'),
+  item('IMC4', '4" intermediate metal conduit (IMC)'),
+  item('PVCGENERIC', 'PVC conduit'),
+];
+const expectedGroups = [
+  ['EMT', emtOrder],
+  ['Rigid conduit', ['GAL12']],
+  ['IMC', ['IMC4']],
+  ['PVC Schedule 40', ['PVC34']],
+  ['PVC Schedule 80', ['80PVC2']],
+  ['PVC conduit', ['PVCGENERIC']],
+  ['Strut', ['CHANNEL']],
+  ['Other items', ['MISC']],
+];
+
+function responseFor(request) {
+  assert.equal(request.method(), 'GET', `Read-only catalog fixture rejected ${request.method()} ${request.url()}`);
+  const pathname = new URL(request.url()).pathname;
+  switch (pathname) {
+    case '/api/yard/me': return { role: 'member', userId: 'catalog-fixture' };
+    case '/api/yard/items': return items;
+    case '/api/yard/workspaces': return [];
+    default: throw new Error(`Unexpected catalog fixture request: ${pathname}`);
+  }
+}
+
+async function noHorizontalOverflow(page, state) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+  }));
+  assert.ok(dimensions.document <= dimensions.viewport && dimensions.body <= dimensions.viewport,
+    `${state}: horizontal overflow ${JSON.stringify(dimensions)}`);
+}
+
+async function assertGroups(page, expected) {
+  const groups = page.getByTestId('catalog-item-groups');
+  await groups.waitFor({ state: 'visible' });
+  const headings = groups.getByRole('heading', { level: 2 });
+  assert.deepEqual(await headings.allTextContents(), expected.map(([name]) => name));
+  for (const [name, skus] of expected) {
+    // Accessible section names must resolve to their product-family heading.
+    const section = page.getByRole('region', { name, exact: true });
+    await section.waitFor({ state: 'visible' });
+    const heading = section.getByRole('heading', { name, level: 2, exact: true });
+    assert.equal(await heading.isVisible(), true, `${name} heading is rendered`);
+    const cards = section.locator('[data-testid^="card-item-"]');
+    assert.deepEqual(await cards.evaluateAll(elements =>
+      elements.map(element => element.getAttribute('data-testid').slice('card-item-'.length))), skus,
+    `${name}: exact card order (including adjacent same-size variants)`);
+    for (const sku of skus) {
+      assert.equal(await section.getByTestId(`card-item-${sku}`).isVisible(), true);
+      assert.equal(await section.getByText(sku, { exact: true }).isVisible(), true, `${sku} is rendered`);
+    }
+  }
+  assert.equal(await page.locator('[data-testid^="card-item-"]').count(),
+    expected.reduce((sum, [, skus]) => sum + skus.length, 0), 'No stray cards outside expected groups');
+}
+
+test('signed-in catalog renders and filters product groups without writes or overflow', { timeout: 180_000 }, async t => {
+  const oldPort = process.env.PORT;
+  const oldBase = process.env.BASE_PATH;
+  const cacheDir = await mkdtemp(path.join(tmpdir(), 'pipeyard-catalog-vite-'));
+  process.env.PORT = '5001';
+  process.env.BASE_PATH = '/';
+  let vite;
+  let browser;
+  // Same test-owned ephemeral loopback/Vite harness as mobile-layout.test.mjs.
+  // No connection to the real API, browser credentials or persistent profile.
+  const server = createHttpServer(async (req, res) => {
+    if (req.url?.startsWith('/api/')) {
+      res.writeHead(500);
+      res.end('API requests must be intercepted by the read-only browser fixture');
+    } else if (req.headers.accept?.includes('text/html')) {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(await vite.transformIndexHtml(req.url,
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>'));
+    } else vite.middlewares(req, res);
+  });
+  try {
+    vite = await createServer({
+      root, cacheDir, configFile: `${root}vite.config.ts`, logLevel: 'error',
+      resolve: { alias: [
+        { find: /^@clerk\/react(?:\/internal)?$/, replacement: clerkFixture },
+        { find: '@', replacement: `${root}src` },
+      ] },
+      server: { middlewareMode: { server }, hmr: { server } },
+      optimizeDeps: { entries: [entry] },
+      appType: 'custom',
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
+    browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+    for (const width of [1280, 320, 360, 390]) {
+      await t.test(`${width}px catalog grouping, search and browser health`, async () => {
+        const context = await browser.newContext({
+          viewport: { width, height: 800 }, isMobile: width < 768, hasTouch: width < 768,
+          serviceWorkers: 'block',
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(15_000);
+        const pageErrors = [];
+        const fixtureErrors = [];
+        const requests = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await context.addInitScript(() => localStorage.setItem('layout.signedIn', 'yes'));
+        await context.route('**/api/**', async route => {
+          const request = route.request();
+          requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+          try {
+            await route.fulfill({ json: responseFor(request) });
+          } catch (error) {
+            fixtureErrors.push(error.message);
+            await route.fulfill({ status: 500, json: { error: error.message } });
+          }
+        });
+        try {
+          await page.goto(`${origin}/catalog`);
+          await page.getByTestId('card-item-MISC').waitFor();
+          assert.equal(new URL(page.url()).pathname, '/catalog');
+          assert.equal(await page.getByRole('heading', { name: 'Item catalog', exact: true }).isVisible(), true);
+          await assertGroups(page, expectedGroups);
+          await noHorizontalOverflow(page, 'Full catalog');
+          const search = page.getByRole('searchbox');
+          // These words occur only in expanded descriptions, across two families.
+          await search.fill('  SELECTED FINISH  ');
+          await page.getByTestId('card-item-EMT4').waitFor({ state: 'detached' });
+          await assertGroups(page, [
+            ['EMT', ['EMT12', 'EMT1', 'EMT1BLUE', 'EMT2']], ['Strut', ['CHANNEL']],
+          ]);
+          await noHorizontalOverflow(page, 'Filtered catalog');
+          await search.fill('unclassified');
+          await page.getByTestId('card-item-MISC').waitFor();
+          await assertGroups(page, [['Other items', ['MISC']]]);
+          await noHorizontalOverflow(page, 'Filtered fallback');
+          await search.fill('no-such-catalog-item-zzz');
+          await page.getByText('No catalog items match that search.', { exact: true }).waitFor();
+          assert.equal(await page.getByTestId('catalog-item-groups').count(), 0);
+          assert.equal(await page.locator('[data-testid^="card-item-"]').count(), 0);
+          await noHorizontalOverflow(page, 'No results');
+          await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+          await page.getByTestId('card-item-EMT4').waitFor();
+          assert.equal(await search.inputValue(), '');
+          await assertGroups(page, expectedGroups);
+          assert.equal(await page.getByText('No catalog items match that search.', { exact: true }).count(), 0);
+          await noHorizontalOverflow(page, 'Cleared search');
+        } finally {
+          await context.close();
+          assert.deepEqual(pageErrors, [], 'No uncaught browser page errors');
+          assert.deepEqual(fixtureErrors, [], 'No API writes or unexpected fixture requests');
+          assert.ok(requests.includes('GET /api/yard/items'), 'Rendered catalog used the read-only API fixture');
+        }
+      });
+    }
+  } finally {
+    await browser?.close();
+    await vite?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(cacheDir, { recursive: true, force: true });
+    if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
+    if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
+  }
+});
