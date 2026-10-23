@@ -1,0 +1,76 @@
+{
+  "id": "0a102a36-2f46-4a5b-9a45-1935ca7c6bc1",
+  "state": "SEALED",
+  "reservedAt": "2026-10-23T02:12:25.484Z",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "regressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "tier": "test-standard-plus",
+  "revision": 1,
+  "sealedAt": "2026-10-23T02:12:25.497Z",
+  "planPath": "docs/validation/failure-gate/plans/0a102a36-2f46-4a5b-9a45-1935ca7c6bc1.md",
+  "localPlanPath": ".local/tasks/0a102a36-2f46-4a5b-9a45-1935ca7c6bc1.md",
+  "planSha256": "1bbe74efda0559bf3b2a1573510dd52f4b61f1fae3338f12c83f05fe5b9ea136",
+  "validation": {
+    "tier": "test-standard-plus",
+    "definition": "package.json#scripts.validate:count-entry",
+    "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+    "command": [
+      "pnpm",
+      "run",
+      "validate:count-entry"
+    ],
+    "timeoutMs": 600000,
+    "rationale": "validate:count-entry typechecks/builds the workspace and recursively discovers the keyboard dialog browser regression added under Pipeyard tests."
+  },
+  "regressionGuard": {
+    "form": "normal",
+    "classification": [
+      "behavior",
+      "compatibility"
+    ],
+    "rationale": "Change existing dialog keyboard and focus lifecycle without changing data behavior.",
+    "risks": [
+      {
+        "categories": [
+          "behavior",
+          "compatibility"
+        ],
+        "covers": "Focus escapes an active dialog or is lost after closing a shared or nested dialog.",
+        "testLocation": "artifacts/pipeyard-count/tests/dialog-focus.test.mjs (planned browser suite)",
+        "whatItChecks": "Browser assertions exercise Tab and Shift+Tab wrap, initial focus, permitted Escape close, nested confirmation return focus and focus restoration to the original opener."
+      }
+    ]
+  },
+  "baselineEntries": [],
+  "draft": {
+    "title": "Keep keyboard users inside open dialogs",
+    "objective": "Make shared workspace and administrator dialogs contain keyboard focus and restore it to the opening control when closed.",
+    "scope": "Separate accessibility work after mobile layout. Inspect Modal in artifacts/pipeyard-count/src/App.tsx and Dialog in src/Admin.tsx. Preserve save, cancel, pending and destructive-action behavior. Implement initial focus, Tab/Shift+Tab containment, Escape dismissal where allowed and return focus after close, including nested confirmation dialogs. Use existing accessible dialog primitives or a small shared implementation. Extend the existing browser-backed UI fixtures with keyboard focus regressions. Do not change authentication, authorization, counts or persistence. Record delivery evidence outside the sealed plan; separate independent verification is not selected.",
+    "done": "Keyboard focus cannot escape an active shared dialog, close controls remain reachable, and closing restores focus to the opener without discarding or saving data unexpectedly.",
+    "why": "validate:count-entry typechecks/builds the workspace and recursively discovers the keyboard dialog browser regression added under Pipeyard tests.",
+    "regressionGuard": {
+      "form": "normal",
+      "classification": [
+        "behavior",
+        "compatibility"
+      ],
+      "rationale": "Change existing dialog keyboard and focus lifecycle without changing data behavior.",
+      "risks": [
+        {
+          "categories": [
+            "behavior",
+            "compatibility"
+          ],
+          "covers": "Focus escapes an active dialog or is lost after closing a shared or nested dialog.",
+          "testLocation": "artifacts/pipeyard-count/tests/dialog-focus.test.mjs (planned browser suite)",
+          "whatItChecks": "Browser assertions exercise Tab and Shift+Tab wrap, initial focus, permitted Escape close, nested confirmation return focus and focus restoration to the original opener."
+        }
+      ]
+    },
+    "baselineDeclarations": []
+  },
+  "amendmentHistory": [],
+  "latestCompletionState": "INCOMPLETE",
+  "runs": [],
+  "sealSha256": "2faa41fb679467b82a54db52752c38478495de38331fa8629821d38e92326fa1"
+}

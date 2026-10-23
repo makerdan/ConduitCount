@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
@@ -159,7 +160,7 @@ function ProtectedAdmin() { return <Protect><AdminRouter/></Protect>; }
 
 function Welcome() {
   return <div className="viewport-fill bg-[#f1f0e9] text-[#26332f]">
-    <header className="flex items-center justify-between bg-[#202f2d] px-5 py-4 sm:px-10">
+    <header className="public-header flex flex-wrap items-center justify-between gap-4 bg-[#202f2d] px-5 py-4 sm:px-10">
       <Brand/><div className="flex items-center gap-2"><Link href="/sign-in" className="rounded-lg px-4 py-2 text-sm font-semibold text-[#dce2dc] hover:bg-white/10" data-testid="link-sign-in">Sign in</Link><Link href="/sign-up" className="rounded-lg bg-[#e1ad56] px-4 py-2 text-sm font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-sign-up">Create account</Link></div>
     </header>
     <main>
@@ -213,10 +214,10 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
         <button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-[#c4cec6] hover:bg-white/5" data-testid="button-sign-out"><LogOut size={16}/>Sign out</button>
       </div>
     </aside>
-    {mobileNav && <div className="fixed inset-0 z-40 bg-[#15201f]/60 md:hidden" onClick={() => setMobileNav(false)}><aside className="h-full w-[280px] bg-[#202f2d] p-5" onClick={e => e.stopPropagation()}><div className="mb-8 flex items-center justify-between"><Brand/><button onClick={() => setMobileNav(false)} aria-label="Close navigation"><X/></button></div>{nav}<button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="mt-8 flex items-center gap-3 px-3 py-3 text-sm text-[#d0d8d1]" data-testid="button-mobile-sign-out"><LogOut size={16}/>Sign out</button></aside></div>}
+    {mobileNav && <div className="fixed inset-0 z-40 bg-[#15201f]/60 md:hidden" onClick={() => setMobileNav(false)}><aside aria-label="Mobile navigation" className="h-full w-[300px] max-w-full overflow-y-auto bg-[#202f2d] p-5" onClick={e => e.stopPropagation()}><div className="mb-8 flex items-center justify-between gap-2"><Brand/><button className="shrink-0 text-white" onClick={() => setMobileNav(false)} aria-label="Close navigation"><X/></button></div>{nav}<button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="mt-8 flex items-center gap-3 px-3 py-3 text-sm text-[#d0d8d1]" data-testid="button-mobile-sign-out"><LogOut size={16}/>Sign out</button></aside></div>}
     <div className="md:pl-[248px]">
       <header className="shell-header-glass sticky top-0 z-20 border-b border-[#dcd9ce]">
-        <div className="flex min-h-[76px] items-center justify-between gap-3 px-4 sm:px-7">
+        <div className="shell-toolbar flex min-h-[76px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7">
           <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div></div><div className="flex flex-wrap items-center justify-end gap-2"><WorkspaceSwitcher/>{actions}</div>
         </div>
       </header>
@@ -708,11 +709,11 @@ function CatalogEmpty({ onAdd }: { onAdd: () => void }) {
 
 function Modal({ title, children, close, wide = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean }) {
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [close]);
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17211f]/55 p-0 sm:items-center sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
+  return createPortal(<div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17211f]/55 p-0 sm:items-center sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="dialog-title" className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#d8d5ca] bg-[#fbfaf6] p-5 shadow-2xl sm:rounded-2xl sm:p-6', wide ? 'max-w-[720px]' : 'max-w-[480px')}>
       <div className="mb-5 flex items-start justify-between gap-4"><h2 id="dialog-title" className="brand text-xl font-bold">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-1.5 text-[#69736d] hover:bg-[#eeede5]" data-testid="button-close-dialog"><X size={19}/></button></div>{children}
     </section>
-  </div>;
+  </div>, document.body);
 }
 
 function SessionPage() {
@@ -894,7 +895,7 @@ function SessionPage() {
     }));
     return [...rows, ['COMBINED SESSION TOTAL', '', '', '', '', '', '', '', '', '', '', '', `${fmt(totalPieces)} pieces`, `${fmt(totalFeet)} ft`]];
   }, [items, lineByLocationAndItem, locations, totalFeet, totalPieces]);
-  return <Shell eyebrow="Count session" title={detail.data?.title ?? 'Loading session'} actions={<Link href="/sessions" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#4e5d55] hover:bg-[#e8e7de]" data-testid="link-back-sessions"><ArrowLeft size={16}/><span className="hidden sm:inline">All sessions</span></Link>}>
+  return <Shell eyebrow="Count session" title={detail.data?.title ?? 'Loading session'} actions={<Link href="/sessions" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#4e5d55] hover:bg-[#e8e7de]" data-testid="link-back-sessions"><ArrowLeft size={16}/><span>All sessions</span></Link>}>
     {detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : detail.isError ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : detail.data && <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className={cx('inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-bold', detail.data.status === 'completed' ? 'bg-[#e4eee3] text-[#3f6949]' : 'bg-[#f4ead4] text-[#866125]')}><span className="h-1.5 w-1.5 rounded-full bg-current"/>{statusLabel(detail.data.status)}</span><span className="text-xs text-[#778078]">Count date · {dateLabel(detail.data.countDate)}</span><span className="mono text-xs text-[#778078]">Saved {dateLabel(detail.data.updatedAt)}</span></div>
@@ -1243,7 +1244,7 @@ function ExportMenu({ rows, title }: { rows: Array<Array<string | number>>; titl
     setOpen(false);
   };
   return <div className="relative">
-    <Button variant="outline" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="button-export-menu"><Download size={15}/><span className="hidden sm:inline">Export</span><ChevronDown size={14}/></Button>
+    <Button variant="outline" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="button-export-menu"><Download size={15}/><span>Export</span><ChevronDown size={14}/></Button>
     {open && <><button className="fixed inset-0 z-20 cursor-default" aria-label="Close export menu" onClick={() => setOpen(false)}/><div className="absolute right-0 top-full z-30 mt-2 w-[205px] rounded-xl border border-[#d9d6cc] bg-[#fbfaf6] p-1.5 shadow-xl">
       <button onClick={() => { window.print(); setOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-pdf"><Printer size={16} className="text-[#56715d]"/>Print / save as PDF</button>
       <button onClick={() => exportSheet('xlsx')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-xlsx"><FileSpreadsheet size={16} className="text-[#56715d]"/>Export .xlsx</button>

@@ -1,0 +1,119 @@
+{
+  "id": "b1bdc348-4204-451e-87c4-d3ceeed3ebf3",
+  "state": "SEALED",
+  "reservedAt": "2026-10-23T02:03:05.881Z",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "regressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "tier": "test-standard-plus",
+  "revision": 1,
+  "sealedAt": "2026-10-23T02:03:05.912Z",
+  "planPath": "docs/validation/failure-gate/plans/b1bdc348-4204-451e-87c4-d3ceeed3ebf3.md",
+  "localPlanPath": ".local/tasks/b1bdc348-4204-451e-87c4-d3ceeed3ebf3.md",
+  "planSha256": "3b11f984630ec64d49f003454e98abc2f93e437e477b341360baa4a7f3b8bdda",
+  "validation": {
+    "tier": "test-standard-plus",
+    "definition": "package.json#scripts.validate:count-entry",
+    "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+    "command": [
+      "pnpm",
+      "run",
+      "validate:count-entry"
+    ],
+    "timeoutMs": 600000,
+    "rationale": "The registered validate:count-entry workload builds and typechecks the workspace and recursively discovers the mobile browser regression suite."
+  },
+  "regressionGuard": {
+    "form": "normal",
+    "classification": [
+      "behavior",
+      "compatibility"
+    ],
+    "rationale": "Repair narrow viewport overflow and clipped controls without changing data semantics.",
+    "risks": [
+      {
+        "categories": [
+          "behavior",
+          "compatibility"
+        ],
+        "covers": "At 320, 360 and 390px widths and short heights primary session, count, catalog and admin actions or overlay controls become clipped.",
+        "testLocation": "artifacts/pipeyard-count/tests/mobile-layout.test.mjs",
+        "whatItChecks": "Browser-backed representative routes and dialogs assert document scrollWidth within viewport and primary actions plus close/save/cancel controls can scroll into view."
+      }
+    ]
+  },
+  "baselineEntries": [],
+  "draft": {
+    "title": "Fit Pipeyard Count on Mobile — local execution preparation",
+    "objective": "Execute the approved mobile responsiveness specification for native task 134; this separate local validation identity does not replace the native task.",
+    "scope": "# Task #134: Fit Pipeyard Count on Mobile\n\n# Fit Pipeyard Count on Mobile\n\n## What & Why\nMake Pipeyard Count usable on narrow and short mobile viewports. Keep page content within the screen width and ensure important controls remain reachable; longer screens and dialogs may scroll vertically rather than clipping content or buttons.\n\n## Done looks like\n- The public, sign-in/sign-up, signed-in, and admin views have no unintended horizontal page overflow at 320px, 360px, and 390px viewport widths.\n- Headers, workspace controls, page actions, cards, count controls, and admin controls wrap or reflow without hiding labels or pushing actions outside the usable screen.\n- Long pages remain vertically scrollable, and dialogs, drawers, menus, and their close/save/cancel actions remain visible or can be scrolled into view on short screens.\n- Primary mobile actions have usable touch targets and remain reachable without changing count, access, or data behavior.\n- A repeatable browser-backed regression check covers representative main and admin flows at narrow widths and short viewport heights, and runs through the registered `test-standard-plus` workload.\n\n## Out of scope\n- Native iOS or Android applications.\n- Changing inventory calculations, persistence, authentication, authorization, or workspace behavior.\n- Redesigning desktop layouts or changing product branding.\n- Reworking Task #78's count-entry behavior; this task follows its completion and addresses the resulting overall responsive layout.\n\n## Steps\n1. **Inspect mobile layouts after count-entry work** — Review the public/authentication screens, workspace shell and dialogs, catalog/import flow, session list/count flow, and administrator views at narrow widths and short heights. Identify clipped controls, horizontal overflow, and fixed-height or overlay behavior that prevents access.\n2. **Reflow application screens and actions** — Adjust the shared shell and affected page/card layouts so headers, selectors, and actions wrap cleanly, content can shrink within the viewport, and long pages use natural vertical scrolling. Preserve existing desktop behavior and all workflow semantics.\n3. **Keep overlays and controls reachable** — Ensure navigation, drawers, dialogs, import review, and action rows respect the visible mobile viewport and allow their content and buttons to scroll into view. Maintain accessible labels, focus behavior, and adequate touch targets.\n4. **Add viewport regression coverage** — Add a reproducible browser-backed test in the registered UI suite for representative public, signed-in, count, catalog, and admin views at narrow widths and short heights. Assert no horizontal page overflow and that primary actions and dialog controls are not clipped and can be brought into view; ensure the existing `test-standard-plus` discovery runs the test.\n\n## Pre-existing failures to ignore\nNone known at plan time. The inspected baseline catalog is valid and has no entries. Treat every failure as a potential regression.\n\n**Flaky-test rule:** A passing retry establishes intermittency, not pre-existing provenance.\n\n## Validation\n**Command:** `test-standard-plus`\n**Why:** The registered workload runs workspace typechecking/builds and recursively discovered API/UI regression tests, including the new mobile viewport suite.\n**Coverage evidence:** `docs/validation/tiers.json` and `scripts/failure-gate/count-entry-workload.mjs`; supported invocation is `pnpm run validate:count-entry` through the Failure Gate runner.\n**Do not switch tiers:** This task ID is strictly bound to this tier. Other tiers will block execution; changes require a supported amendment.\n\n## Regression Guard\n**Covers:** At 320px, 360px, and 390px widths and short mobile heights, page overflow or overlay sizing again clips the primary session, count, catalog, or admin actions so users cannot reach them.\n**Test location:** `artifacts/pipeyard-count/tests/mobile-layout.test.mjs` — browser-backed viewport regression suite discovered by `validate:count-entry`.\n**What it checks:** For representative routes and dialogs, assert `document.documentElement.scrollWidth` does not exceed the viewport width and that primary actions and dialog close/save/cancel controls are not clipped and can be scrolled into the visible viewport.\n\n## Relevant files\n- `artifacts/pipeyard-count/src/App.tsx`\n- `artifacts/pipeyard-count/src/Admin.tsx`\n- `artifacts/pipeyard-count/src/index.css`\n- `artifacts/pipeyard-count/src/components/catalog-item-card.tsx`\n- `artifacts/pipeyard-count/src/components/catalog-import-dialog.tsx`\n- `artifacts/pipeyard-count/package.json`\n- `artifacts/pipeyard-count/tests/catalog-card.test.mjs`\n- `scripts/failure-gate/count-entry-workload.mjs`\n- `docs/validation/tiers.json`",
+    "done": "Public, auth, signed-in, catalog, count and admin screens reflow at 320/360/390px; overlays/actions remain scroll-reachable at short heights; repeatable browser regression runs in the discovered UI suite.",
+    "why": "The registered validate:count-entry workload builds and typechecks the workspace and recursively discovers the mobile browser regression suite.",
+    "regressionGuard": {
+      "form": "normal",
+      "classification": [
+        "behavior",
+        "compatibility"
+      ],
+      "rationale": "Repair narrow viewport overflow and clipped controls without changing data semantics.",
+      "risks": [
+        {
+          "categories": [
+            "behavior",
+            "compatibility"
+          ],
+          "covers": "At 320, 360 and 390px widths and short heights primary session, count, catalog and admin actions or overlay controls become clipped.",
+          "testLocation": "artifacts/pipeyard-count/tests/mobile-layout.test.mjs",
+          "whatItChecks": "Browser-backed representative routes and dialogs assert document scrollWidth within viewport and primary actions plus close/save/cancel controls can scroll into view."
+        }
+      ]
+    },
+    "baselineDeclarations": []
+  },
+  "amendmentHistory": [],
+  "latestCompletionState": "PASS",
+  "runs": [
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/b1bdc348-4204-451e-87c4-d3ceeed3ebf3/1792721213559-7d4c08bd-8d02-4f5e-bfb3-fcc3667850a8.json",
+      "revision": 1,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/b1bdc348-4204-451e-87c4-d3ceeed3ebf3/1792721276762-538ca4e6-1773-4b10-aa3a-fadb02f9394f.json",
+      "revision": 1,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/b1bdc348-4204-451e-87c4-d3ceeed3ebf3/1792721353859-eb7e4609-ca6e-4f88-9ce1-510d924a18e4.json",
+      "revision": 1,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/b1bdc348-4204-451e-87c4-d3ceeed3ebf3/1792721451637-7a30ed76-c206-4669-bcf5-8ea25065bea4.json",
+      "revision": 1,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/b1bdc348-4204-451e-87c4-d3ceeed3ebf3/1792721544650-c564d338-652f-4036-b4a7-da9ba2cede24.json",
+      "revision": 1,
+      "completionState": "FAIL",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    },
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/b1bdc348-4204-451e-87c4-d3ceeed3ebf3/1792721631656-ffea3cd9-b86f-42e4-a9b8-f551da28bad0.json",
+      "revision": 1,
+      "completionState": "PASS",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    }
+  ],
+  "sealSha256": "57a8d2a8c5d57223334b01f598e4fcf5663fe0a224e34678718e3abae256faef"
+}

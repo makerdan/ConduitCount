@@ -10,7 +10,8 @@ process.env.BASE_PATH ??= '/';
 const vite = await createServer({
   configFile: new URL('../vite.config.ts', import.meta.url).pathname,
   logLevel: 'error',
-  server: { middlewareMode: true },
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true },
   appType: 'custom',
 });
 

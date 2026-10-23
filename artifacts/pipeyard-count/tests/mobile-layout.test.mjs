@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createServer as createHttpServer } from 'node:http';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const clerkFixture = fileURLToPath(new URL('./fixtures/mobile-clerk.tsx', import.meta.url));
+const longText = 'North-yard-'.repeat(8);
+const item = {
+  id: 'mobile-item', vendor: 'Conduit vendor', sku: 'SKU-'.repeat(24),
+  description: longText, expandedDescription: 'Reference description '.repeat(10),
+  unitLength: 20, liftSizes: [50, 100, 140], idNotes: longText, images: [],
+  createdAt: '2026-01-01', updatedAt: '2026-01-01',
+};
+const session = {
+  id: 'mobile-session', title: longText, countDate: '2026-01-01',
+  status: 'in_progress', countMethod: 'primary_only', currentLocationId: 'primary',
+  totalPieces: 0, totalLinearFeet: 0, countedItemCount: 0, catalogItemCount: 1,
+  createdAt: '2026-01-01', updatedAt: '2026-01-01', lines: [],
+  locations: [{ id: 'primary', kind: 'primary', name: 'Primary location', sortOrder: 0 }],
+};
+const account = { userId: 'layout-account', name: longText, email: `${'customer'.repeat(10)}@example.test` };
+const workspace = { id: 'layout-workspace', name: longText, role: 'owner', memberCount: 2 };
+
+// Strict fixtures at the HTTP boundary: unexpected requests fail the suite.
+function responseFor(url) {
+  const path = new URL(url).pathname;
+  if (path === '/api/yard/me') return { role: 'admin', userId: 'layout-admin' };
+  if (path === '/api/yard/admin/users') return [account];
+  if (path === '/api/yard/admin/users/layout-account') return account;
+  if (path === '/api/yard/items') return [item];
+  if (path === '/api/yard/items/supplied') return [];
+  if (path === '/api/yard/sessions') return [session, { ...session, id: 'completed', status: 'completed' }];
+  if (path === '/api/yard/sessions/mobile-session') return session;
+  if (path === '/api/yard/summary') return { catalogItemCount: 1, activeSessionCount: 1, totalPieces: 0 };
+  if (path === '/api/yard/workspaces') return [workspace];
+  if (path === '/api/yard/workspaces/layout-workspace/members') return [{ userId: longText, role: 'owner' }];
+  if (path === '/api/yard/workspaces/layout-workspace/invitations') return [{ id: 'invite', email: account.email, role: 'member', status: 'pending' }];
+  if (path === '/api/yard/workspace-invitations') return [];
+  if (path === '/api/yard/workspaces/layout-workspace/private-copy') return { imported: false, items: 1, sessions: 1, countLines: 0, photos: 0 };
+  throw new Error(`Unexpected layout fixture request: ${path}`);
+}
+
+async function noPageOverflow(page) {
+  const size = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    width: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+  }));
+  assert.ok(size.width <= size.viewport && size.body <= size.viewport,
+    `${page.url()}: horizontal overflow ${JSON.stringify(size)}`);
+}
+
+async function reachable(page, locator, { touch = false } = {}) {
+  await locator.waitFor({ state: 'visible' });
+  await locator.scrollIntoViewIfNeeded();
+  const result = await locator.evaluate(element => {
+    const r = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    let clipped = false;
+    for (let p = element.parentElement; p; p = p.parentElement) {
+      const style = getComputedStyle(p);
+      if (/(auto|scroll|hidden|clip)/.test(style.overflowY + style.overflowX)) {
+        const b = p.getBoundingClientRect();
+        if (r.bottom > b.bottom + 1 || r.top < b.top - 1 || r.left < b.left - 1 || r.right > b.right + 1) clipped = true;
+      }
+    }
+    return {
+      left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+      height: r.height, viewportWidth: innerWidth, viewportHeight: innerHeight,
+      hit: !!hit && (element === hit || element.contains(hit)), clipped,
+      disabled: element.matches(':disabled'),
+      hitElement: hit?.outerHTML.slice(0, 200),
+    };
+  });
+  assert.ok(result.left >= -1 && result.right <= result.viewportWidth + 1 &&
+    result.top >= -1 && result.bottom <= result.viewportHeight + 1 &&
+    (result.hit || result.disabled) && !result.clipped, `Unreachable ${await locator.getAttribute('data-testid')}: ${JSON.stringify(result)}`);
+  if (touch) assert.ok(result.height >= 44, `Touch target too short: ${JSON.stringify(result)}`);
+}
+
+test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 }, async t => {
+  // Ephemeral loopback listener owned and closed by this test, never a
+  // replacement for a managed development workflow.
+  const oldPort = process.env.PORT, oldBase = process.env.BASE_PATH;
+  const cacheDir = await mkdtemp(path.join(tmpdir(), 'pipeyard-mobile-vite-'));
+  process.env.PORT = '5001';
+  process.env.BASE_PATH = '/';
+  let vite;
+  const server = createHttpServer(async (req, res) => {
+    if (!req.url?.startsWith('/api/') && req.headers.accept?.includes('text/html')) {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(await vite.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>'));
+    } else vite.middlewares(req, res);
+  });
+  vite = await createServer({
+    root, cacheDir, configFile: `${root}vite.config.ts`, logLevel: 'error',
+    resolve: { alias: [
+      { find: /^@clerk\/react(?:\/internal)?$/, replacement: clerkFixture },
+      { find: '@', replacement: `${root}src` },
+    ] },
+    // Attach Vite's dev-client socket to the same owned ephemeral listener.
+    // Disabling WS alone leaves the injected dev client throwing connection
+    // errors; a separate default HMR port would collide with other SSR tests.
+    server: { middlewareMode: { server }, hmr: { server } },
+    optimizeDeps: { entries: [`${root}tests/fixtures/mobile-entry.tsx`] },
+    appType: 'custom',
+  });
+  let browser;
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
+    browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+    for (const width of [320, 360, 390]) {
+      await t.test(`${width}px × 480px (and 320px short overlays)`, async () => {
+        const context = await browser.newContext({ viewport: { width, height: 480 }, isMobile: true, hasTouch: true });
+        const page = await context.newPage();
+        page.setDefaultTimeout(10_000);
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        await page.route('**/api/**', async route => {
+          try {
+            assert.equal(route.request().method(), 'GET', 'Layout test must not write data');
+            await route.fulfill({ json: responseFor(route.request().url()) });
+          } catch (error) { errors.push(error.message); await route.fulfill({ status: 500, json: { error: error.message } }); }
+        });
+        const id = value => page.getByTestId(value);
+        const go = async path => { await page.goto(`${origin}${path}`); await page.locator('h1').first().waitFor(); };
+        const click = async locator => { await reachable(page, locator); await locator.click(); };
+        const dialogChecks = async save => {
+          await page.getByRole('dialog').waitFor();
+          await noPageOverflow(page);
+          if (save) await reachable(page, id(save), { touch: true });
+          const cancel = page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true });
+          if (await cancel.count()) await reachable(page, cancel, { touch: true });
+          await click(id('button-close-dialog'));
+        };
+        try {
+          await go('/');
+          await noPageOverflow(page);
+          await reachable(page, id('link-sign-in'), { touch: true });
+          await reachable(page, id('link-start-counting'), { touch: true });
+          for (const path of ['/sign-in', '/sign-up']) {
+            await go(path);
+            await reachable(page, id('auth-probe-submit'), { touch: true });
+            await noPageOverflow(page);
+          }
+          await page.evaluate(() => { localStorage.setItem('layout.signedIn', 'yes'); localStorage.setItem('pipeyard.activeWorkspaceId', 'layout-workspace'); });
+          await go('/sessions');
+          await id('link-session-mobile-session').waitFor();
+          await noPageOverflow(page);
+          await reachable(page, id('button-new-session'), { touch: true });
+          await click(id('button-new-session'));
+          await dialogChecks('button-create-session');
+          await click(id('button-manage-workspaces'));
+          await id('input-workspace-name').fill('Layout test yard');
+          await dialogChecks('button-create-workspace');
+          await page.setViewportSize({ width, height: 320 });
+          await click(id('button-open-navigation'));
+          await reachable(page, id('button-mobile-sign-out'), { touch: true });
+          await noPageOverflow(page);
+          await click(page.getByRole('button', { name: 'Close navigation', exact: true }));
+
+          await go('/catalog');
+          await id('card-item-mobile-item').waitFor();
+          await noPageOverflow(page);
+          await click(id('button-edit-item-mobile-item'));
+          await dialogChecks('button-save-item');
+          await click(id('button-import-catalog'));
+          await page.getByTestId('input-catalog-import-file').setInputFiles({
+            name: 'inventory.csv', mimeType: 'text/csv',
+            buffer: Buffer.from('vendor,sku,description,unitLength\nConduit,NEW-ITEM,Long conduit,20\n'),
+          });
+          await page.getByTestId('select-import-map-vendor').waitFor();
+          await dialogChecks('button-confirm-catalog-import');
+
+          await go('/sessions/mobile-session');
+          await id('button-complete-session').waitFor();
+          await noPageOverflow(page);
+          await reachable(page, id('button-complete-session'), { touch: true });
+          await click(id('button-export-menu'));
+          for (const format of ['pdf', 'xlsx', 'ods']) await reachable(page, id(`button-export-${format}`), { touch: true });
+          await noPageOverflow(page);
+          // This is a full-screen backdrop; its center can be behind the menu.
+          await page.getByRole('button', { name: 'Close export menu', exact: true }).click({ position: { x: 4, y: 4 } });
+          await click(id('button-toggle-calculator'));
+          await reachable(page, id('calculator-key-='), { touch: true });
+          await click(id('button-toggle-calculator'));
+          await click(id('input-session-item-search'));
+          await click(id('option-session-item-mobile-item'));
+          await noPageOverflow(page);
+          await reachable(page, id('button-save-line-mobile-item'), { touch: true });
+          await click(id('button-toggle-photos-mobile-item'));
+          await noPageOverflow(page);
+          await click(id('button-edit-areas'));
+          await dialogChecks('button-save-session-areas');
+
+          await go('/admin');
+          await id('input-admin-account-search').fill('customer');
+          await id('button-select-account-layout-account').waitFor();
+          await noPageOverflow(page);
+          await click(id('button-select-account-layout-account'));
+          await id('button-admin-add-item').waitFor();
+          await noPageOverflow(page);
+          await click(id('button-admin-add-item'));
+          await dialogChecks('button-save-admin-item');
+          await click(id('button-admin-delete-item-mobile-item'));
+          await dialogChecks('button-confirm-delete-admin-item');
+          await go('/admin/layout-account/sessions');
+          await id('button-admin-new-session').waitFor();
+          await noPageOverflow(page);
+          await click(id('button-admin-new-session'));
+          await dialogChecks('button-create-admin-session');
+          await go('/admin/layout-account/sessions/mobile-session');
+          await id('button-admin-toggle-session-status').waitFor();
+          await noPageOverflow(page);
+          await reachable(page, id('button-save-admin-line-primary-mobile-item'), { touch: true });
+          assert.deepEqual(errors, [], 'No browser exceptions or unexpected fixture requests');
+        } finally { await context.close(); }
+      });
+    }
+  } finally {
+    await browser?.close();
+    await vite.close();
+    await rm(cacheDir, { recursive: true, force: true });
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
+    if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
+  }
+});

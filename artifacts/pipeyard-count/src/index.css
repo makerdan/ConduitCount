@@ -125,6 +125,51 @@ input[type=number] { appearance:textfield; -moz-appearance:textfield; }
 .count-input::placeholder { color:#9aa097; }
 .count-input:focus-visible, .form-field:focus-visible { outline:0; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+/* Let content shrink and long inventory identifiers wrap, rather than hiding
+   overflow on the page (which would also hide actions). */
+:where(main, header, section, article, nav, aside, form, fieldset, label, .flex > *, .grid > *) {
+  min-width: 0;
+}
+:where(main, header, [role="dialog"]) { overflow-wrap: anywhere; }
+:where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { max-width: 100%; min-width: 0; }
+[role="dialog"] { overscroll-behavior: contain; }
+[role="dialog"] > div:first-child > button { flex-shrink: 0; }
+aside.fixed { overflow-y: auto; }
+
+@media (max-width: 767px) {
+  /* A multi-row sticky header can cover most of a short phone viewport. */
+  header.sticky { position: static; }
+  .shell-toolbar > div { width: 100%; }
+  .shell-toolbar > div:last-child { justify-content: flex-start; }
+  .public-header > div { display: flex; flex-wrap: wrap; }
+  .public-header a { min-height: 44px; display: inline-flex; align-items: center; }
+  :where(button, select, a[data-testid]) { min-height: 44px; }
+  button { min-width: 44px; max-width: 100%; }
+  .inline-flex > * { min-width: 0; }
+  button:not([aria-label]) { white-space: normal; }
+  :where(.flex.justify-end, .flex.items-center.justify-between) { flex-wrap: wrap; }
+  nav[aria-label="Admin navigation"] { flex-wrap: wrap; overflow: visible; }
+  nav[aria-label="Admin navigation"] a { display: inline-flex; align-items: center; }
+  [role="dialog"] {
+    max-width: 100%;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    scroll-padding-block: 1rem;
+  }
+  /* Override the legacy dialog-specific height rule with the same bound. */
+  [role="dialog"][aria-labelledby="dialog-title"] { max-height: calc(100dvh - 1rem); }
+  [role="dialog"] .flex.justify-end { flex-wrap: wrap; }
+  .cl-rootBox, .cl-cardBox, .cl-card, .cl-main { min-width: 0; max-width: 100%; }
+  .cl-card { padding-inline: 1rem; }
+  .cl-socialButtonsBlockButtonText { white-space: normal; }
+  [aria-label="Calculator"] { width: 100%; }
+}
+
+@media (max-width: 359px) {
+  .public-header + main h1 { font-size: 2.65rem; }
+  [data-testid^="card-item-"] > div > div:first-child { flex-direction: column; }
+}
 @media print {
   @page { size: landscape; margin: 12mm; }
   body * { visibility: hidden !important; }

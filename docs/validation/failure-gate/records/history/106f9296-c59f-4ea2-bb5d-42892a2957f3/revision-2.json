@@ -1,0 +1,157 @@
+{
+  "id": "106f9296-c59f-4ea2-bb5d-42892a2957f3",
+  "state": "SEALED",
+  "reservedAt": "2026-10-23T02:12:25.557Z",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "regressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "tier": "test-standard-plus",
+  "revision": 2,
+  "sealedAt": "2026-10-23T02:13:49.139Z",
+  "planPath": "docs/validation/failure-gate/plans/106f9296-c59f-4ea2-bb5d-42892a2957f3-r2.md",
+  "localPlanPath": ".local/tasks/106f9296-c59f-4ea2-bb5d-42892a2957f3.md",
+  "planSha256": "39197fd60a1563bc09f8d4580d99590fe434ef888fc32bbfda1d498586830cb1",
+  "validation": {
+    "tier": "test-standard-plus",
+    "definition": "package.json#scripts.validate:count-entry",
+    "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+    "command": [
+      "pnpm",
+      "run",
+      "validate:count-entry"
+    ],
+    "timeoutMs": 600000,
+    "rationale": "The registered validate:count-entry workload recursively discovers browser tests in the Pipeyard UI tests root, alongside workspace typechecks and builds."
+  },
+  "regressionGuard": {
+    "form": "self-satisfying",
+    "classification": [
+      "pure-test-only"
+    ],
+    "rationale": "Add real public hosted-widget layout checks without modifying production UI or authentication behavior.",
+    "testLocation": "artifacts/pipeyard-count/tests/hosted-auth-layout.test.mjs (planned)",
+    "case": "Real sign-in and sign-up widgets at 320/360/390px widths and short heights",
+    "assertion": "Assert no document horizontal overflow and primary provider/continue/submit and route-link controls can scroll into the visible viewport; absent real-provider setup fails clearly."
+  },
+  "baselineEntries": [],
+  "draft": {
+    "title": "Catch sign-in controls clipped on small phones",
+    "objective": "Add browser-backed coverage of real hosted Clerk sign-in and sign-up widgets on narrow and short phone screens, beyond the deterministic auth-container probe.",
+    "scope": "Pure tests of actual public Clerk sign-in/sign-up widgets, not auth behavior or UI changes. Read .local/skills/clerk-auth/SKILL.md. Use the managed Pipeyard preview at 320/360/390px and short heights; assert no horizontal overflow and scroll reachability of provider choices, fields, continue/submit controls and route links. Do not use credentials, create accounts, bypass auth or mutate customer data. Add a bounded suite under artifacts/pipeyard-count/tests, discovered by validate:count-entry; preserve the deterministic layout suite. Required real-provider setup must be explicit and unavailable setup must fail, never use a probe or report a skip as passing. Document network/provider limits and actual results outside the sealed plan. This covers public auth only, not the existing signed-in cross-browser inventory task. Separate independent verification is not selected.",
+    "done": "The registered workload executes the real public Clerk widgets at all three narrow widths and short heights, detecting horizontal overflow or unreachable sign-in/sign-up controls with explicit unavailable-setup failures.",
+    "why": "The registered validate:count-entry workload recursively discovers browser tests in the Pipeyard UI tests root, alongside workspace typechecks and builds.",
+    "regressionGuard": {
+      "form": "self-satisfying",
+      "classification": [
+        "pure-test-only"
+      ],
+      "rationale": "Add real public hosted-widget layout checks without modifying production UI or authentication behavior.",
+      "testLocation": "artifacts/pipeyard-count/tests/hosted-auth-layout.test.mjs (planned)",
+      "case": "Real sign-in and sign-up widgets at 320/360/390px widths and short heights",
+      "assertion": "Assert no document horizontal overflow and primary provider/continue/submit and route-link controls can scroll into the visible viewport; absent real-provider setup fails clearly."
+    },
+    "baselineDeclarations": [
+      "none-known"
+    ]
+  },
+  "amendmentHistory": [
+    {
+      "fromRevision": 1,
+      "toRevision": 2,
+      "oldTier": "test-standard-plus",
+      "newTier": "test-standard-plus",
+      "rationale": "Shorten proposal wording to fit the confirmed 4000-character description limit; preserve the same public hosted-widget test scope and tier. No implementation authorization is requested or changed.",
+      "oldPlanSha256": "f1994d91dbf8683e2203fbe3bb48f72db4a305ca66f08b1b99010756f463188e",
+      "newPlanSha256": "39197fd60a1563bc09f8d4580d99590fe434ef888fc32bbfda1d498586830cb1",
+      "oldSkillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+      "newSkillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+      "oldRegressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+      "newRegressionGuardRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+      "oldRegressionGuard": {
+        "form": "self-satisfying",
+        "classification": [
+          "pure-test-only"
+        ],
+        "rationale": "Add real public hosted-widget layout checks without modifying production UI or authentication behavior.",
+        "testLocation": "artifacts/pipeyard-count/tests/hosted-auth-layout.test.mjs (planned)",
+        "case": "Real sign-in and sign-up widgets at 320/360/390px widths and short heights",
+        "assertion": "Assert no document horizontal overflow and primary provider/continue/submit and route-link controls can scroll into the visible viewport; absent real-provider setup fails clearly."
+      },
+      "newRegressionGuard": {
+        "form": "self-satisfying",
+        "classification": [
+          "pure-test-only"
+        ],
+        "rationale": "Add real public hosted-widget layout checks without modifying production UI or authentication behavior.",
+        "testLocation": "artifacts/pipeyard-count/tests/hosted-auth-layout.test.mjs (planned)",
+        "case": "Real sign-in and sign-up widgets at 320/360/390px widths and short heights",
+        "assertion": "Assert no document horizontal overflow and primary provider/continue/submit and route-link controls can scroll into the visible viewport; absent real-provider setup fails clearly."
+      },
+      "oldWorkload": {
+        "tier": "test-standard-plus",
+        "definition": "package.json#scripts.validate:count-entry",
+        "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+        "command": [
+          "pnpm",
+          "run",
+          "validate:count-entry"
+        ],
+        "timeoutMs": 600000,
+        "rationale": "The registered validate:count-entry workload recursively discovers browser tests in the Pipeyard UI tests root, alongside workspace typechecks and builds."
+      },
+      "newWorkload": {
+        "definition": "package.json#scripts.validate:count-entry",
+        "coverage": "Gate maintenance checks, full workspace typecheck and production builds, then recursively discovered API test/ and src/routes/ and Pipeyard UI tests/ and src/lib/ .test.mjs/.test.ts/.test.tsx regressions. Required existing count suite anchors fail closed if absent. Includes future focused count-entry cases placed in those roots; does not establish browser or not-yet-written feature coverage.",
+        "command": [
+          "pnpm",
+          "run",
+          "validate:count-entry"
+        ],
+        "timeoutMs": 600000
+      },
+      "oldBaselineEntries": [],
+      "newBaselineEntries": [],
+      "oldDraft": {
+        "title": "Catch sign-in controls clipped on small phones",
+        "objective": "Add browser-backed coverage of real hosted Clerk sign-in and sign-up widgets on narrow and short phone screens, beyond the deterministic auth-container probe.",
+        "scope": "Pure test addition, not an authentication migration or responsive-layout change. Reuse the running managed Pipeyard preview and actual public sign-in/sign-up routes. Inspect .local/skills/clerk-auth/SKILL.md before integrating the real provider in tests. Cover 320/360/390px widths and short heights; check document width, provider choices, required fields, primary continue/submit actions and sign-in/sign-up route links for scroll reachability. Do not enter credentials, create accounts, bypass authentication or mutate customer data. Add a bounded browser suite under artifacts/pipeyard-count/tests, discovered by validate:count-entry. Make its required real-provider setup explicit and fail clearly if unavailable, never replace the widget with a probe or report a skipped check as passing. Preserve the existing deterministic layout suite. Document provider/network limitations and actual results in a delivery handoff; separate independent verification is not selected. The existing cross-browser signed-in inventory task remains separate; this task covers unauthenticated hosted widget layout only.",
+        "done": "The registered workload executes the real public Clerk widgets at all three narrow widths and short heights, detecting horizontal overflow or unreachable sign-in/sign-up controls with explicit unavailable-setup failures.",
+        "why": "The registered validate:count-entry workload recursively discovers browser tests in the Pipeyard UI tests root, alongside workspace typechecks and builds.",
+        "regressionGuard": {
+          "form": "self-satisfying",
+          "classification": [
+            "pure-test-only"
+          ],
+          "rationale": "Add real public hosted-widget layout checks without modifying production UI or authentication behavior.",
+          "testLocation": "artifacts/pipeyard-count/tests/hosted-auth-layout.test.mjs (planned)",
+          "case": "Real sign-in and sign-up widgets at 320/360/390px widths and short heights",
+          "assertion": "Assert no document horizontal overflow and primary provider/continue/submit and route-link controls can scroll into the visible viewport; absent real-provider setup fails clearly."
+        },
+        "baselineDeclarations": []
+      },
+      "newDraft": {
+        "title": "Catch sign-in controls clipped on small phones",
+        "objective": "Add browser-backed coverage of real hosted Clerk sign-in and sign-up widgets on narrow and short phone screens, beyond the deterministic auth-container probe.",
+        "scope": "Pure tests of actual public Clerk sign-in/sign-up widgets, not auth behavior or UI changes. Read .local/skills/clerk-auth/SKILL.md. Use the managed Pipeyard preview at 320/360/390px and short heights; assert no horizontal overflow and scroll reachability of provider choices, fields, continue/submit controls and route links. Do not use credentials, create accounts, bypass auth or mutate customer data. Add a bounded suite under artifacts/pipeyard-count/tests, discovered by validate:count-entry; preserve the deterministic layout suite. Required real-provider setup must be explicit and unavailable setup must fail, never use a probe or report a skip as passing. Document network/provider limits and actual results outside the sealed plan. This covers public auth only, not the existing signed-in cross-browser inventory task. Separate independent verification is not selected.",
+        "done": "The registered workload executes the real public Clerk widgets at all three narrow widths and short heights, detecting horizontal overflow or unreachable sign-in/sign-up controls with explicit unavailable-setup failures.",
+        "why": "The registered validate:count-entry workload recursively discovers browser tests in the Pipeyard UI tests root, alongside workspace typechecks and builds.",
+        "regressionGuard": {
+          "form": "self-satisfying",
+          "classification": [
+            "pure-test-only"
+          ],
+          "rationale": "Add real public hosted-widget layout checks without modifying production UI or authentication behavior.",
+          "testLocation": "artifacts/pipeyard-count/tests/hosted-auth-layout.test.mjs (planned)",
+          "case": "Real sign-in and sign-up widgets at 320/360/390px widths and short heights",
+          "assertion": "Assert no document horizontal overflow and primary provider/continue/submit and route-link controls can scroll into the visible viewport; absent real-provider setup fails clearly."
+        },
+        "baselineDeclarations": [
+          "none-known"
+        ]
+      },
+      "changedAt": "2026-10-23T02:13:49.139Z"
+    }
+  ],
+  "latestCompletionState": "INCOMPLETE",
+  "runs": [],
+  "sealSha256": "2643e657b7babcac8495cfdd45e54946f0d39d1895507060682edd32d1306830"
+}

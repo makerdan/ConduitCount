@@ -1,0 +1,23 @@
+{
+  "taskId": "b1bdc348-4204-451e-87c4-d3ceeed3ebf3",
+  "planRevision": 1,
+  "planPath": "docs/validation/failure-gate/plans/b1bdc348-4204-451e-87c4-d3ceeed3ebf3.md",
+  "planSha256": "3b11f984630ec64d49f003454e98abc2f93e437e477b341360baa4a7f3b8bdda",
+  "skillRevision": "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52",
+  "tier": "test-standard-plus",
+  "workloadDefinition": "package.json#scripts.validate:count-entry",
+  "command": [
+    "pnpm",
+    "run",
+    "validate:count-entry"
+  ],
+  "startedAt": "2026-10-23T02:06:17.919Z",
+  "durationMs": 35639,
+  "exitCode": 1,
+  "outcome": "FAILED",
+  "completionState": "FAIL",
+  "message": "Bound workload exited with code 1.",
+  "executed": true,
+  "cleanupConfirmed": true,
+  "finishedAt": "2026-10-23T02:06:53.562Z"
+}

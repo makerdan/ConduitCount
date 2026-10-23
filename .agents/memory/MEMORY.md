@@ -6,3 +6,5 @@
 - [Port Authority host admission](port-authority-host-admission.md) — healthy development workflows do not override production markers on the task host.
 - [Nested Node test context](nested-node-test-context.md) — inherited child test context can make subprocess test sentinels falsely succeed.
 - [Node filesystem monitoring](node-filesystem-monitoring.md) — Node permission mode disables fsync; storage-boundary fixtures must preserve real synchronization.
+- [Filtered-header overlays](filtered-header-overlays.md) — viewport overlays must escape filtered header ancestors; height limits alone do not keep them on screen.
+- [Follow-up proposal limits](follow-up-proposal-limits.md) — full sealed follow-up descriptions must fit a 4,000-character host field; budget for metadata before provisioning.

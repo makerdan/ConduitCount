@@ -47,7 +47,7 @@ export function CatalogItemCard({
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-x-5 gap-y-2 border-y border-[#ebe8df] py-3 text-xs sm:border-y-0 sm:border-l sm:py-1 sm:pl-5">
+        <div className="min-w-0 grid grid-cols-2 gap-x-5 gap-y-2 border-y border-[#ebe8df] py-3 text-xs sm:flex-1 sm:border-y-0 sm:border-l sm:py-1 sm:pl-5">
           <div>
             <span className="block text-[#7d857e]">Length</span>
             <span className="mono mt-1 inline-block font-semibold">
