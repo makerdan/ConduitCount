@@ -10,8 +10,12 @@ import {
   validateCountEntryForm,
 } from "../src/lib/count-entry.ts";
 import {
+  addSuppliedCatalogBatch,
+  filterAvailableSuppliedItems,
   filterCatalogItems,
   groupSuppliedCatalogByVendor,
+  suppliedCatalogKey,
+  toggleSuppliedCatalogSelection,
 } from "../src/lib/supplied-catalog.ts";
 
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
@@ -122,7 +126,7 @@ test("a session can add a second supplied item while retaining the first saved c
   assert.match(sessionPage, /data-testid="button-add-supplied-item"/);
   assert.match(sessionPage, /detail\.data\.status === 'in_progress' && <Button type="button" variant="outline" onClick=\{openSuppliedPicker\}/);
   assert.match(sessionPage, /const availableSuppliedItems = useMemo/);
-  assert.match(sessionPage, /existingKeys\.has\(`\$\{entry\.vendor\}\\u0000\$\{entry\.sku\}`\)/);
+  assert.match(sessionPage, /filterAvailableSuppliedItems\(suppliedQuery\.data \?\? \[\], items\)/);
 
   const addSuppliedItem = sessionPage.match(/const countSuppliedItem =[\s\S]*?const openSuppliedPicker/)?.[0];
   assert.ok(addSuppliedItem, "the explicit supplied-item action is wired");
@@ -159,6 +163,56 @@ test("custom item is saved explicitly and returns selected in the count session"
   assert.match(sessionPage, /const requestedSelectItemId = new URLSearchParams\(window\.location\.search\)\.get\('selectItem'\)/);
   assert.match(sessionPage, /const requestedItem = itemsQuery\.data\.find\(item => item\.id === requestedSelectItemId\)/);
   assert.match(sessionPage, /selectCatalogItem\(requestedItem\)/);
+});
+
+test("supplied chooser selections are explicit and batch addition continues after item failures", async () => {
+  const first = { vendor: "Acme", sku: "R-10" };
+  const second = { vendor: "North", sku: "EMT-20" };
+  const key = suppliedCatalogKey(first);
+  const secondKey = suppliedCatalogKey(second);
+  const selectedOnce = toggleSuppliedCatalogSelection(new Set(), key);
+  assert.deepEqual([...selectedOnce], [key]);
+  assert.deepEqual([...toggleSuppliedCatalogSelection(selectedOnce, secondKey)], [key, secondKey]);
+  assert.deepEqual([...toggleSuppliedCatalogSelection(selectedOnce, key)], []);
+  assert.match(suppliedChooser, /type="checkbox" checked=\{selectedSuppliedKeys\.has\(key\)\}/);
+  assert.match(suppliedChooser, /onChange=\{\(\) => setSelectedSuppliedKeys\(current => toggleSuppliedCatalogSelection\(current, key\)\)\}/);
+  assert.match(suppliedChooser, /onClick=\{addSelectedSuppliedItems\}/);
+  assert.match(suppliedChooser, /Add selected items/);
+  const checkbox = suppliedChooser.match(/<input type="checkbox"[\s\S]*?\/>/)?.[0];
+  assert.ok(checkbox, "a separate checkbox selects each supplied product");
+  assert.doesNotMatch(checkbox, /countSuppliedItem|\.mutate|addSelectedSuppliedItems/);
+
+  const addBatch = sessionPage.match(/const addSelectedSuppliedItems =[\s\S]*?const openSuppliedPicker/)?.[0];
+  assert.ok(addBatch, "the explicit batch action is wired");
+  assert.match(addBatch, /addSuppliedCatalogBatch\(selectedEntries/);
+  assert.match(addBatch, /createItem\.mutateAsync/);
+  assert.match(addBatch, /setSelectedItemId\(batch\.added\[0\]\.result\.id\)/);
+  assert.match(addBatch, /setItemSearch\(''\)/);
+  assert.match(addBatch, /setPickerOpen\(false\)/);
+  assert.match(addBatch, /Added \$\{batch\.added\.length\} supplied item/);
+  assert.match(addBatch, /Could not add any of the/);
+  assert.match(addBatch, /Failed items remain selected/);
+  assert.match(addBatch, /setSelectedSuppliedKeys\(new Set\(failedKeys\)\)/);
+  assert.match(addBatch, /setSelectedSuppliedKeys\(new Set\(selectedEntries\.map\(suppliedCatalogKey\)\)\)/);
+  assert.doesNotMatch(addBatch, /setLines|setCount|saveCountLine/);
+
+  const existing = [{ vendor: "Acme", sku: "R-10" }];
+  const supplied = [first, { ...first }, second];
+  assert.deepEqual(filterAvailableSuppliedItems(supplied, []), [first, second], "duplicate vendor/SKU rows in supplied data appear once");
+  assert.deepEqual(filterAvailableSuppliedItems(supplied, existing), [second], "rows already in the yard are unavailable");
+
+  const duplicate = { vendor: "Acme", sku: "R-10 duplicate" };
+  const attempted = [];
+  const result = await addSuppliedCatalogBatch([duplicate, second, first], async entry => {
+    attempted.push(entry.sku);
+    if (entry === duplicate || entry === first) throw new Error("duplicate row");
+    return { id: `created-${entry.sku}` };
+  });
+  assert.deepEqual(attempted, ["R-10 duplicate", "EMT-20", "R-10"]);
+  assert.deepEqual(result.added.map(value => value.result.id), ["created-EMT-20"]);
+  assert.deepEqual(result.failed.map(value => value.entry.sku), ["R-10 duplicate", "R-10"]);
+  assert.equal(result.added[0].result.id, "created-EMT-20", "the first successful item is selected even when an earlier item fails");
+  assert.deepEqual(selectedOnce, new Set([key]), "selection state changes without adding an item");
 });
 
 test("count arithmetic adds damaged singles and excludes disabled or unselected bundles", () => {

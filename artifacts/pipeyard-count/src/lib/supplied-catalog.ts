@@ -20,6 +20,47 @@ export type CatalogItemGroup<T> = {
   items: T[];
 };
 
+export function suppliedCatalogKey(item: { vendor: string; sku: string }) {
+  return `${item.vendor}\u0000${item.sku}`;
+}
+
+export function filterAvailableSuppliedItems<T extends { vendor: string; sku: string }>(
+  entries: T[],
+  existingItems: Array<{ vendor: string; sku: string }>,
+) {
+  const existingKeys = new Set(existingItems.map(suppliedCatalogKey));
+  const seenKeys = new Set<string>();
+  return entries.filter(entry => {
+    const key = suppliedCatalogKey(entry);
+    if (existingKeys.has(key) || seenKeys.has(key)) return false;
+    seenKeys.add(key);
+    return true;
+  });
+}
+
+export function toggleSuppliedCatalogSelection(selectedKeys: Set<string>, key: string) {
+  const next = new Set(selectedKeys);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+export async function addSuppliedCatalogBatch<T, R>(
+  entries: T[],
+  addEntry: (entry: T) => Promise<R>,
+) {
+  const added: Array<{ entry: T; result: R }> = [];
+  const failed: Array<{ entry: T; error: unknown }> = [];
+  for (const entry of entries) {
+    try {
+      added.push({ entry, result: await addEntry(entry) });
+    } catch (error) {
+      failed.push({ entry, error });
+    }
+  }
+  return { added, failed };
+}
+
 const catalogTypeOrder = [
   'EMT',
   'Rigid conduit',

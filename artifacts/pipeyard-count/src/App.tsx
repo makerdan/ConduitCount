@@ -34,7 +34,11 @@ import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { AdminRouter } from './Admin';
-import { filterCatalogItems, groupSuppliedCatalogByVendor, suppliedEntryToCatalogInput } from '@/lib/supplied-catalog';
+import {
+  addSuppliedCatalogBatch, filterAvailableSuppliedItems, filterCatalogItems,
+  groupSuppliedCatalogByVendor, suppliedCatalogKey, suppliedEntryToCatalogInput,
+  toggleSuppliedCatalogSelection,
+} from '@/lib/supplied-catalog';
 import { calculateCountEntryPieces, countAfterBundleToggle, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -749,8 +753,10 @@ function SessionPage() {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [suppliedPickerOpen, setSuppliedPickerOpen] = useState(false);
-  const [pickerError, setPickerError] = useState('');
+  const [pickerFeedback, setPickerFeedback] = useState<{ kind: 'status' | 'error'; message: string } | null>(null);
   const [suppliedSearch, setSuppliedSearch] = useState('');
+  const [selectedSuppliedKeys, setSelectedSuppliedKeys] = useState<Set<string>>(() => new Set());
+  const [isAddingSuppliedBatch, setIsAddingSuppliedBatch] = useState(false);
   const [areaEditorOpen, setAreaEditorOpen] = useState(false);
   const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string }>>([]);
   const [areaEditorError, setAreaEditorError] = useState('');
@@ -787,12 +793,14 @@ function SessionPage() {
   const lines = detail.data?.lines ?? [];
   const locations = detail.data?.locations ?? [];
   const primaryLocation = locations.find(location => location.kind === 'primary');
-  const availableSuppliedItems = useMemo(() => {
-    const existingKeys = new Set(items.map(item => `${item.vendor}\u0000${item.sku}`));
-    return (suppliedQuery.data ?? []).filter(entry =>
-      !existingKeys.has(`${entry.vendor}\u0000${entry.sku}`),
-    );
-  }, [items, suppliedQuery.data]);
+  const availableSuppliedItems = useMemo(
+    () => filterAvailableSuppliedItems(suppliedQuery.data ?? [], items),
+    [items, suppliedQuery.data],
+  );
+  const selectedSuppliedItems = useMemo(
+    () => availableSuppliedItems.filter(entry => selectedSuppliedKeys.has(suppliedCatalogKey(entry))),
+    [availableSuppliedItems, selectedSuppliedKeys],
+  );
   const suppliedGroups = useMemo(
     () => groupSuppliedCatalogByVendor(filterCatalogItems(availableSuppliedItems, suppliedSearch)),
     [availableSuppliedItems, suppliedSearch],
@@ -813,7 +821,7 @@ function SessionPage() {
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
   const countedItems = new Set(lines.filter(line => line.totalPieces > 0).map(line => line.itemId)).size;
   const countSuppliedItem = (entry: NonNullable<typeof suppliedQuery.data>[number]) => {
-    setPickerError('');
+    setPickerFeedback(null);
     createItem.mutate({ data: suppliedEntryToCatalogInput(entry) }, {
       onSuccess: async created => {
         await Promise.all([
@@ -823,12 +831,61 @@ function SessionPage() {
         setSelectedItemId(created.id);
         setSuppliedPickerOpen(false);
       },
-      onError: () => setPickerError('That item could not be added to this count. Try again.'),
+      onError: () => setPickerFeedback({ kind: 'error', message: 'That item could not be added to this count. Try again.' }),
     });
   };
+  const addSelectedSuppliedItems = async () => {
+    const selectedEntries = selectedSuppliedItems;
+    if (!selectedEntries.length || isAddingSuppliedBatch || createItem.isPending) return;
+    setPickerFeedback(null);
+    setIsAddingSuppliedBatch(true);
+    try {
+      const batch = await addSuppliedCatalogBatch(selectedEntries, entry =>
+        createItem.mutateAsync({ data: suppliedEntryToCatalogInput(entry) }),
+      );
+      if (batch.added.length) {
+        setSelectedItemId(batch.added[0].result.id);
+        setItemSearch('');
+        setPickerOpen(false);
+        await Promise.all([
+          client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
+          client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() }),
+        ]);
+      }
+      const failedKeys = batch.failed.map(({ entry }) => suppliedCatalogKey(entry));
+      setSelectedSuppliedKeys(new Set(failedKeys));
+      const failedNames = batch.failed.map(({ entry }) => `${entry.vendor} ${entry.sku}`).join(', ');
+      if (!batch.failed.length) {
+        const firstAdded = batch.added[0].entry;
+        setPickerFeedback({
+          kind: 'status',
+          message: `Added ${batch.added.length} supplied item${batch.added.length === 1 ? '' : 's'}. ${firstAdded.vendor} ${firstAdded.sku} is selected for counting.`,
+        });
+      } else if (batch.added.length) {
+        setPickerFeedback({
+          kind: 'error',
+          message: `Added ${batch.added.length} of ${selectedEntries.length} supplied items. Could not add: ${failedNames}. Failed items remain selected.`,
+        });
+      } else {
+        setPickerFeedback({
+          kind: 'error',
+          message: `Could not add any of the ${selectedEntries.length} selected supplied items: ${failedNames}. Your selections remain available to retry.`,
+        });
+        setSelectedSuppliedKeys(new Set(selectedEntries.map(suppliedCatalogKey)));
+      }
+    } catch {
+      setPickerFeedback({
+        kind: 'error',
+        message: 'The supplied items were added, but the catalog could not be refreshed. Close and reopen this chooser to check the results.',
+      });
+    } finally {
+      setIsAddingSuppliedBatch(false);
+    }
+  };
   const openSuppliedPicker = () => {
-    setPickerError('');
+    setPickerFeedback(null);
     setSuppliedSearch('');
+    setSelectedSuppliedKeys(new Set());
     setSuppliedPickerOpen(true);
   };
   const locationIndex = Math.max(0, locations.findIndex(location => location.id === activeLocation?.id));
@@ -1000,8 +1057,8 @@ function SessionPage() {
           return <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} unitLengthOverride={existingLine?.unitLengthSnapshot ?? undefined} existing={existingLine} sessionId={id} draftLifecycle={draftLifecycle} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} readOnly={detail.data?.status === 'completed'}/>;
         })}</div> : <p className="rounded-xl border border-dashed border-[#c9c6bb] bg-[#fbfaf6] px-4 py-6 text-sm text-[#69736d]">Select a catalog item above to enter or review its count.</p>}
       </>}
-      {suppliedPickerOpen && <Modal title={items.length ? 'Add another supplied item' : 'Count your first item'} close={() => { if (!createItem.isPending) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
-        <p className="mb-4 text-sm leading-6 text-[#69736d]">{items.length ? 'Choose another item from the supplied catalog. It will be added to this yard and selected for counting.' : 'Choose an item from the supplied catalog. It will be added to this yard and appear below as a count card.'}</p>
+      {suppliedPickerOpen && <Modal title={items.length ? 'Add supplied items' : 'Choose supplied items to count'} close={() => { if (!createItem.isPending && !isAddingSuppliedBatch) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
+        <p className="mb-4 text-sm leading-6 text-[#69736d]">Select one or more supplied items, then use the separate add action. You can also add a single item from its row.</p>
         <div className="mb-4">
           <label htmlFor="supplied-item-search" className="mb-1.5 block text-xs font-bold text-[#59655e]">Search supplied items</label>
           <div className="relative">
@@ -1016,13 +1073,29 @@ function SessionPage() {
             {suppliedGroups.length === 0 ? <div className="py-6 text-center"><p className="text-sm text-[#69736d]" role="status">{availableSuppliedItems.length ? `No supplied items match “${suppliedSearch.trim()}”.` : suppliedQuery.data?.length ? 'All supplied items are already in your catalog.' : 'No supplied items are available yet.'}</p><Button type="button" onClick={() => setLocation(`/catalog?returnTo=${encodeURIComponent(id)}`)} className="mt-3 bg-[#315e45] text-white" data-testid="button-add-custom-first-item"><Plus size={16}/>Add a custom item</Button></div> :
               suppliedGroups.map(group => <section key={group.vendor} aria-label={`${group.vendor} items`}>
                 <h3 className="sticky top-0 z-10 border-b border-[#e2dfd5] bg-[#fbfaf6] py-2 text-sm font-bold">{group.vendor}</h3>
-                <ul className="divide-y divide-[#ece9e1]">{group.items.map(entry => <li key={`${entry.vendor}-${entry.sku}`} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0"><p className="mono text-sm font-semibold">{entry.sku} <span className="font-sans font-normal text-[#7b837c]">· {entry.unitLength} ft</span></p><p className="mt-1 text-sm text-[#59655e]">{entry.description}</p></div>
-                  <Button type="button" onClick={() => countSuppliedItem(entry)} disabled={createItem.isPending} className="shrink-0 bg-[#315e45] text-white" data-testid={items.length ? `button-add-supplied-item-${entry.sku}` : `button-count-first-item-${entry.sku}`}>{createItem.isPending ? 'Adding…' : items.length ? 'Add to count' : 'Count your first item'}</Button>
-                </li>)}</ul>
+                  <ul className="divide-y divide-[#ece9e1]">{group.items.map(entry => {
+                    const key = suppliedCatalogKey(entry);
+                    return <li key={key} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                   <div className="flex min-w-0 items-start gap-3">
+                     <input type="checkbox" checked={selectedSuppliedKeys.has(key)} disabled={createItem.isPending || isAddingSuppliedBatch}
+                       onChange={() => setSelectedSuppliedKeys(current => toggleSuppliedCatalogSelection(current, key))}
+                       aria-label={`Select ${entry.vendor} ${entry.sku} for batch addition`}
+                       className="mt-1 h-4 w-4 shrink-0 accent-[#315e45]" data-testid={`checkbox-supplied-item-${entry.sku}`}/>
+                     <div className="min-w-0"><p className="mono text-sm font-semibold">{entry.sku} <span className="font-sans font-normal text-[#7b837c]">· {entry.unitLength} ft</span></p><p className="mt-1 text-sm text-[#59655e]">{entry.description}</p></div>
+                   </div>
+                   <Button type="button" onClick={() => countSuppliedItem(entry)} disabled={createItem.isPending || isAddingSuppliedBatch} className="shrink-0 bg-[#315e45] text-white" data-testid={items.length ? `button-add-supplied-item-${entry.sku}` : `button-count-first-item-${entry.sku}`}>{createItem.isPending ? 'Adding…' : items.length ? 'Add to count' : 'Count your first item'}</Button>
+                 </li>;
+                  })}</ul>
               </section>)}
           </div>}
-        {pickerError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{pickerError}</p>}
+        {pickerFeedback && <p className={cx('mt-3 text-sm', pickerFeedback.kind === 'error' ? 'text-[#9b3d33]' : 'text-[#315e45]')} role={pickerFeedback.kind === 'error' ? 'alert' : 'status'}>{pickerFeedback.message}</p>}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e1d8] pt-4">
+          <p className="text-xs text-[#69736d]" role="status">{selectedSuppliedItems.length} selected</p>
+          <Button type="button" onClick={addSelectedSuppliedItems} disabled={!selectedSuppliedItems.length || createItem.isPending || isAddingSuppliedBatch}
+            className="bg-[#315e45] text-white" data-testid="button-add-selected-supplied-items">
+            {isAddingSuppliedBatch ? 'Adding selected items…' : `Add selected items${selectedSuppliedItems.length ? ` (${selectedSuppliedItems.length})` : ''}`}
+          </Button>
+        </div>
       </Modal>}
       <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)} · Combined: {fmt(totalPieces)} pieces · {fmt(totalFeet)} ft</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Location','Vendor','SKU','Description','Length (ft)','Singles','Bundles','Bundle size','Other loose pieces','Lifts','Damaged singles','Entry note','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
     </>}
