@@ -8,10 +8,17 @@ import {
   searchCountCatalogItems,
   validateCountEntryForm,
 } from "../src/lib/count-entry.ts";
+import {
+  filterCatalogItems,
+  groupSuppliedCatalogByVendor,
+} from "../src/lib/supplied-catalog.ts";
 
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../src/Admin.tsx", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+const suppliedChooserStart = app.indexOf('{suppliedPickerOpen && <Modal');
+const suppliedChooserEnd = app.indexOf('<div className="print-area mt-8', suppliedChooserStart);
+const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
 
 test("catalog search matches vendor, SKU, and description without creating selections", () => {
   const items = [
@@ -28,6 +35,39 @@ test("catalog search matches vendor, SKU, and description without creating selec
   assert.match(app, /selectCatalogItem\(item\)/);
   assert.match(app, /onKeyDown=\{event => \{/);
   assert.match(app, /onChange=\{event => \{setItemSearch\(event\.target\.value\)/);
+});
+
+test("first-item search filters supplied fields, preserves vendor groups, clears, and requires explicit selection", () => {
+  const entries = [
+    { vendor: "Acme", sku: "R-10", description: "Rigid conduit", expandedDescription: "Galvanized steel" },
+    { vendor: "North", sku: "EMT-20", description: "Electrical tubing", expandedDescription: "Thin wall" },
+    { vendor: "Acme", sku: "S-30", description: "Strut channel", expandedDescription: "Slotted steel" },
+  ];
+
+  assert.deepEqual(filterCatalogItems(entries, "acme"), [entries[0], entries[2]]);
+  assert.deepEqual(filterCatalogItems(entries, " EMT-20 "), [entries[1]]);
+  assert.deepEqual(filterCatalogItems(entries, "electrical tubing"), [entries[1]]);
+  assert.deepEqual(filterCatalogItems(entries, "missing item"), []);
+  assert.deepEqual(filterCatalogItems(entries, ""), entries);
+  assert.deepEqual(groupSuppliedCatalogByVendor(filterCatalogItems(entries, "acme")), [
+    { vendor: "Acme", items: [entries[0], entries[2]] },
+  ]);
+  assert.deepEqual(entries.map(entry => entry.sku), ["R-10", "EMT-20", "S-30"]);
+
+  assert.match(app, /groupSuppliedCatalogByVendor\(filterCatalogItems\(suppliedQuery\.data \?\? \[\], suppliedSearch\)\)/);
+  assert.match(suppliedChooser, /<label htmlFor="supplied-item-search"/);
+  assert.match(suppliedChooser, /onChange=\{event => setSuppliedSearch\(event\.target\.value\)\}/);
+  assert.match(suppliedChooser, /aria-label="Clear supplied item search"/);
+  assert.match(suppliedChooser, /onClick=\{\(\) => setSuppliedSearch\(''\)\}/);
+  assert.match(suppliedChooser, /No supplied items match/);
+  assert.match(suppliedChooser, /No supplied items are available yet/);
+  assert.match(suppliedChooser, /Loading supplied items/);
+  assert.match(suppliedChooser, /supplied catalog could not be loaded/);
+
+  const searchInput = suppliedChooser.match(/<input id="supplied-item-search"[\s\S]*?\/>/)?.[0];
+  assert.ok(searchInput, "the supplied item search input is present");
+  assert.doesNotMatch(searchInput, /countSuppliedItem|createItem|suppliedEntryToCatalogInput/);
+  assert.match(suppliedChooser, /<Button type="button" onClick=\{\(\) => countSuppliedItem\(entry\)\}/);
 });
 
 test("count arithmetic adds damaged singles and excludes disabled or unselected bundles", () => {
