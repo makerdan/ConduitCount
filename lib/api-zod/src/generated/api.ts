@@ -416,6 +416,17 @@ export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemL
 
 export const getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax = 20;
 
+export const getCountSessionForAccountResponseTwoLinesItemOneDamagedSinglesMin = 0;
+export const getCountSessionForAccountResponseTwoLinesItemOneDamagedSinglesMax = 1000000;
+
+export const getCountSessionForAccountResponseTwoLinesItemOneEntryNoteMax = 5000;
+
+export const getCountSessionForAccountResponseTwoLinesItemOneEntryPhotosItemMax = 2048;
+
+export const getCountSessionForAccountResponseTwoLinesItemOneEntryPhotosMax = 12;
+
+export const getCountSessionForAccountResponseTwoLinesItemTwoUnitLengthSnapshotMin = 0;
+
 export const getCountSessionForAccountResponseTwoLocationsItemPositionMin = 0;
 
 
@@ -438,7 +449,10 @@ export const GetCountSessionForAccountResponse = zod.object({
   "overstockLifts": zod.array(zod.object({
   "piecesPerLift": zod.number().int().min(1).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemPiecesPerLiftMax),
   "liftCount": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemLiftCountMin).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsItemLiftCountMax)
-})).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax)
+})).max(getCountSessionForAccountResponseTwoLinesItemOneOverstockLiftsMax),
+  "damagedSingles": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOneDamagedSinglesMin).max(getCountSessionForAccountResponseTwoLinesItemOneDamagedSinglesMax),
+  "entryNote": zod.string().max(getCountSessionForAccountResponseTwoLinesItemOneEntryNoteMax),
+  "entryPhotos": zod.array(zod.string().min(1).max(getCountSessionForAccountResponseTwoLinesItemOneEntryPhotosItemMax)).max(getCountSessionForAccountResponseTwoLinesItemOneEntryPhotosMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
   "locationId": zod.string().uuid().nullable(),
@@ -446,6 +460,7 @@ export const GetCountSessionForAccountResponse = zod.object({
   "locationKind": zod.enum(['area', 'primary']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
+  "unitLengthSnapshot": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemTwoUnitLengthSnapshotMin).nullable(),
   "updatedAt": zod.coerce.date()
 }))),
   "locations": zod.array(zod.object({
@@ -540,6 +555,15 @@ export const saveCountLineForAccountBodyOverstockLiftsItemLiftCountMax = 1000000
 
 export const saveCountLineForAccountBodyOverstockLiftsMax = 20;
 
+export const saveCountLineForAccountBodyDamagedSinglesMin = 0;
+export const saveCountLineForAccountBodyDamagedSinglesMax = 1000000;
+
+export const saveCountLineForAccountBodyEntryNoteMax = 5000;
+
+export const saveCountLineForAccountBodyEntryPhotosItemMax = 2048;
+
+export const saveCountLineForAccountBodyEntryPhotosMax = 12;
+
 
 
 export const SaveCountLineForAccountBody = zod.object({
@@ -550,7 +574,10 @@ export const SaveCountLineForAccountBody = zod.object({
   "overstockLifts": zod.array(zod.object({
   "piecesPerLift": zod.number().int().min(1).max(saveCountLineForAccountBodyOverstockLiftsItemPiecesPerLiftMax),
   "liftCount": zod.number().int().min(saveCountLineForAccountBodyOverstockLiftsItemLiftCountMin).max(saveCountLineForAccountBodyOverstockLiftsItemLiftCountMax)
-})).max(saveCountLineForAccountBodyOverstockLiftsMax)
+})).max(saveCountLineForAccountBodyOverstockLiftsMax),
+  "damagedSingles": zod.number().int().min(saveCountLineForAccountBodyDamagedSinglesMin).max(saveCountLineForAccountBodyDamagedSinglesMax),
+  "entryNote": zod.string().max(saveCountLineForAccountBodyEntryNoteMax),
+  "entryPhotos": zod.array(zod.string().min(1).max(saveCountLineForAccountBodyEntryPhotosItemMax)).max(saveCountLineForAccountBodyEntryPhotosMax)
 })
 
 export const saveCountLineForAccountResponseOnePrimarySinglesMin = 0;
@@ -569,6 +596,17 @@ export const saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax = 
 
 export const saveCountLineForAccountResponseOneOverstockLiftsMax = 20;
 
+export const saveCountLineForAccountResponseOneDamagedSinglesMin = 0;
+export const saveCountLineForAccountResponseOneDamagedSinglesMax = 1000000;
+
+export const saveCountLineForAccountResponseOneEntryNoteMax = 5000;
+
+export const saveCountLineForAccountResponseOneEntryPhotosItemMax = 2048;
+
+export const saveCountLineForAccountResponseOneEntryPhotosMax = 12;
+
+export const saveCountLineForAccountResponseTwoUnitLengthSnapshotMin = 0;
+
 
 
 export const SaveCountLineForAccountResponse = zod.object({
@@ -579,7 +617,10 @@ export const SaveCountLineForAccountResponse = zod.object({
   "overstockLifts": zod.array(zod.object({
   "piecesPerLift": zod.number().int().min(1).max(saveCountLineForAccountResponseOneOverstockLiftsItemPiecesPerLiftMax),
   "liftCount": zod.number().int().min(saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMin).max(saveCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax)
-})).max(saveCountLineForAccountResponseOneOverstockLiftsMax)
+})).max(saveCountLineForAccountResponseOneOverstockLiftsMax),
+  "damagedSingles": zod.number().int().min(saveCountLineForAccountResponseOneDamagedSinglesMin).max(saveCountLineForAccountResponseOneDamagedSinglesMax),
+  "entryNote": zod.string().max(saveCountLineForAccountResponseOneEntryNoteMax),
+  "entryPhotos": zod.array(zod.string().min(1).max(saveCountLineForAccountResponseOneEntryPhotosItemMax)).max(saveCountLineForAccountResponseOneEntryPhotosMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
   "locationId": zod.string().uuid().nullable(),
@@ -587,6 +628,7 @@ export const SaveCountLineForAccountResponse = zod.object({
   "locationKind": zod.enum(['area', 'primary']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
+  "unitLengthSnapshot": zod.number().int().min(saveCountLineForAccountResponseTwoUnitLengthSnapshotMin).nullable(),
   "updatedAt": zod.coerce.date()
 }))
 
@@ -635,6 +677,15 @@ export const saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMax =
 
 export const saveLocationCountLineForAccountBodyOverstockLiftsMax = 20;
 
+export const saveLocationCountLineForAccountBodyDamagedSinglesMin = 0;
+export const saveLocationCountLineForAccountBodyDamagedSinglesMax = 1000000;
+
+export const saveLocationCountLineForAccountBodyEntryNoteMax = 5000;
+
+export const saveLocationCountLineForAccountBodyEntryPhotosItemMax = 2048;
+
+export const saveLocationCountLineForAccountBodyEntryPhotosMax = 12;
+
 
 
 export const SaveLocationCountLineForAccountBody = zod.object({
@@ -645,7 +696,10 @@ export const SaveLocationCountLineForAccountBody = zod.object({
   "overstockLifts": zod.array(zod.object({
   "piecesPerLift": zod.number().int().min(1).max(saveLocationCountLineForAccountBodyOverstockLiftsItemPiecesPerLiftMax),
   "liftCount": zod.number().int().min(saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMin).max(saveLocationCountLineForAccountBodyOverstockLiftsItemLiftCountMax)
-})).max(saveLocationCountLineForAccountBodyOverstockLiftsMax)
+})).max(saveLocationCountLineForAccountBodyOverstockLiftsMax),
+  "damagedSingles": zod.number().int().min(saveLocationCountLineForAccountBodyDamagedSinglesMin).max(saveLocationCountLineForAccountBodyDamagedSinglesMax),
+  "entryNote": zod.string().max(saveLocationCountLineForAccountBodyEntryNoteMax),
+  "entryPhotos": zod.array(zod.string().min(1).max(saveLocationCountLineForAccountBodyEntryPhotosItemMax)).max(saveLocationCountLineForAccountBodyEntryPhotosMax)
 })
 
 export const saveLocationCountLineForAccountResponseOnePrimarySinglesMin = 0;
@@ -664,6 +718,17 @@ export const saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCou
 
 export const saveLocationCountLineForAccountResponseOneOverstockLiftsMax = 20;
 
+export const saveLocationCountLineForAccountResponseOneDamagedSinglesMin = 0;
+export const saveLocationCountLineForAccountResponseOneDamagedSinglesMax = 1000000;
+
+export const saveLocationCountLineForAccountResponseOneEntryNoteMax = 5000;
+
+export const saveLocationCountLineForAccountResponseOneEntryPhotosItemMax = 2048;
+
+export const saveLocationCountLineForAccountResponseOneEntryPhotosMax = 12;
+
+export const saveLocationCountLineForAccountResponseTwoUnitLengthSnapshotMin = 0;
+
 
 
 export const SaveLocationCountLineForAccountResponse = zod.object({
@@ -674,7 +739,10 @@ export const SaveLocationCountLineForAccountResponse = zod.object({
   "overstockLifts": zod.array(zod.object({
   "piecesPerLift": zod.number().int().min(1).max(saveLocationCountLineForAccountResponseOneOverstockLiftsItemPiecesPerLiftMax),
   "liftCount": zod.number().int().min(saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCountMin).max(saveLocationCountLineForAccountResponseOneOverstockLiftsItemLiftCountMax)
-})).max(saveLocationCountLineForAccountResponseOneOverstockLiftsMax)
+})).max(saveLocationCountLineForAccountResponseOneOverstockLiftsMax),
+  "damagedSingles": zod.number().int().min(saveLocationCountLineForAccountResponseOneDamagedSinglesMin).max(saveLocationCountLineForAccountResponseOneDamagedSinglesMax),
+  "entryNote": zod.string().max(saveLocationCountLineForAccountResponseOneEntryNoteMax),
+  "entryPhotos": zod.array(zod.string().min(1).max(saveLocationCountLineForAccountResponseOneEntryPhotosItemMax)).max(saveLocationCountLineForAccountResponseOneEntryPhotosMax)
 }).and(zod.object({
   "itemId": zod.string().uuid(),
   "locationId": zod.string().uuid().nullable(),
@@ -682,6 +750,7 @@ export const SaveLocationCountLineForAccountResponse = zod.object({
   "locationKind": zod.enum(['area', 'primary']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
+  "unitLengthSnapshot": zod.number().int().min(saveLocationCountLineForAccountResponseTwoUnitLengthSnapshotMin).nullable(),
   "updatedAt": zod.coerce.date()
 }))
 
@@ -755,7 +824,10 @@ export const requestImageUploadUrlBodySizeMax = 10485760;
 export const RequestImageUploadUrlBody = zod.object({
   "name": zod.string().min(1).max(requestImageUploadUrlBodyNameMax),
   "size": zod.number().int().min(1).max(requestImageUploadUrlBodySizeMax),
-  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp'])
+  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp']),
+  "sessionId": zod.string().uuid().optional(),
+  "locationId": zod.string().uuid().nullish(),
+  "itemId": zod.string().uuid().optional()
 })
 
 export const RequestImageUploadUrlResponse = zod.object({

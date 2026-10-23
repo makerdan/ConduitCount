@@ -8,10 +8,19 @@ export type PrivateCopyCatalogItem = {
 export type PrivateCopyCountLine = {
   sessionId: string;
   itemId: string;
+  entryPhotos?: string[];
 };
 
-export function uniquePrivatePhotoPaths(items: PrivateCopyCatalogItem[]): string[] {
-  return [...new Set(items.flatMap((item) => item.images))];
+export function uniquePrivatePhotoPaths(
+  items: PrivateCopyCatalogItem[],
+  lines: Pick<PrivateCopyCountLine, "entryPhotos">[] = [],
+): string[] {
+  return [
+    ...new Set([
+      ...items.flatMap((item) => item.images),
+      ...lines.flatMap((line) => line.entryPhotos ?? []),
+    ]),
+  ];
 }
 
 export function findPrivateCatalogConflicts(

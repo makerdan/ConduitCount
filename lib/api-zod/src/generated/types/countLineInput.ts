@@ -27,4 +27,17 @@ export interface CountLineInput {
   overstockSingles: number;
   /** @maxItems 20 */
   overstockLifts: LiftCount[];
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  damagedSingles: number;
+  /** @maxLength 5000 */
+  entryNote: string;
+  /**
+     * @maxItems 12
+     * @items.minLength 1
+     * @items.maxLength 2048
+     */
+  entryPhotos: string[];
 }

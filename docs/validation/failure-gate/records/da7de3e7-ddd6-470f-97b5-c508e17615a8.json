@@ -114,7 +114,15 @@
     "baselineDeclarations": []
   },
   "amendmentHistory": [],
-  "latestCompletionState": "INCOMPLETE",
-  "runs": [],
+  "latestCompletionState": "PASS",
+  "runs": [
+    {
+      "evidencePath": "docs/validation/failure-gate/evidence/da7de3e7-ddd6-470f-97b5-c508e17615a8/1792720423718-5f5d2f59-bfc4-4a05-a4b0-522c4ae91ce3.json",
+      "revision": 1,
+      "completionState": "PASS",
+      "tier": "test-standard-plus",
+      "fixtureOnly": false
+    }
+  ],
   "sealSha256": "aea4f50713121b48ae3962bd0c3bc3d678e08f5998761b634ac6c93f1ba91565"
 }

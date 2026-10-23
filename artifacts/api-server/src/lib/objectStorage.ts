@@ -9,6 +9,9 @@ import {
   ObjectPermission,
   setObjectAclPolicy,
 } from './objectAcl';
+import {
+  uploadedImageMatchesContent,
+} from './countEntryAttachments';
 
 const REPLIT_SIDECAR_ENDPOINT = 'http://127.0.0.1:1106';
 
@@ -157,6 +160,24 @@ export class ObjectStorageService {
       throw new ObjectNotFoundError();
     }
     return objectFile;
+  }
+
+  async verifyUploadedImage(
+    objectPath: string,
+    expectedSize: number,
+    expectedContentType: string,
+  ): Promise<boolean> {
+    try {
+      const file = await this.getObjectEntityFile(objectPath);
+      const [metadata] = await file.getMetadata();
+      const size = Number(metadata.size);
+      if (metadata.contentType !== expectedContentType) return false;
+      const [header] = await file.download({ start: 0, end: 11 });
+      return uploadedImageMatchesContent(expectedSize, expectedContentType, size, header);
+    } catch (error) {
+      if (error instanceof ObjectNotFoundError) return false;
+      throw error;
+    }
   }
 
   async copyObjectEntity(objectPath: string): Promise<string> {

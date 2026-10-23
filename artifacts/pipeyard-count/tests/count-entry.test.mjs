@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
+import {
+  calculateCountEntryPieces,
+  countAfterBundleToggle,
+  searchCountCatalogItems,
+  validateCountEntryForm,
+} from "../src/lib/count-entry.ts";
+
+const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+const admin = readFileSync(new URL("../src/Admin.tsx", import.meta.url), "utf8");
+const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+
+test("catalog search matches vendor, SKU, and description without creating selections", () => {
+  const items = [
+    { id: "a", vendor: "Acme", sku: "R-10", description: "Rigid conduit" },
+    { id: "b", vendor: "North", sku: "EMT-20", description: "Electrical tubing" },
+  ];
+  assert.deepEqual(searchCountCatalogItems(items, "acme"), [items[0]]);
+  assert.deepEqual(searchCountCatalogItems(items, " EMT-20 "), [items[1]]);
+  assert.deepEqual(searchCountCatalogItems(items, "tubing"), [items[1]]);
+  assert.deepEqual(searchCountCatalogItems(items, "no match"), []);
+  assert.deepEqual(searchCountCatalogItems(items, ""), items);
+  assert.match(app, /role="combobox"/);
+  assert.match(app, /role="option"/);
+  assert.match(app, /selectCatalogItem\(item\)/);
+  assert.match(app, /onKeyDown=\{event => \{/);
+  assert.match(app, /onChange=\{event => \{setItemSearch\(event\.target\.value\)/);
+});
+
+test("count arithmetic adds damaged singles and excludes disabled or unselected bundles", () => {
+  const line = {
+    primarySingles: 2,
+    primaryBundleCount: 3,
+    primaryBundleSize: 5,
+    overstockSingles: 4,
+    overstockLifts: [{ piecesPerLift: 20, liftCount: 2 }],
+    damagedSingles: 6,
+  };
+  assert.equal(calculateCountEntryPieces(line, true, true), 67);
+  assert.equal(calculateCountEntryPieces(line, false, true), 52);
+  assert.equal(calculateCountEntryPieces(line, true, false), 52);
+  assert.equal(countAfterBundleToggle(false, 3), 0);
+  assert.equal(countAfterBundleToggle(true, 3), 3);
+  assert.match(
+    validateCountEntryForm({ primarySingles: "1000001" }, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [], photosReady: true }),
+    /whole-number counts from 0 to 1,000,000/,
+  );
+});
+
+test("blank required quantities and incomplete photo or bundle state block saves explicitly", () => {
+  assert.match(
+    validateCountEntryForm({}, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [], photosReady: true }),
+    /primary-location piece count/,
+  );
+  assert.match(
+    validateCountEntryForm({ primarySingles: "0" }, { bundlesEnabled: true, bundleSizeChosen: false, liftSizes: [], photosReady: true }),
+    /bundle size/,
+  );
+  assert.match(
+    validateCountEntryForm({ primarySingles: "0" }, { bundlesEnabled: true, bundleSizeChosen: true, liftSizes: [], photosReady: true }),
+    /bundle count/,
+  );
+  assert.match(
+    validateCountEntryForm({ primarySingles: "0" }, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [50], photosReady: true }),
+    /lift quantity/,
+  );
+  assert.match(
+    validateCountEntryForm({}, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [], photosReady: false }),
+    /photo that has not finished/,
+  );
+  assert.equal(
+    validateCountEntryForm({ primarySingles: "0", "lift-50": "0" }, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [50], photosReady: true }),
+    null,
+  );
+  assert.equal(hasUnsavedCountEntryDraft(false, "", 0), false);
+  assert.equal(hasUnsavedCountEntryDraft(true, "", 0), true);
+  assert.equal(hasUnsavedCountEntryDraft(false, "50", 0), true);
+  assert.equal(hasUnsavedCountEntryDraft(false, "", 1), true);
+});
+
+test("count form keeps the required section order, collapsed metadata controls, and explicit stats toggle", () => {
+  const labels = [">Primary Location</h4>", ">Other Loose Pieces</h4>", ">Overstock Lift Counts</h4>", ">Damaged</h4>"];
+  const positions = labels.map(label => app.indexOf(label));
+  assert.ok(positions.every(position => position >= 0));
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+  assert.match(app, /const \[noteOpen, setNoteOpen\] = useState\(false\)/);
+  assert.match(app, /const \[photosOpen, setPhotosOpen\] = useState\(false\)/);
+  assert.match(app, /Show stats/);
+  assert.match(app, /Hide stats/);
+  assert.doesNotMatch(app, />Total footage</);
+  assert.match(app, /Save to attach the uploaded photos/);
+  assert.match(app, /text-\[1\.75rem\] font-bold/);
+  assert.match(app, /line\?\.unitLengthSnapshot \?\? item\.unitLength/);
+  assert.match(app, /unitLengthOverride=\{existingLine\?\.unitLengthSnapshot/);
+});
+
+test("new catalog and count-entry forms start empty while saved numeric values are restored", () => {
+  assert.match(app, /unitLength: ''/);
+  assert.match(admin, /unitLength: ''/);
+  assert.match(app, /primarySingles: String\(line\.primarySingles\)/);
+  assert.match(app, /fields: existing \? fieldsForLine\(line\) : \{\}/);
+  assert.match(app, /value=\{draft\.fields\.primarySingles \?\? ''\}/);
+});
+
+test("entry photos report upload progress and numeric inputs suppress browser spinners", () => {
+  assert.match(app, /role="progressbar"/);
+  assert.match(app, /Upload failed\. Retry or remove this file before saving\./);
+  assert.match(app, /putEntryPhoto\(result\.uploadURL, file/);
+  assert.match(styles, /input\[type=number\]::-webkit-inner-spin-button/);
+  assert.match(styles, /input\[type=number\]\s*\{\s*appearance:textfield;\s*-moz-appearance:textfield;/);
+  assert.match(app, /text-\[1\.75rem\] font-bold/);
+});

@@ -3,6 +3,7 @@ export type CountLineValues = {
   primaryBundleCount: number;
   primaryBundleSize: number;
   overstockSingles: number;
+  damagedSingles?: number;
   overstockLifts: Array<{
     piecesPerLift: number;
     liftCount: number;
@@ -35,6 +36,7 @@ export function calculateCountLineTotals(
     line.primarySingles +
     line.primaryBundleCount * line.primaryBundleSize +
     line.overstockSingles +
+    (line.damagedSingles ?? 0) +
     line.overstockLifts.reduce(
       (total, lift) => total + lift.piecesPerLift * lift.liftCount,
       0,

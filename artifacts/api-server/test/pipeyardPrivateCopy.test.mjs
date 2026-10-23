@@ -67,3 +67,24 @@ test("photos are copied once per unique source path and every item reference is 
   ]);
   assert.throws(() => remapPrivatePhotoPaths(["/objects/missing"], copiedPaths), /was not copied/);
 });
+
+test("entry photos share the deduplicated private-copy path map with catalog photos", () => {
+  const items = [
+    { id: "first", vendor: "Acme", sku: "P-1", images: ["/objects/shared", "/objects/catalog"] },
+  ];
+  const lines = [
+    { sessionId: "session-1", itemId: "first", entryPhotos: ["/objects/shared", "/objects/entry"] },
+  ];
+  const paths = uniquePrivatePhotoPaths(items, lines);
+  const copiedPaths = new Map([
+    ["/objects/shared", "/objects/uploads/copied-shared"],
+    ["/objects/catalog", "/objects/uploads/copied-catalog"],
+    ["/objects/entry", "/objects/uploads/copied-entry"],
+  ]);
+
+  assert.deepEqual(paths, ["/objects/shared", "/objects/catalog", "/objects/entry"]);
+  assert.deepEqual(remapPrivatePhotoPaths(lines[0].entryPhotos, copiedPaths), [
+    "/objects/uploads/copied-shared",
+    "/objects/uploads/copied-entry",
+  ]);
+});

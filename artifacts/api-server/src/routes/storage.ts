@@ -5,7 +5,13 @@ import {
   RequestImageUploadUrlBody,
   RequestImageUploadUrlResponse,
 } from "@workspace/api-zod";
-import { db, imageUploadsTable } from "@workspace/db";
+import {
+  countLocationsTable,
+  countSessionsTable,
+  db,
+  imageUploadsTable,
+  yardItemsTable,
+} from "@workspace/db";
 import { yardWorkspaceMembersTable } from "@workspace/db";
 import {
   ObjectNotFoundError,
@@ -38,6 +44,24 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
     ? null
     : req.get("x-workspace-id") ??
       (typeof req.query.workspaceId === "string" ? req.query.workspaceId : null);
+  const hasEntryScope =
+    parsed.data.sessionId !== undefined ||
+    parsed.data.itemId !== undefined ||
+    Object.hasOwn(parsed.data, "locationId");
+  let entrySessionId: string | null = null;
+  let entryItemId: string | null = null;
+  let entryLocationId: string | null = null;
+  if (
+    hasEntryScope &&
+    (!parsed.data.sessionId ||
+      !parsed.data.itemId ||
+      !Object.hasOwn(parsed.data, "locationId"))
+  ) {
+    res.status(400).json({
+      error: "Count-entry uploads require a session, item, and explicit location scope",
+    });
+    return;
+  }
   if (workspaceId) {
     if (!UUID_PATTERN.test(workspaceId)) {
       res.status(404).json({ error: "Workspace not found" });
@@ -58,6 +82,71 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
       return;
     }
   }
+  if (hasEntryScope) {
+    const [session] = await db
+      .select()
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, parsed.data.sessionId!))
+      .limit(1);
+    const sessionMatchesScope = Boolean(
+      session &&
+        (workspaceId
+          ? session.workspaceId === workspaceId
+          : session.workspaceId === null && session.userId === userId),
+    );
+    if (!session || !sessionMatchesScope) {
+      res.status(404).json({ error: "Count session not found" });
+      return;
+    }
+    if (session.status !== "in_progress") {
+      res.status(409).json({ error: "Completed count sessions are read-only" });
+      return;
+    }
+    const [item] = await db
+      .select({ id: yardItemsTable.id, workspaceId: yardItemsTable.workspaceId, userId: yardItemsTable.userId })
+      .from(yardItemsTable)
+      .where(eq(yardItemsTable.id, parsed.data.itemId!))
+      .limit(1);
+    const itemMatchesScope = Boolean(
+      item &&
+        (workspaceId
+          ? item.workspaceId === workspaceId
+          : item.workspaceId === null && item.userId === userId),
+    );
+    if (!item || !itemMatchesScope) {
+      res.status(404).json({ error: "Catalog item not found" });
+      return;
+    }
+    if (parsed.data.locationId) {
+      const [location] = await db
+        .select({ id: countLocationsTable.id })
+        .from(countLocationsTable)
+        .where(
+          and(
+            eq(countLocationsTable.id, parsed.data.locationId),
+            eq(countLocationsTable.sessionId, session.id),
+          ),
+        )
+        .limit(1);
+      if (!location) {
+        res.status(404).json({ error: "Session location not found" });
+        return;
+      }
+    } else {
+      const [location] = await db
+        .select({ id: countLocationsTable.id })
+        .from(countLocationsTable)
+        .where(eq(countLocationsTable.sessionId, session.id))
+        .limit(1);
+      if (location) {
+        res.status(400).json({ error: "Select a session location for this entry photo" });
+        return;
+      }
+    }
+    entrySessionId = session.id;
+    entryItemId = item.id;
+    entryLocationId = parsed.data.locationId ?? null;
+  }
   try {
     const uploadURL = await objectStorageService.getObjectEntityUploadURL();
     const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
@@ -65,6 +154,9 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
       objectPath,
       userId,
       workspaceId,
+      sessionId: entrySessionId,
+      locationId: entryLocationId,
+      itemId: entryItemId,
       name,
       size,
       contentType,

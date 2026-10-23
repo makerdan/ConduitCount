@@ -891,7 +891,7 @@ components:
         liftCount: { type: integer, minimum: 0, maximum: 1000000 }
     CountLineInput:
       type: object
-      required: [primarySingles, primaryBundleCount, primaryBundleSize, overstockSingles, overstockLifts]
+      required: [primarySingles, primaryBundleCount, primaryBundleSize, overstockSingles, overstockLifts, damagedSingles, entryNote, entryPhotos]
       properties:
         primarySingles: { type: integer, minimum: 0, maximum: 1000000 }
         primaryBundleCount: { type: integer, minimum: 0, maximum: 1000000 }
@@ -902,11 +902,18 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/LiftCount"
+        damagedSingles: { type: integer, minimum: 0, maximum: 1000000 }
+        entryNote: { type: string, maxLength: 5000 }
+        entryPhotos:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items: { type: string, minLength: 1, maxLength: 2048 }
     CountLine:
       allOf:
         - $ref: "#/components/schemas/CountLineInput"
         - type: object
-          required: [itemId, locationId, locationName, locationKind, totalPieces, totalLinearFeet, updatedAt]
+          required: [itemId, locationId, locationName, locationKind, totalPieces, totalLinearFeet, unitLengthSnapshot, updatedAt]
           properties:
             itemId: { type: string, format: uuid }
             locationId: { type: [string, "null"], format: uuid }
@@ -914,6 +921,7 @@ components:
             locationKind: { type: string, enum: [area, primary] }
             totalPieces: { type: integer }
             totalLinearFeet: { type: integer }
+            unitLengthSnapshot: { type: [integer, "null"], minimum: 0 }
             updatedAt: { type: string, format: date-time }
     CountLocation:
       type: object
@@ -955,6 +963,9 @@ components:
         name: { type: string, minLength: 1, maxLength: 255 }
         size: { type: integer, minimum: 1, maximum: 10485760 }
         contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        sessionId: { type: string, format: uuid }
+        locationId: { type: [string, "null"], format: uuid }
+        itemId: { type: string, format: uuid }
     ImageUploadUrl:
       type: object
       required: [uploadURL, objectPath]

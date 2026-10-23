@@ -86,6 +86,7 @@ import {
   searchPipeyardAccounts,
 } from "../lib/pipeyardAdmin";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { countEntryPhotosMatchScope } from "../lib/countEntryAttachments";
 import {
   findPrivateCatalogConflicts,
   remapPrivateCountLineReferences,
@@ -184,6 +185,58 @@ async function validateOwnedImages(scope: DataScope, imagePaths: string[]) {
   return imagePaths.every((path) => owned.has(path));
 }
 
+async function validateCountEntryPhotos(
+  scope: DataScope,
+  sessionId: string,
+  locationId: string | null,
+  itemId: string,
+  imagePaths: string[],
+  res: Response,
+): Promise<boolean> {
+  if (imagePaths.length === 0) return true;
+  const uploads = await db
+    .select({
+      objectPath: imageUploadsTable.objectPath,
+      userId: imageUploadsTable.userId,
+      workspaceId: imageUploadsTable.workspaceId,
+      sessionId: imageUploadsTable.sessionId,
+      locationId: imageUploadsTable.locationId,
+      itemId: imageUploadsTable.itemId,
+      contentType: imageUploadsTable.contentType,
+      size: imageUploadsTable.size,
+    })
+    .from(imageUploadsTable)
+    .where(inArray(imageUploadsTable.objectPath, imagePaths));
+  const entryScope = {
+    userId: scope.userId,
+    workspaceId: scope.workspaceId,
+    sessionId,
+    locationId,
+    itemId,
+  };
+  if (!countEntryPhotosMatchScope(imagePaths, uploads, entryScope)) {
+    res.status(403).json({
+      error: "One or more photos do not belong to this count entry",
+    });
+    return false;
+  }
+  for (const upload of uploads) {
+    if (
+      !(await objectStorageService.verifyUploadedImage(
+        upload.objectPath,
+        upload.size,
+        upload.contentType,
+      ))
+    ) {
+      res.status(400).json({
+        error: "One or more photos are missing or are not valid JPG, PNG, or WEBP images",
+      });
+      return false;
+    }
+  }
+  return true;
+}
+
 async function getWorkspaceRole(userId: string, workspaceId: string) {
   const [membership] = await db
     .select({ role: yardWorkspaceMembersTable.role })
@@ -253,8 +306,7 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
       .where(and(isNull(countSessionsTable.workspaceId), eq(countSessionsTable.userId, userId))),
   ]);
   const sessionIds = sessions.map((session) => session.id);
-  const photoPaths = [...new Set(items.flatMap((item) => item.images))];
-  const [lines, locations, uploads] = await Promise.all([
+  const [lines, locations] = await Promise.all([
     sessionIds.length > 0
       ? db
           .select()
@@ -267,18 +319,6 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
           .from(countLocationsTable)
           .where(inArray(countLocationsTable.sessionId, sessionIds))
       : Promise.resolve([] as typeof countLocationsTable.$inferSelect[]),
-    photoPaths.length > 0
-      ? db
-          .select()
-          .from(imageUploadsTable)
-          .where(
-            and(
-              isNull(imageUploadsTable.workspaceId),
-              eq(imageUploadsTable.userId, userId),
-              inArray(imageUploadsTable.objectPath, photoPaths),
-            ),
-          )
-      : Promise.resolve([] as typeof imageUploadsTable.$inferSelect[]),
   ]);
   const locationIds = locations.map((location) => location.id);
   const locationLines = locationIds.length > 0
@@ -286,6 +326,19 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
         .select()
         .from(countLocationLinesTable)
         .where(inArray(countLocationLinesTable.locationId, locationIds))
+    : [];
+  const photoPaths = uniquePrivatePhotoPaths(items, [...lines, ...locationLines]);
+  const uploads = photoPaths.length > 0
+    ? await db
+        .select()
+        .from(imageUploadsTable)
+        .where(
+          and(
+            isNull(imageUploadsTable.workspaceId),
+            eq(imageUploadsTable.userId, userId),
+            inArray(imageUploadsTable.objectPath, photoPaths),
+          ),
+        )
     : [];
   return { items, sessions, lines, locations, locationLines, uploads };
 }
@@ -866,7 +919,10 @@ router.post(
     }
 
     const snapshot = await loadPrivateYardSnapshot(userId);
-    const sourcePhotoPaths = uniquePrivatePhotoPaths(snapshot.items);
+    const sourcePhotoPaths = uniquePrivatePhotoPaths(snapshot.items, [
+      ...snapshot.lines,
+      ...snapshot.locationLines,
+    ]);
     const registeredPhotoPaths = new Set(snapshot.uploads.map((upload) => upload.objectPath));
     if (sourcePhotoPaths.some((path) => !registeredPhotoPaths.has(path))) {
       res.status(409).json({ error: "A private catalog photo is unavailable to copy." });
@@ -976,6 +1032,9 @@ router.post(
               primaryBundleSize: line.primaryBundleSize,
               overstockSingles: line.overstockSingles,
               overstockLifts: line.overstockLifts,
+              damagedSingles: line.damagedSingles,
+              entryNote: line.entryNote,
+              entryPhotos: remapPrivatePhotoPaths(line.entryPhotos, imagePaths),
               unitLengthSnapshot: line.unitLengthSnapshot,
               updatedAt: line.updatedAt,
             })),
@@ -999,6 +1058,9 @@ router.post(
               primaryBundleSize: line.primaryBundleSize,
               overstockSingles: line.overstockSingles,
               overstockLifts: line.overstockLifts,
+              damagedSingles: line.damagedSingles,
+              entryNote: line.entryNote,
+              entryPhotos: remapPrivatePhotoPaths(line.entryPhotos, imagePaths),
               unitLengthSnapshot: line.unitLengthSnapshot,
               updatedAt: line.updatedAt,
             };
@@ -1011,6 +1073,13 @@ router.post(
               objectPath: imagePaths.get(upload.objectPath)!,
               userId,
               workspaceId,
+              sessionId: upload.sessionId
+                ? sessionIds.get(upload.sessionId) ?? null
+                : null,
+              locationId: upload.locationId
+                ? locationIds.get(upload.locationId) ?? null
+                : null,
+              itemId: upload.itemId ? itemIds.get(upload.itemId) ?? null : null,
               name: upload.name,
               contentType: upload.contentType,
               size: upload.size,
@@ -1345,20 +1414,6 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
       .set({ currentLocationId: firstLocation.id })
       .where(eq(countSessionsTable.id, created.id))
       .returning();
-    const items = await tx
-      .select({ id: yardItemsTable.id })
-      .from(yardItemsTable)
-      .where(itemScope(scope));
-    if (items.length > 0) {
-      await tx.insert(countLocationLinesTable).values(
-        locations.flatMap((location) =>
-          items.map((item) => ({
-            locationId: location.id,
-            itemId: item.id,
-          })),
-        ),
-      );
-    }
     return sessionWithLocation;
   });
   res.status(201).json(CreateCountSessionResponse.parse(session));
@@ -1673,6 +1728,18 @@ router.put(
       res.status(409).json({ error: "Save this count with its session location" });
       return;
     }
+    if (
+      !(await validateCountEntryPhotos(
+        scope,
+        session.id,
+        null,
+        item.id,
+        parsed.data.entryPhotos,
+        res,
+      ))
+    ) {
+      return;
+    }
     const [line] = await db
       .insert(countLinesTable)
       .values({
@@ -1752,6 +1819,18 @@ router.put(
     }
     if (session.status !== "in_progress") {
       res.status(409).json({ error: "Completed count sessions are read-only" });
+      return;
+    }
+    if (
+      !(await validateCountEntryPhotos(
+        scope,
+        session.id,
+        location.id,
+        item.id,
+        parsed.data.entryPhotos,
+        res,
+      ))
+    ) {
       return;
     }
     const [line] = await db

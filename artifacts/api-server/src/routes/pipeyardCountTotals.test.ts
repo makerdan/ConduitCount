@@ -74,3 +74,24 @@ test("line totals prefer a saved length snapshot and fall back when absent", () 
     totalLinearFeet: 40,
   });
 });
+
+test("damaged singles contribute exactly once to pieces and saved footage", () => {
+  const line = {
+    ...countedLine,
+    primarySingles: 3,
+    primaryBundleCount: 2,
+    primaryBundleSize: 10,
+    overstockSingles: 4,
+    overstockLifts: [{ piecesPerLift: 25, liftCount: 2 }],
+    damagedSingles: 5,
+  };
+
+  assert.deepEqual(calculateCountLineTotals(line, 20, 16), {
+    totalPieces: 82,
+    totalLinearFeet: 1312,
+  });
+  assert.deepEqual(calculateCountLineTotals(line, 20, null), {
+    totalPieces: 82,
+    totalLinearFeet: 1640,
+  });
+});

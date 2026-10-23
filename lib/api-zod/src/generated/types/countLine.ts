@@ -16,5 +16,10 @@ export type CountLine = CountLineInput & ({
   locationKind: CountLineLocationKind;
   totalPieces: number;
   totalLinearFeet: number;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  unitLengthSnapshot: number | null;
   updatedAt: Date;
 });

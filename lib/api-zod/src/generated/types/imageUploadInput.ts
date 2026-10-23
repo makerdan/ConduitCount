@@ -19,4 +19,8 @@ export interface ImageUploadInput {
      */
   size: number;
   contentType: ImageUploadInputContentType;
+  sessionId?: string;
+  /** @nullable */
+  locationId?: string | null;
+  itemId?: string;
 }
