@@ -288,6 +288,87 @@ test("legacy migration preserves source bytes, identity, governing policy and hi
   }
 });
 
+test("previous task-history migration proof requires exact legacy and local archive bytes", async (t) => {
+  const root = await fixture(t);
+  const old = await legacyFixture(root);
+  const legacyRecordBytes = await readFile(old.recordPath, "utf8");
+  const legacyPlanBytes = await readFile(old.planPath);
+  const legacyContractBytes = await readFile(old.contractPath);
+  const nextRevision = old.record.revision + 1;
+  const localPlanPath = `${stateRoot}/plans/${old.id}-r${nextRevision}.md`;
+  const localHistoryPath = path.join(
+    root,
+    stateRoot,
+    "records/history",
+    old.id,
+    `revision-${old.record.revision}.json`,
+  );
+  const localContractPath = path.join(
+    root,
+    stateRoot,
+    "contracts",
+    `${old.record.skillRevision}.md`,
+  );
+  const migration = {
+    fromStorageRoot: legacyStateRoot,
+    legacyRecordPath: path.relative(root, old.recordPath),
+    fromRevision: old.record.revision,
+    sourceRecordSha256: sha256(legacyRecordBytes),
+    sourceSealSha256: old.record.sealSha256,
+    sourcePlanPath: old.record.planPath,
+    sourcePlanSha256: old.record.planSha256,
+  };
+  const historyEntry = {
+    fromRevision: old.record.revision,
+    toRevision: nextRevision,
+    oldTier: old.record.validation.tier,
+    newTier: old.record.validation.tier,
+    rationale: "Fixture for the prior sealed task-history migration format.",
+    oldPlanSha256: old.record.planSha256,
+    newPlanSha256: old.record.planSha256,
+    oldSkillRevision: old.record.skillRevision,
+    newSkillRevision: old.record.skillRevision,
+    oldRegressionGuardRevision: old.record.regressionGuardRevision,
+    newRegressionGuardRevision: old.record.regressionGuardRevision,
+    oldRegressionGuard: old.record.regressionGuard,
+    newRegressionGuard: old.record.regressionGuard,
+    oldWorkload: old.record.validation,
+    newWorkload: old.record.validation,
+    oldBaselineEntries: old.record.baselineEntries,
+    newBaselineEntries: old.record.baselineEntries,
+    oldDraft: old.record.draft,
+    newDraft: old.record.draft,
+    legacyMigration: migration,
+    changedAt: "2026-10-23T00:00:00.000Z",
+  };
+  const localRecord = {
+    ...old.record,
+    revision: nextRevision,
+    planPath: localPlanPath,
+    amendmentHistory: [...(old.record.amendmentHistory ?? []), historyEntry],
+  };
+  localRecord.sealSha256 = sealDigest(localRecord);
+  await mkdir(path.dirname(localHistoryPath), { recursive: true });
+  await mkdir(path.dirname(path.join(root, localPlanPath)), { recursive: true });
+  await writeFile(localHistoryPath, legacyRecordBytes);
+  await writeFile(path.join(root, localPlanPath), legacyPlanBytes);
+  await writeFile(localContractPath, legacyContractBytes);
+  await writeFile(
+    path.join(root, stateRoot, "records", `${old.id}.json`),
+    `${JSON.stringify(localRecord, null, 2)}\n`,
+  );
+
+  const legacyBefore = await fileSnapshot(root, legacyStateRoot);
+  const verified = await readSealedTask(root, old.id);
+  assert.equal(verified.storageRoot, stateRoot);
+  assert.equal(verified.record.revision, nextRevision);
+  assert.equal(verified.record.planSha256, old.record.planSha256);
+  assert.deepEqual(await fileSnapshot(root, legacyStateRoot), legacyBefore);
+
+  await writeFile(old.recordPath, `${JSON.stringify({ ...old.record, state: "RESERVED" })}\n`);
+  await assert.rejects(readSealedTask(root, old.id), /Conflicting local\/legacy records/);
+});
+
 test("production legacy run and amendment restore missing working copies and write only inside .local", async (t) => {
   const root = await fixture(t, { productionOnly: true });
   const tiersPath = path.join(root, "docs/validation/tiers.json");

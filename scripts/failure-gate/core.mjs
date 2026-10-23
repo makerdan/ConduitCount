@@ -62,6 +62,20 @@ async function verifyMigratedLegacyPair(root, id, localRecordPath, legacyRecordP
       `Conflicting local/legacy records for ${id}. Preserve both records; owner repair is required. Migration pair cannot be read: ${error.message}`,
     );
   }
+  if (!localRecord.legacyMigration) {
+    if (await verifyTaskHistoryMigration(
+      root,
+      id,
+      localRecordPath,
+      legacyRecordPath,
+      localRecord,
+      originalRecord,
+      originalRecordBytes,
+    )) return true;
+    throw new GateError(
+      `Conflicting local/legacy records for ${id}. The local copy does not prove an exact supported migration from the preserved legacy revision.`,
+    );
+  }
   const migration = localRecord.legacyMigration;
   const sourcePlanPath =
     `${legacyStateRoot}/plans/${id}${originalRecord.revision > 1 ? `-r${originalRecord.revision}` : ""}.md`;
@@ -129,6 +143,101 @@ async function verifyMigratedLegacyPair(root, id, localRecordPath, legacyRecordP
     }
   }
   return true;
+}
+
+// Read-only compatibility for sealed revision-preserving migration records
+// created before the current origin-archive format. New migrations use the
+// top-level legacyMigration record and immutable origins verified above.
+async function verifyTaskHistoryMigration(
+  root,
+  id,
+  localRecordPath,
+  legacyRecordPath,
+  localRecord,
+  originalRecord,
+  originalRecordBytes,
+) {
+  try {
+    const historyPath = path.join(
+      root,
+      stateRoot,
+      "records/history",
+      id,
+      `revision-${originalRecord.revision}.json`,
+    );
+    const sourcePlanPath = path.join(root, originalRecord.planPath);
+    const sourceContractPath = path.join(
+      root,
+      legacyStateRoot,
+      "contracts",
+      `${originalRecord.skillRevision}.md`,
+    );
+    const candidates = (localRecord.amendmentHistory ?? []).filter(entry =>
+      entry.legacyMigration?.fromStorageRoot === legacyStateRoot &&
+      entry.legacyMigration.legacyRecordPath === path.relative(root, legacyRecordPath) &&
+      entry.legacyMigration.fromRevision === originalRecord.revision &&
+      entry.legacyMigration.sourceRecordSha256 === sha256(originalRecordBytes) &&
+      entry.legacyMigration.sourceSealSha256 === originalRecord.sealSha256 &&
+      entry.legacyMigration.sourcePlanPath === originalRecord.planPath &&
+      entry.legacyMigration.sourcePlanSha256 === originalRecord.planSha256 &&
+      entry.fromRevision === originalRecord.revision &&
+      entry.toRevision === originalRecord.revision + 1 &&
+      entry.oldTier === originalRecord.validation?.tier &&
+      entry.newTier === originalRecord.validation?.tier &&
+      entry.oldPlanSha256 === originalRecord.planSha256 &&
+      entry.newPlanSha256 === originalRecord.planSha256 &&
+      entry.oldSkillRevision === originalRecord.skillRevision &&
+      entry.newSkillRevision === originalRecord.skillRevision
+    );
+    if (
+      localRecord.id !== id ||
+      localRecord.state !== "SEALED" ||
+      localRecord.sealSha256 !== sealDigest(localRecord) ||
+      !Number.isInteger(localRecord.revision) ||
+      localRecord.revision < originalRecord.revision + 1 ||
+      localRecord.planPath !== `${stateRoot}/plans/${id}${localRecord.revision > 1 ? `-r${localRecord.revision}` : ""}.md` ||
+      localRecord.localPlanPath !== `.local/tasks/${id}.md` ||
+      originalRecord.id !== id ||
+      originalRecord.state !== "SEALED" ||
+      originalRecord.sealSha256 !== sealDigest(originalRecord) ||
+      sha256(originalRecordBytes) !== candidates[0]?.legacyMigration?.sourceRecordSha256 ||
+      candidates.length === 0
+    ) return false;
+
+    const migration = candidates[0].legacyMigration;
+    const firstLocalRevision = candidates[0].toRevision;
+    const migrationPlanPath = path.join(
+      root,
+      stateRoot,
+      "plans",
+      `${id}${firstLocalRevision > 1 ? `-r${firstLocalRevision}` : ""}.md`,
+    );
+    const migrationContractPath = path.join(
+      root,
+      stateRoot,
+      "contracts",
+      `${originalRecord.skillRevision}.md`,
+    );
+    const [legacyBytes, archivedRecord, sourcePlan, archivedPlan, sourceContract, archivedContract] =
+      await Promise.all([
+        readFile(legacyRecordPath),
+        readFile(historyPath),
+        readFile(sourcePlanPath),
+        readFile(migrationPlanPath),
+        readFile(sourceContractPath),
+        readFile(migrationContractPath),
+      ]);
+    return (
+      legacyBytes.equals(Buffer.from(originalRecordBytes)) &&
+      archivedRecord.equals(legacyBytes) &&
+      sha256(sourcePlan) === originalRecord.planSha256 &&
+      sourcePlan.equals(archivedPlan) &&
+      sha256(sourceContract) === originalRecord.skillRevision &&
+      sourceContract.equals(archivedContract)
+    );
+  } catch {
+    return false;
+  }
 }
 
 // Probe existence, not JSON validity: unreadable, reserved or malformed records

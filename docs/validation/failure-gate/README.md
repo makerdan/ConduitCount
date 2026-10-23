@@ -221,6 +221,16 @@ Normal guards and runner checks still apply; changes to governing rules require
 a supported authorized amendment on the same ID. Gate-maintenance tests use
 disposable fixtures and do not bulk-migrate real task ledgers.
 
+### Compatibility with earlier task-history migration records
+
+The resolver also recognizes previously created sealed migration records whose
+provenance is in amendment history and whose original record, plan and contract
+are preserved in local revision history. It accepts them only when the legacy
+source bytes, sealed migration metadata, local archived record and first local
+plan/contract snapshots match exactly. This is read-only compatibility for
+existing records; new migrations use `migrate-legacy.mjs` and the immutable
+`origins/` format above.
+
 ## Enforcement boundary
 
 Ordinary native task approval authorizes the Agent's work. The Agent respects
@@ -281,6 +291,7 @@ compatibility. The normal recurrence guard is delivered in
 | Detect unexpected transient writes | The same fixture denies nonlocal filesystem writes, including temporary files; intentional sync-write and async-mkdir negative controls must fail with `WRITE_BOUNDARY` |
 | Exact legacy reads, no silent migration | `legacy records resolve exact original revisions without mutation or contract fallback`: disposable original-format revisions 1/2, unchanged bytes/seals, missing legacy snapshot cannot use a local snapshot, lifecycle operations block without writes |
 | No ambiguous ledger selection or path rebinding | `conflicting local and legacy IDs fail closed even for malformed or reserved records`: both ledgers remain byte-identical on guard/amend/run/result rejection; a resealed cross-ledger path is also rejected |
+| Read-only compatibility for prior revision-bound migrations | `previous task-history migration proof requires exact legacy and local archive bytes`: the sealed lineage, legacy source, local history copy, plan and contract snapshots must all match; source drift restores strict conflict blocking |
 | Preserve existing coordination and evidence guarantees | Existing concurrent provisioning, interrupted reservation, lock, stale result, wrong-tier, tamper and process-supervision cases remain in the maintenance suite |
 
 The write monitor applies to gate processes, not arbitrary child workloads.
