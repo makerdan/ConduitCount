@@ -12,4 +12,6 @@ export type CountLineLocationKind = typeof CountLineLocationKind[keyof typeof Co
 export const CountLineLocationKind = {
   area: 'area',
   primary: 'primary',
+  overstock: 'overstock',
+  damaged: 'damaged',
 } as const;

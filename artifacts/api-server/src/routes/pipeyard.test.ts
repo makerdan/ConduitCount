@@ -4,12 +4,14 @@ import type { NextFunction, Request, Response } from "express";
 import {
   CreateCountSessionBody,
   CreateYardItemBody,
+  GetCountSessionForAccountResponse,
   ListSuppliedCatalogResponse,
+  UpdateCountSessionForAccountBody,
 } from "@workspace/api-zod";
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
 import { getCountSessionTitle } from "./countSessionTitle";
 import { listSuppliedCatalog } from "../data/suppliedCatalog";
-import { planCountAreaUpdate } from "./pipeyardAreaUpdate";
+import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUpdate";
 
 type ImportItem = {
   vendor: string;
@@ -226,10 +228,10 @@ test("area edits preserve existing location IDs and keep primary location last",
   assert.deepEqual(plan, {
     ok: true,
     renamedAreas: [
-      { id: "area-1", name: "Inbound", position: 0 },
-      { id: "area-2", name: "North rack", position: 1 },
+      { id: "area-1", name: "Inbound", kind: "area", position: 0 },
+      { id: "area-2", name: "North rack", kind: "area", position: 1 },
     ],
-    addedAreas: [{ name: "Overflow", position: 2 }],
+    addedAreas: [{ name: "Overflow", kind: "area", position: 2 }],
     primaryLocationId: "primary",
     primaryPosition: 3,
   });
@@ -245,10 +247,10 @@ test("new areas can be inserted between saved areas without changing their IDs",
   assert.deepEqual(plan, {
     ok: true,
     renamedAreas: [
-      { id: "area-2", name: "North rack", position: 0 },
-      { id: "area-1", name: "Receiving", position: 2 },
+      { id: "area-2", name: "North rack", kind: "area", position: 0 },
+      { id: "area-1", name: "Receiving", kind: "area", position: 2 },
     ],
-    addedAreas: [{ name: "Overflow", position: 1 }],
+    addedAreas: [{ name: "Overflow", kind: "area", position: 1 }],
     primaryLocationId: "primary",
     primaryPosition: 3,
   });
@@ -264,10 +266,10 @@ test("older clients can continue appending new areas with an existing-area-only 
   assert.deepEqual(plan, {
     ok: true,
     renamedAreas: [
-      { id: "area-1", name: "Receiving", position: 0 },
-      { id: "area-2", name: "North rack", position: 1 },
+      { id: "area-1", name: "Receiving", kind: "area", position: 0 },
+      { id: "area-2", name: "North rack", kind: "area", position: 1 },
     ],
-    addedAreas: [{ name: "Overflow", position: 2 }],
+    addedAreas: [{ name: "Overflow", kind: "area", position: 2 }],
     primaryLocationId: "primary",
     primaryPosition: 3,
   });
@@ -302,9 +304,119 @@ test("area edits preserve legacy primary counts by keeping the primary step virt
   ], ["Receiving", "Overflow"]);
   assert.deepEqual(plan, {
     ok: true,
-    renamedAreas: [{ id: "area-1", name: "Receiving", position: 0 }],
-    addedAreas: [{ name: "Overflow", position: 1 }],
+    renamedAreas: [{ id: "area-1", name: "Receiving", kind: "area", position: 0 }],
+    addedAreas: [{ name: "Overflow", kind: "area", position: 1 }],
     primaryLocationId: null,
     primaryPosition: 2,
   });
+});
+
+test("legacy primary-line writes remain available after adding secondary locations without a physical primary row", () => {
+  assert.equal(canWriteLegacyPrimaryLine([]), true);
+  assert.equal(canWriteLegacyPrimaryLine([
+    { id: "overstock-1", name: "Overstock #1", kind: "overstock", position: 0 },
+    { id: "damaged-1", name: "Damaged #1", kind: "damaged", position: 1 },
+  ]), true);
+  assert.equal(canWriteLegacyPrimaryLine([
+    { id: "primary", name: "Primary location", kind: "primary", position: 0 },
+    { id: "overstock-1", name: "Overstock #1", kind: "overstock", position: 1 },
+  ]), false);
+});
+
+test("typed numbered areas keep their kind and allow new typed areas without changing existing IDs", () => {
+  const plan = planCountAreaUpdate([
+    { id: "stock-1", name: "Overstock #1", kind: "overstock", position: 0 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 1 },
+  ], ["Overstock #1", "Damaged #1"], ["stock-1", null], ["overstock", "damaged"]);
+
+  assert.deepEqual(plan, {
+    ok: true,
+    renamedAreas: [{ id: "stock-1", name: "Overstock #1", kind: "overstock", position: 0 }],
+    addedAreas: [{ name: "Damaged #1", kind: "damaged", position: 1 }],
+    primaryLocationId: "primary",
+    primaryPosition: 2,
+  });
+});
+
+test("typed area updates reject changing an existing area's kind", () => {
+  const plan = planCountAreaUpdate([
+    { id: "stock-1", name: "Overstock #1", kind: "overstock", position: 0 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 1 },
+  ], ["Overstock #1"], ["stock-1"], ["damaged"]);
+  assert.deepEqual(plan, {
+    ok: false,
+    status: 400,
+    error: "Existing area types cannot be changed",
+  });
+});
+
+test("numbered areas retain their labels and new typed areas use matching numbered labels", () => {
+  const locations = [
+    { id: "stock-1", name: "Overstock #1", kind: "overstock", position: 0 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 1 },
+  ];
+  assert.equal(
+    planCountAreaUpdate(locations, ["Overstock renamed"], ["stock-1"], ["overstock"]).ok,
+    false,
+  );
+  assert.equal(
+    planCountAreaUpdate(locations, ["Overstock #1", "Damaged"], ["stock-1", null], ["overstock", "damaged"]).ok,
+    false,
+  );
+});
+
+test("numbered area update and session response contracts round-trip typed labels and kinds", () => {
+  const update = UpdateCountSessionForAccountBody.safeParse({
+    title: "Morning count",
+    status: "in_progress",
+    areaNames: ["Overstock #1", "Damaged #1"],
+    areaOrder: [null, null],
+    areaKinds: ["overstock", "damaged"],
+  });
+  assert.equal(update.success, true);
+
+  const response = GetCountSessionForAccountResponse.safeParse({
+    id: "11111111-1111-4111-8111-111111111111",
+    title: "Morning count",
+    status: "in_progress",
+    countMethod: "areas_first",
+    currentLocationId: null,
+    countDate: "2026-10-22",
+    createdAt: "2026-10-22T10:00:00.000Z",
+    updatedAt: "2026-10-22T10:05:00.000Z",
+    locations: [
+      { id: "22222222-2222-4222-8222-222222222222", name: "Overstock #1", kind: "overstock", position: 0 },
+      { id: "33333333-3333-4333-8333-333333333333", name: "Damaged #1", kind: "damaged", position: 1 },
+      { id: null, name: "Primary location", kind: "primary", position: 2 },
+    ],
+    lines: [{
+      primarySingles: 0,
+      primaryBundleCount: 0,
+      primaryBundleSize: 5,
+      overstockSingles: 3,
+      overstockLifts: [{ piecesPerLift: 25, liftCount: 1 }],
+      damagedSingles: 0,
+      entryNote: "",
+      entryPhotos: [],
+      itemId: "44444444-4444-4444-8444-444444444444",
+      locationId: "22222222-2222-4222-8222-222222222222",
+      locationName: "Overstock #1",
+      locationKind: "overstock",
+      totalPieces: 28,
+      totalLinearFeet: 280,
+      unitLengthSnapshot: 10,
+      updatedAt: "2026-10-22T10:05:00.000Z",
+    }],
+  });
+  assert.equal(response.success, true);
+  if (response.success) {
+    assert.deepEqual(response.data.locations.map(({ name, kind }) => [name, kind]), [
+      ["Overstock #1", "overstock"],
+      ["Damaged #1", "damaged"],
+      ["Primary location", "primary"],
+    ]);
+    assert.equal(response.data.lines[0]?.locationName, "Overstock #1");
+    assert.equal(response.data.lines[0]?.locationKind, "overstock");
+    assert.equal(response.data.lines[0]?.totalPieces, 28);
+  }
 });

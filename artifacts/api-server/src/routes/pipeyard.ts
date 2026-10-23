@@ -98,7 +98,7 @@ import {
   hasVerifiedInvitationEmail,
   normalizeInvitationEmail,
 } from "../lib/pipeyardInvitations";
-import { planCountAreaUpdate } from "./pipeyardAreaUpdate";
+import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUpdate";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -1484,7 +1484,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       itemId: line.itemId,
       locationId: location.id,
       locationName: location.name,
-      locationKind: location.kind as "area" | "primary",
+      locationKind: location.kind as "area" | "primary" | "overstock" | "damaged",
       ...calculateCountLineTotals(line, unitLength, unitLengthSnapshot),
     })),
   ];
@@ -1540,15 +1540,20 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       .limit(1);
     if (!lockedSession) return { ok: false as const, error: "Count session not found", status: 404 as const };
     const areaUpdateRequested =
-      parsed.data.areaNames !== undefined || parsed.data.areaOrder !== undefined;
+      parsed.data.areaNames !== undefined ||
+      parsed.data.areaOrder !== undefined ||
+      parsed.data.areaKinds !== undefined;
     if (areaUpdateRequested && lockedSession.status !== "in_progress") {
       return { ok: false as const, error: "Completed count sessions are read-only", status: 409 as const };
     }
     if (areaUpdateRequested && parsed.data.status !== "in_progress") {
       return { ok: false as const, error: "Update areas before completing this count", status: 409 as const };
     }
-    if (parsed.data.areaOrder !== undefined && parsed.data.areaNames === undefined) {
-      return { ok: false as const, error: "Area names are required when changing area order", status: 400 as const };
+    if (
+      (parsed.data.areaOrder !== undefined || parsed.data.areaKinds !== undefined) &&
+      parsed.data.areaNames === undefined
+    ) {
+      return { ok: false as const, error: "Area names are required when changing area order or type", status: 400 as const };
     }
     if (parsed.data.currentLocationId) {
       const [location] = await tx
@@ -1578,7 +1583,12 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
         .from(countLocationsTable)
         .where(eq(countLocationsTable.sessionId, existing.id))
         .orderBy(asc(countLocationsTable.position));
-      const plan = planCountAreaUpdate(locations, areaNames, parsed.data.areaOrder);
+      const plan = planCountAreaUpdate(
+        locations,
+        areaNames,
+        parsed.data.areaOrder,
+        parsed.data.areaKinds,
+      );
       if (!plan.ok) return { ...plan };
 
       // Keep every existing area and the primary row's stable ID. Moving all
@@ -1598,10 +1608,10 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       }
       if (plan.addedAreas.length > 0) {
         await tx.insert(countLocationsTable).values(
-          plan.addedAreas.map(({ name, position }) => ({
+          plan.addedAreas.map(({ name, kind, position }) => ({
             sessionId: existing.id,
             name,
-            kind: "area",
+            kind,
             position,
           })),
         );
@@ -1719,12 +1729,16 @@ router.put(
       res.status(409).json({ error: "Completed count sessions are read-only" });
       return;
     }
-    const [hasLocationRecords] = await db
-      .select({ id: countLocationsTable.id })
+    const locations = await db
+      .select({
+        id: countLocationsTable.id,
+        name: countLocationsTable.name,
+        kind: countLocationsTable.kind,
+        position: countLocationsTable.position,
+      })
       .from(countLocationsTable)
-      .where(eq(countLocationsTable.sessionId, session.id))
-      .limit(1);
-    if (hasLocationRecords) {
+      .where(eq(countLocationsTable.sessionId, session.id));
+    if (!canWriteLegacyPrimaryLine(locations)) {
       res.status(409).json({ error: "Save this count with its session location" });
       return;
     }

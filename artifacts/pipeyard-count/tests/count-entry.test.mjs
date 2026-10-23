@@ -3,6 +3,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
 import {
+  canMoveToCountLocation,
+  countDraftKey,
+  countLocationItemKey,
+  nextNumberedAreaName,
+  orderCountLocations,
+} from "../src/lib/count-areas.ts";
+import {
   calculateCountEntryPieces,
   countAfterBundleToggle,
   getCountSessionProgress,
@@ -266,6 +273,72 @@ test("blank required quantities and incomplete photo or bundle state block saves
   assert.equal(hasUnsavedCountEntryDraft(false, "", 1), true);
 });
 
+test("typed area navigation order and area-keyed drafts stay independent across both modes", () => {
+  const locations = [
+    { id: "damage-1", name: "Damaged #1", kind: "damaged", position: 2 },
+    { id: "named-1", name: "North rack", kind: "area", position: 3 },
+    { id: "overstock-2", name: "Overstock #2", kind: "overstock", position: 0 },
+    { id: "primary", name: "Primary location", kind: "primary", position: 9 },
+    { id: "overstock-1", name: "Overstock #1", kind: "overstock", position: 1 },
+  ];
+  const ordered = orderCountLocations(locations);
+  assert.deepEqual(ordered.map(location => location.name), [
+    "Primary location",
+    "Overstock #1",
+    "Overstock #2",
+    "Damaged #1",
+    "North rack",
+  ]);
+  assert.equal(canMoveToCountLocation(ordered, "primary", "overstock-1", "guided"), true);
+  assert.equal(canMoveToCountLocation(ordered, "primary", "damaged-1", "guided"), false);
+  assert.equal(canMoveToCountLocation(ordered, "overstock-2", "primary", "guided"), true);
+  assert.equal(canMoveToCountLocation(ordered, "primary", "damage-1", "area"), true);
+
+  const drafts = new Map();
+  drafts.set(countDraftKey("session-1", "primary", "item-1"), "primary draft");
+  drafts.set(countDraftKey("session-1", "overstock-1", "item-1"), "overstock draft");
+  drafts.set(countDraftKey("session-1", "damaged-1", "item-1"), "damaged draft");
+  assert.equal(drafts.size, 3);
+  assert.equal(drafts.get(countDraftKey("session-1", "primary", "item-1")), "primary draft");
+  assert.equal(drafts.get(countDraftKey("session-1", "overstock-1", "item-1")), "overstock draft");
+  assert.equal(drafts.get(countDraftKey("session-1", "damaged-1", "item-1")), "damaged draft");
+  const savedLines = new Map([
+    [countLocationItemKey("primary", "item-1"), 4],
+    [countLocationItemKey("overstock-1", "item-1"), 13],
+    [countLocationItemKey("damaged-1", "item-1"), 2],
+  ]);
+  assert.equal(savedLines.size, 3);
+  assert.equal(savedLines.get(countLocationItemKey("primary", "item-1")), 4);
+  assert.equal(savedLines.get(countLocationItemKey("overstock-1", "item-1")), 13);
+  assert.equal(savedLines.get(countLocationItemKey("damaged-1", "item-1")), 2);
+  assert.equal(nextNumberedAreaName("overstock", locations), "Overstock #3");
+  assert.equal(nextNumberedAreaName("damaged", locations), "Damaged #2");
+  assert.equal(nextNumberedAreaName("overstock", [
+    ...locations,
+    { id: "named-collision", name: "Overstock #3", kind: "area", position: 4 },
+  ]), "Overstock #4");
+
+  assert.match(app, /button-count-mode-guided/);
+  assert.match(app, /button-count-mode-area/);
+  assert.match(app, /select-count-area/);
+  assert.match(app, /countDraftKey\(sessionId, locationId, item\.id\)/);
+});
+
+test("typed area count forms require their own quantity field", () => {
+  assert.match(
+    validateCountEntryForm({}, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [], photosReady: true, countKind: "overstock" }),
+    /overstock piece count/,
+  );
+  assert.match(
+    validateCountEntryForm({}, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [], photosReady: true, countKind: "damaged" }),
+    /damaged piece count/,
+  );
+  assert.equal(
+    validateCountEntryForm({ overstockSingles: "0", "lift-25": "0" }, { bundlesEnabled: false, bundleSizeChosen: false, liftSizes: [25], photosReady: true, countKind: "overstock" }),
+    null,
+  );
+});
+
 test("count form keeps the required section order, collapsed metadata controls, and explicit stats toggle", () => {
   const labels = [">Primary Location</h4>", ">Other Loose Pieces</h4>", ">Overstock Lift Counts</h4>", ">Damaged</h4>"];
   const positions = labels.map(label => app.indexOf(label));
@@ -275,6 +348,14 @@ test("count form keeps the required section order, collapsed metadata controls, 
   assert.match(app, /const \[photosOpen, setPhotosOpen\] = useState\(false\)/);
   assert.match(app, /Show stats/);
   assert.match(app, /Hide stats/);
+  assert.match(app, /const \[calculator, setCalculator\] = useState\(false\)/);
+  assert.match(app, /aria-expanded=\{calculator\} aria-controls="session-calculator"/);
+  assert.match(app, /locationKind === 'overstock'/);
+  assert.match(app, /locationKind === 'damaged'/);
+  const sessionPage = app.slice(app.indexOf("function SessionPage"), app.indexOf("function EmptyCountSession"));
+  assert.ok(sessionPage.indexOf("<CountCard") < sessionPage.indexOf('aria-label="Session actions"'));
+  assert.ok(sessionPage.indexOf("<ExportMenu") > sessionPage.indexOf('aria-label="Session actions"'));
+  assert.ok(sessionPage.indexOf("button-complete-session") > sessionPage.indexOf('aria-label="Session actions"'));
   assert.doesNotMatch(app, />Total footage</);
   assert.match(app, /Save to attach the uploaded photos/);
   assert.match(app, /text-\[1\.75rem\] font-bold/);

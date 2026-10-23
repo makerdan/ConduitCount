@@ -457,7 +457,7 @@ export const GetCountSessionForAccountResponse = zod.object({
   "itemId": zod.string().uuid(),
   "locationId": zod.string().uuid().nullable(),
   "locationName": zod.string(),
-  "locationKind": zod.enum(['area', 'primary']),
+  "locationKind": zod.enum(['area', 'primary', 'overstock', 'damaged']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "unitLengthSnapshot": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemTwoUnitLengthSnapshotMin).nullable(),
@@ -466,7 +466,7 @@ export const GetCountSessionForAccountResponse = zod.object({
   "locations": zod.array(zod.object({
   "id": zod.string().uuid().nullable(),
   "name": zod.string(),
-  "kind": zod.enum(['area', 'primary']),
+  "kind": zod.enum(['area', 'primary', 'overstock', 'damaged']),
   "position": zod.number().int().min(getCountSessionForAccountResponseTwoLocationsItemPositionMin)
 }))
 }))
@@ -491,6 +491,8 @@ export const updateCountSessionForAccountBodyAreaNamesMax = 20;
 
 export const updateCountSessionForAccountBodyAreaOrderMax = 20;
 
+export const updateCountSessionForAccountBodyAreaKindsMax = 20;
+
 
 
 export const UpdateCountSessionForAccountBody = zod.object({
@@ -498,7 +500,8 @@ export const UpdateCountSessionForAccountBody = zod.object({
   "status": zod.enum(['in_progress', 'completed']),
   "currentLocationId": zod.string().uuid().nullish(),
   "areaNames": zod.array(zod.string().min(1).max(updateCountSessionForAccountBodyAreaNamesItemMax)).max(updateCountSessionForAccountBodyAreaNamesMax).optional(),
-  "areaOrder": zod.array(zod.string().uuid().nullable()).max(updateCountSessionForAccountBodyAreaOrderMax).optional()
+  "areaOrder": zod.array(zod.string().uuid().nullable()).max(updateCountSessionForAccountBodyAreaOrderMax).optional(),
+  "areaKinds": zod.array(zod.enum(['area', 'overstock', 'damaged'])).max(updateCountSessionForAccountBodyAreaKindsMax).optional()
 })
 
 export const UpdateCountSessionForAccountResponse = zod.object({
@@ -625,7 +628,7 @@ export const SaveCountLineForAccountResponse = zod.object({
   "itemId": zod.string().uuid(),
   "locationId": zod.string().uuid().nullable(),
   "locationName": zod.string(),
-  "locationKind": zod.enum(['area', 'primary']),
+  "locationKind": zod.enum(['area', 'primary', 'overstock', 'damaged']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "unitLengthSnapshot": zod.number().int().min(saveCountLineForAccountResponseTwoUnitLengthSnapshotMin).nullable(),
@@ -747,7 +750,7 @@ export const SaveLocationCountLineForAccountResponse = zod.object({
   "itemId": zod.string().uuid(),
   "locationId": zod.string().uuid().nullable(),
   "locationName": zod.string(),
-  "locationKind": zod.enum(['area', 'primary']),
+  "locationKind": zod.enum(['area', 'primary', 'overstock', 'damaged']),
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "unitLengthSnapshot": zod.number().int().min(saveLocationCountLineForAccountResponseTwoUnitLengthSnapshotMin).nullable(),

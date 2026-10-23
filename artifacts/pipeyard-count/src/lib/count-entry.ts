@@ -51,10 +51,20 @@ export function hasUnsavedCountEntryDraft(hasEditedLine: boolean, extraLiftSize:
 
 export function validateCountEntryForm(
   fields: Record<string, string>,
-  options: { bundlesEnabled: boolean; bundleSizeChosen: boolean; liftSizes: number[]; photosReady: boolean },
+  options: { bundlesEnabled: boolean; bundleSizeChosen: boolean; liftSizes: number[]; photosReady: boolean; countKind?: 'primary' | 'area' | 'overstock' | 'damaged' },
 ): string | null {
   if (!options.photosReady) return 'Retry or remove each photo that has not finished uploading before saving.';
-  if (fields.primarySingles === undefined || fields.primarySingles === '') return 'Enter the primary-location piece count. Use 0 if there are none.';
+  const requiredField = options.countKind === 'overstock'
+    ? 'overstockSingles'
+    : options.countKind === 'damaged'
+      ? 'damagedSingles'
+      : 'primarySingles';
+  const requiredLabel = options.countKind === 'overstock'
+    ? 'overstock piece count'
+    : options.countKind === 'damaged'
+      ? 'damaged piece count'
+      : 'primary-location piece count';
+  if (fields[requiredField] === undefined || fields[requiredField] === '') return `Enter the ${requiredLabel}. Use 0 if there are none.`;
   if (options.bundlesEnabled && !options.bundleSizeChosen) return 'Choose a bundle size before saving.';
   if (options.bundlesEnabled && (fields.primaryBundleCount === undefined || fields.primaryBundleCount === '')) return 'Enter the bundle count. Use 0 if there are none.';
   if (options.liftSizes.some(size => fields[`lift-${size}`] === undefined || fields[`lift-${size}`] === '')) return 'Enter a lift quantity for each listed lift size. Use 0 if there are none.';

@@ -272,6 +272,15 @@ export const CountSessionUpdateStatus = {
   completed: 'completed',
 } as const;
 
+export type CountSessionUpdateAreaKindsItem = typeof CountSessionUpdateAreaKindsItem[keyof typeof CountSessionUpdateAreaKindsItem];
+
+
+export const CountSessionUpdateAreaKindsItem = {
+  area: 'area',
+  overstock: 'overstock',
+  damaged: 'damaged',
+} as const;
+
 export interface CountSessionUpdate {
   /**
      * @minLength 1
@@ -289,6 +298,8 @@ export interface CountSessionUpdate {
   areaNames?: string[];
   /** @maxItems 20 */
   areaOrder?: (string | null)[];
+  /** @maxItems 20 */
+  areaKinds?: CountSessionUpdateAreaKindsItem[];
 }
 
 export interface LiftCount {
@@ -352,6 +363,8 @@ export type CountLineLocationKind = typeof CountLineLocationKind[keyof typeof Co
 export const CountLineLocationKind = {
   area: 'area',
   primary: 'primary',
+  overstock: 'overstock',
+  damaged: 'damaged',
 } as const;
 
 export type CountLine = CountLineInput & ({
@@ -376,6 +389,8 @@ export type CountLocationKind = typeof CountLocationKind[keyof typeof CountLocat
 export const CountLocationKind = {
   area: 'area',
   primary: 'primary',
+  overstock: 'overstock',
+  damaged: 'damaged',
 } as const;
 
 export interface CountLocation {

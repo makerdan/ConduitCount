@@ -883,6 +883,10 @@ components:
           type: array
           maxItems: 20
           items: { type: [string, "null"], format: uuid }
+        areaKinds:
+          type: array
+          maxItems: 20
+          items: { type: string, enum: [area, overstock, damaged] }
     LiftCount:
       type: object
       required: [piecesPerLift, liftCount]
@@ -918,7 +922,7 @@ components:
             itemId: { type: string, format: uuid }
             locationId: { type: [string, "null"], format: uuid }
             locationName: { type: string }
-            locationKind: { type: string, enum: [area, primary] }
+            locationKind: { type: string, enum: [area, primary, overstock, damaged] }
             totalPieces: { type: integer }
             totalLinearFeet: { type: integer }
             unitLengthSnapshot: { type: [integer, "null"], minimum: 0 }
@@ -929,7 +933,7 @@ components:
       properties:
         id: { type: [string, "null"], format: uuid }
         name: { type: string }
-        kind: { type: string, enum: [area, primary] }
+        kind: { type: string, enum: [area, primary, overstock, damaged] }
         position: { type: integer, minimum: 0 }
     CountSessionDetail:
       allOf:

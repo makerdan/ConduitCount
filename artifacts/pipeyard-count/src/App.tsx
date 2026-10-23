@@ -40,6 +40,7 @@ import {
   toggleSuppliedCatalogSelection,
 } from '@/lib/supplied-catalog';
 import { calculateCountEntryPieces, countAfterBundleToggle, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
+import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -737,8 +738,8 @@ function Modal({ title, children, close, wide = false }: { title: string; childr
 }
 
 function SessionPage() {
-  const [, params] = useRoute('/sessions/:sessionId');
   const [, setLocation] = useLocation();
+  const [, params] = useRoute('/sessions/:sessionId');
   const id = params?.sessionId ?? '';
   const detail = useGetCountSessionForAccount(id, { query: { queryKey: getGetCountSessionForAccountQueryKey(id), enabled: !!id } });
   const itemsQuery = useListYardItems();
@@ -758,8 +759,9 @@ function SessionPage() {
   const [selectedSuppliedKeys, setSelectedSuppliedKeys] = useState<Set<string>>(() => new Set());
   const [isAddingSuppliedBatch, setIsAddingSuppliedBatch] = useState(false);
   const [areaEditorOpen, setAreaEditorOpen] = useState(false);
-  const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string }>>([]);
+  const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string; kind: Exclude<CountLocationKind, 'primary'> }>>([]);
   const [areaEditorError, setAreaEditorError] = useState('');
+  const [countMode, setCountMode] = useState<CountMode>('guided');
   const draftLifecycle = useMemo<CountDraftLifecycle>(() => ({ status: 'pending' }), [id]);
   const suppliedQuery = useListSuppliedCatalog({
     query: {
@@ -792,6 +794,7 @@ function SessionPage() {
   const matchingItems = useMemo(() => searchCountCatalogItems(items, itemSearch), [items, itemSearch]);
   const lines = detail.data?.lines ?? [];
   const locations = detail.data?.locations ?? [];
+  const countingLocations = useMemo(() => orderCountLocations(locations), [locations]);
   const primaryLocation = locations.find(location => location.kind === 'primary');
   const availableSuppliedItems = useMemo(
     () => filterAvailableSuppliedItems(suppliedQuery.data ?? [], items),
@@ -810,8 +813,8 @@ function SessionPage() {
       ? detail.data.currentLocationId
       : primaryLocation?.id ?? locations[0]?.id ?? null
     : selectedLocationId;
-  const activeLocation = locations.find(location => location.id === activeLocationId) ?? locations[0];
-  const lineKey = (locationId: string | null, itemId: string) => `${locationId ?? 'legacy-primary'}:${itemId}`;
+  const activeLocation = countingLocations.find(location => location.id === activeLocationId) ?? countingLocations[0];
+  const lineKey = countLocationItemKey;
   const lineByLocationAndItem = useMemo(() => new Map(lines.map(line => [lineKey(line.locationId, line.itemId), line])), [lines]);
   const sessionProgress = useMemo(
     () => getCountSessionProgress(items, lines, activeLocation?.id ?? null),
@@ -888,12 +891,14 @@ function SessionPage() {
     setSelectedSuppliedKeys(new Set());
     setSuppliedPickerOpen(true);
   };
-  const locationIndex = Math.max(0, locations.findIndex(location => location.id === activeLocation?.id));
+  const locationIndex = Math.max(0, countingLocations.findIndex(location => location.id === activeLocation?.id));
   const selectCatalogItem = (item: CatalogItem) => {
     setSelectedItemId(item.id);
     setItemSearch('');
     setPickerOpen(false);
-    window.requestAnimationFrame(() => document.getElementById(`card-count-item-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    window.requestAnimationFrame(() => {
+      document.getElementById(`card-count-item-${item.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
   const requestedSelectItemId = new URLSearchParams(window.location.search).get('selectItem');
   useEffect(() => {
@@ -903,13 +908,12 @@ function SessionPage() {
     selectCatalogItem(requestedItem);
     setLocation(`/sessions/${encodeURIComponent(id)}`, { replace: true });
   }, [id, itemsQuery.data, requestedSelectItemId, setLocation]);
-  const moveToLocation = (location: (typeof locations)[number]) => {
+  const moveToLocation = (location: (typeof countingLocations)[number]) => {
     if (!detail.data || detail.data.status !== 'in_progress') {
       setSelectedLocationId(location.id);
       return;
     }
-    const nextIndex = locations.findIndex(candidate => candidate.id === location.id);
-    if (nextIndex > locationIndex + 1) return;
+    if (!canMoveToCountLocation(countingLocations, activeLocationId, location.id, countMode)) return;
     setSelectedLocationId(location.id);
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: detail.data.status, currentLocationId: location.id } }, {
       onSuccess: async () => {
@@ -939,7 +943,11 @@ function SessionPage() {
     }, onError: () => setError('Could not reopen this session. Please try again.') });
   };
   const openAreaEditor = () => {
-    setAreaDraft(locations.filter(location => location.kind === 'area').map(location => ({ id: location.id, name: location.name })));
+    setAreaDraft(countingLocations.filter(location => location.kind !== 'primary').map(location => ({
+      id: location.id,
+      name: location.name,
+      kind: location.kind as Exclude<CountLocationKind, 'primary'>,
+    })));
     setAreaEditorError('');
     setAreaEditorOpen(true);
   };
@@ -947,6 +955,7 @@ function SessionPage() {
     setAreaDraft(current => {
       const targetIndex = index + offset;
       if (targetIndex < 0 || targetIndex >= current.length) return current;
+      if (current[index]?.kind !== 'area' || current[targetIndex]?.kind !== 'area') return current;
       const next = [...current];
       [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
       return next;
@@ -975,6 +984,7 @@ function SessionPage() {
         status: detail.data.status,
         areaNames: names,
         areaOrder: areaDraft.map(area => area.id),
+        areaKinds: areaDraft.map(area => area.kind),
       },
     }, {
       onSuccess: async () => {
@@ -987,74 +997,90 @@ function SessionPage() {
       onError: () => setAreaEditorError('Could not save these areas. Your saved counts are unchanged; try again.'),
     });
   };
+  const addCountArea = (kind: Exclude<CountLocationKind, 'primary'>) => {
+    if (areaDraft.length >= 20) return;
+    const currentLocations = areaDraft.map((area, position) => ({
+      id: area.id,
+      name: area.name,
+      kind: area.kind,
+      position,
+    }));
+    const newArea = {
+      id: null,
+      name: kind === 'area' ? '' : nextNumberedAreaName(kind, currentLocations),
+      kind,
+    };
+    setAreaDraft(current => orderCountLocations([
+      ...current.map((area, position) => ({ ...area, position })),
+      { ...newArea, position: current.length },
+    ]));
+  };
   const exportRows = useMemo(() => {
-    const rows = locations.flatMap(location => items.map(item => {
+    const rows = countingLocations.flatMap(location => items.map(item => {
       const line = lineByLocationAndItem.get(lineKey(location.id, item.id));
       return [location.name, item.vendor, item.sku, item.description, line?.unitLengthSnapshot ?? item.unitLength, line?.primarySingles ?? 0, line?.primaryBundleCount ?? 0, line?.primaryBundleSize ?? '', line?.overstockSingles ?? 0, line?.overstockLifts.map(l => `${l.liftCount} × ${l.piecesPerLift}`).join('; ') ?? '', line?.damagedSingles ?? 0, line?.entryNote ?? '', line?.totalPieces ?? 0, line?.totalLinearFeet ?? 0];
     }));
     return [...rows, ['COMBINED SESSION TOTAL', '', '', '', '', '', '', '', '', '', '', '', `${fmt(totalPieces)} pieces`, `${fmt(totalFeet)} ft`]];
-  }, [items, lineByLocationAndItem, locations, totalFeet, totalPieces]);
+  }, [items, lineByLocationAndItem, countingLocations, totalFeet, totalPieces]);
   return <Shell eyebrow="Count session" title={detail.data?.title ?? 'Loading session'} actions={<Link href="/sessions" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#4e5d55] hover:bg-[#e8e7de]" data-testid="link-back-sessions"><ArrowLeft size={16}/><span>All sessions</span></Link>}>
     {detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : detail.isError ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : detail.data && <>
+      <section className="mb-4 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Counting method">
+        <div className="mb-3"><h2 className="brand font-bold">Choose how to count</h2><p className="mt-1 text-xs text-[#69736d]">Both methods use the same saved areas and count entries.</p></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button type="button" onClick={() => setCountMode('guided')} aria-pressed={countMode === 'guided'} className={cx('rounded-lg border px-4 py-3 text-left', countMode === 'guided' ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid="button-count-mode-guided"><span className="block text-sm font-bold">Guided Counting</span><span className="mt-1 block text-xs text-[#69736d]">Move through each area in order with Previous and Next.</span></button>
+          <button type="button" onClick={() => setCountMode('area')} aria-pressed={countMode === 'area'} className={cx('rounded-lg border px-4 py-3 text-left', countMode === 'area' ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid="button-count-mode-area"><span className="block text-sm font-bold">Area Counting</span><span className="mt-1 block text-xs text-[#69736d]">Choose any configured area directly.</span></button>
+        </div>
+      </section>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className={cx('inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-bold', detail.data.status === 'completed' ? 'bg-[#e4eee3] text-[#3f6949]' : 'bg-[#f4ead4] text-[#866125]')}><span className="h-1.5 w-1.5 rounded-full bg-current"/>{statusLabel(detail.data.status)}</span><span className="text-xs text-[#778078]">Count date · {dateLabel(detail.data.countDate)}</span><span className="mono text-xs text-[#778078]">Saved {dateLabel(detail.data.updatedAt)}</span></div>
-        <div className="flex flex-wrap gap-2"><button onClick={() => setCalculator(!calculator)} className="inline-flex items-center gap-2 rounded-lg border border-[#d8d5ca] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]" aria-expanded={calculator} data-testid="button-toggle-calculator"><Calculator size={15}/>Calculator</button><ExportMenu rows={exportRows} title={detail.data.title}/>{detail.data.status === 'in_progress' ? <Button onClick={finish} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-complete-session"><Check size={16}/>{updateSession.isPending ? 'Saving…' : 'Complete count'}</Button> : <Button onClick={reopen} disabled={updateSession.isPending} variant="outline" data-testid="button-reopen-session"><RotateCcw size={15}/>Reopen count</Button>}</div>
+        <button onClick={() => setCalculator(!calculator)} className="inline-flex items-center gap-2 rounded-lg border border-[#d8d5ca] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]" aria-expanded={calculator} aria-controls="session-calculator" data-testid="button-toggle-calculator"><Calculator size={15}/>Calculator</button>
       </div>
-      {calculator && <CalculatorPanel onClose={() => setCalculator(false)}/>}
+      {calculator && <div id="session-calculator"><CalculatorPanel onClose={() => setCalculator(false)}/></div>}
       {error && <div role="alert" className="mb-4 rounded-lg border border-[#ddb9ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#8e3b32]">{error}</div>}
-      <div className="mb-5 flex justify-end"><button type="button" onClick={() => setShowStats(v => !v)} aria-expanded={showStats} className="rounded-lg border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-toggle-session-stats">{showStats ? 'Hide stats' : 'Show stats'}</button></div>
-      {showStats && <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Combined pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Combined linear feet" value={`${fmt(totalFeet)} ft`} icon={ArrowRight}/><Metric label="Items counted" value={fmt(countedItems)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>}
       <section className="mb-5 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Session item progress" data-testid="session-item-progress">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div><h2 className="brand font-bold">Session items</h2><p className="mt-1 text-xs text-[#69736d]">Saved counts for {activeLocation?.name ?? 'Primary location'}</p></div>
-          <p className="mono text-xs font-semibold text-[#59655e]">{sessionProgress.filter(progress => progress.counted).length} of {sessionProgress.length} counted</p>
+          <p className="text-xs font-semibold text-[#69736d]">{sessionProgress.filter(progress => progress.counted).length} of {sessionProgress.length} counted</p>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {sessionProgress.map(({ item, counted, quantity }) => <button
-            key={item.id}
-            type="button"
-            aria-pressed={selectedItemId === item.id}
-            aria-label={`${item.vendor} ${item.sku}: ${counted ? 'counted' : 'not yet counted'}, ${fmt(quantity)} pieces ${counted ? 'saved' : 'not saved'} at ${activeLocation?.name ?? 'Primary location'}`}
-            onClick={() => selectCatalogItem(item)}
-            className={cx('flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#e2dfd5] bg-white hover:bg-[#f4f3ed]')}
-            data-testid={`button-session-progress-${item.id}`}
-          >
-            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{item.vendor} <span className="mono text-xs">{item.sku}</span></span><span className="block truncate text-xs text-[#69736d]">{item.description}</span></span>
-            <span className="shrink-0 text-right"><span className={cx('block text-xs font-bold', counted ? 'text-[#315e45]' : 'text-[#788079]')}>{counted ? 'Counted' : 'Not yet counted'}</span><span className="mono block text-[11px] text-[#59655e]">{fmt(quantity)} pcs{counted ? ' saved' : ''}</span></span>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {sessionProgress.map(({ item, counted, quantity }) => <button key={item.id} type="button" aria-pressed={selectedItemId === item.id} onClick={() => selectCatalogItem(item)} className={cx('rounded-lg border px-3 py-2 text-left', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-session-progress-${item.id}`}>
+            <span className="block text-xs font-bold">{item.vendor} · {item.sku}</span><span className="mt-1 block truncate text-xs text-[#69736d]">{item.description}</span>
+            <span className="mt-2 flex items-center justify-between gap-2 text-[10px] font-semibold"><span className={counted ? 'text-[#3f6949]' : 'text-[#866125]'}>{counted ? 'Counted' : 'Not yet counted'}</span>{counted && <span className="mono text-[#69736d]">{fmt(quantity)} pcs</span>}</span>
           </button>)}
         </div>
       </section>
       <section className="mb-6 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Location totals">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="brand font-bold">Count locations</h2><p className="mt-1 text-xs text-[#69736d]">{detail.data.countMethod === 'areas_first' ? 'Work through each area before the primary location. Your place is saved as you move.' : 'Counts are recorded at the primary location.'}</p></div><div className="flex items-center gap-3"><span className="text-xs font-semibold text-[#69736d]">Step {locationIndex + 1} of {locations.length}</span>{detail.data.status === 'in_progress' && <button type="button" onClick={openAreaEditor} className="inline-flex items-center gap-1 rounded-lg border border-[#d8d5ca] bg-white px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-edit-areas"><Plus size={14}/>Edit areas</button>}</div></div>
-        <div className="flex flex-wrap gap-2">{locations.map((location, index) => {
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 className="brand font-bold">Count areas</h2><p className="mt-1 text-xs text-[#69736d]">{countMode === 'guided' ? 'Follow the ordered steps; your current area is saved as you move.' : 'Choose any configured area directly. Each area keeps its own counts.'}</p></div><div className="flex items-center gap-3">{countMode === 'guided' && <span className="text-xs font-semibold text-[#69736d]">Step {locationIndex + 1} of {countingLocations.length}</span>}{detail.data.status === 'in_progress' && <button type="button" onClick={openAreaEditor} className="inline-flex items-center gap-1 rounded-lg border border-[#d8d5ca] bg-white px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-edit-areas"><Plus size={14}/>Edit areas</button>}</div></div>
+        {countMode === 'area' && <label className="mb-3 block max-w-lg text-xs font-bold text-[#59655e]">Choose an area<select value={activeLocation?.id ?? ''} disabled={updateSession.isPending} onChange={event => { const selected = countingLocations.find(location => location.id === event.target.value); if (selected) moveToLocation(selected); }} className="form-field mt-1.5" data-testid="select-count-area">{countingLocations.map(location => <option key={location.id ?? 'legacy-primary'} value={location.id ?? ''}>{location.name}</option>)}</select></label>}
+        {countMode === 'guided' && <div className="flex flex-wrap gap-2">{countingLocations.map((location, index) => {
           const locationLines = lines.filter(line => line.locationId === location.id);
           const pieces = locationLines.reduce((sum, line) => sum + line.totalPieces, 0);
           const feet = locationLines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
-          const isAhead = detail.data.status === 'in_progress' && index > locationIndex;
+          const isAhead = detail.data.status === 'in_progress' && countMode === 'guided' && index > locationIndex + 1;
           return <button key={location.id ?? 'legacy-primary'} type="button" disabled={isAhead || updateSession.isPending} onClick={() => moveToLocation(location)} className={cx('min-w-[145px] rounded-lg border px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50', activeLocation?.id === location.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-location-${location.id ?? 'primary'}`}>
             <span className="block text-xs font-bold">{location.name}</span>{showStats && <span className="mono mt-1 block text-[10px] text-[#69736d]">{fmt(pieces)} pcs · {fmt(feet)} ft</span>}
           </button>;
-        })}</div>
+        })}</div>}
       </section>
-      {areaEditorOpen && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename areas or add up to 20. Use the arrows to change the route. Saved quantities stay with each area, and Primary location remains the final step.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((area, index) => {
+      {areaEditorOpen && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename and reorder named areas, or add numbered Overstock and Damaged areas, up to 20 secondary areas total. Numbered areas stay in numeric order, and saved quantities stay with each area.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((area, index) => {
         const isExistingArea = area.id !== null;
         return <div key={area.id ?? `new-area-${index}`} className="flex items-center gap-2">
-          <span className="w-16 shrink-0 text-xs font-semibold text-[#69736d]">{isExistingArea ? `Area ${index + 1}` : 'New area'}</span>
-          <input value={area.name} maxLength={80} onChange={event => setAreaDraft(current => current.map((value, i) => i === index ? { ...value, name: event.target.value } : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-edit-area-${index}`}/>
+          <span className="w-24 shrink-0 text-xs font-semibold text-[#69736d]">{area.kind === 'area' ? (isExistingArea ? 'Named area' : 'New named area') : area.kind === 'overstock' ? 'Overstock' : 'Damaged'}</span>
+          {area.kind === 'area' ? <input value={area.name} maxLength={80} onChange={event => setAreaDraft(current => current.map((value, i) => i === index ? { ...value, name: event.target.value } : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-edit-area-${index}`}/> : <span className="min-w-0 flex-1 rounded-md border border-[#e1ded4] bg-[#f4f3ed] px-3 py-2 text-sm font-semibold">{area.name}</span>}
           <div className="flex gap-1">
-            <button type="button" aria-label={`Move area ${index + 1} up`} disabled={index === 0 || updateSession.isPending} onClick={() => moveAreaDraft(index, -1)} className="rounded-md border border-[#d7d3c8] p-2 text-[#315e45] disabled:opacity-40" data-testid={`button-move-area-up-${index}`}><ArrowUp size={15}/></button>
-            <button type="button" aria-label={`Move area ${index + 1} down`} disabled={index === areaDraft.length - 1 || updateSession.isPending} onClick={() => moveAreaDraft(index, 1)} className="rounded-md border border-[#d7d3c8] p-2 text-[#315e45] disabled:opacity-40" data-testid={`button-move-area-down-${index}`}><ArrowDown size={15}/></button>
+            <button type="button" aria-label={`Move area ${index + 1} up`} disabled={area.kind !== 'area' || index === 0 || areaDraft[index - 1]?.kind !== area.kind || updateSession.isPending} onClick={() => moveAreaDraft(index, -1)} className="rounded-md border border-[#d7d3c8] p-2 text-[#315e45] disabled:opacity-40" data-testid={`button-move-area-up-${index}`}><ArrowUp size={15}/></button>
+            <button type="button" aria-label={`Move area ${index + 1} down`} disabled={area.kind !== 'area' || index === areaDraft.length - 1 || areaDraft[index + 1]?.kind !== area.kind || updateSession.isPending} onClick={() => moveAreaDraft(index, 1)} className="rounded-md border border-[#d7d3c8] p-2 text-[#315e45] disabled:opacity-40" data-testid={`button-move-area-down-${index}`}><ArrowDown size={15}/></button>
           </div>
           {!isExistingArea && <button type="button" aria-label={`Remove new area ${index + 1}`} disabled={updateSession.isPending} onClick={() => setAreaDraft(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 py-2 text-[#86594d] disabled:opacity-40" data-testid={`button-remove-new-area-${index}`}><X size={15}/></button>}
         </div>;
-      })}</div><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => setAreaDraft(current => [...current, { id: null, name: '' }])} className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-session-area"><Plus size={14}/>Add area</button>{areaEditorError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{areaEditorError}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setAreaEditorOpen(false)} disabled={updateSession.isPending}>Cancel</Button><Button onClick={saveAreas} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-save-session-areas">{updateSession.isPending ? 'Saving…' : 'Save areas'}</Button></div></Modal>}
+      })}</div><div className="mt-3 flex flex-wrap gap-x-4 gap-y-2"><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => addCountArea('area')} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-session-area"><Plus size={14}/>Add named area</button><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => addCountArea('overstock')} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-overstock-area"><Plus size={14}/>Add Overstock area</button><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => addCountArea('damaged')} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-damaged-area"><Plus size={14}/>Add Damaged area</button></div>{areaEditorError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{areaEditorError}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setAreaEditorOpen(false)} disabled={updateSession.isPending}>Cancel</Button><Button onClick={saveAreas} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-save-session-areas">{updateSession.isPending ? 'Saving…' : 'Save areas'}</Button></div></Modal>}
       {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : itemsQuery.isLoading ? <p role="status" className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">Loading catalog items…</p> : items.length === 0 ? detail.data.status === 'completed' ? <p className="rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={openSuppliedPicker}/> : <>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{locations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(locations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= locations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(locations[locationIndex + 1])} className="bg-[#315e45] text-white">{locationIndex === locations.length - 2 ? 'Continue to primary' : 'Next area'}<ArrowRight size={15}/></Button></div>}</div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{countMode === 'guided' && countingLocations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(countingLocations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= countingLocations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(countingLocations[locationIndex + 1])} className="bg-[#315e45] text-white">Next area<ArrowRight size={15}/></Button></div>}</div>
         {
         <div className="relative mb-4"><div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><label htmlFor="session-item-search" className="block text-xs font-bold text-[#59655e]">Choose a catalog item</label>{detail.data.status === 'in_progress' && <Button type="button" variant="outline" onClick={openSuppliedPicker} data-testid="button-add-supplied-item"><Plus size={15}/>Add supplied item</Button>}</div><div className="relative"><Search size={17} className="pointer-events-none absolute left-3 top-3.5 text-[#788079]"/><input id="session-item-search" value={itemSearch} onFocus={() => setPickerOpen(true)} onChange={event => {setItemSearch(event.target.value); setPickerOpen(true); setPickerActive(0);}} onKeyDown={event => {if(event.key==='ArrowDown'){event.preventDefault();setPickerActive(v=>Math.min(v+1,Math.max(0,matchingItems.length-1)));} if(event.key==='ArrowUp'){event.preventDefault();setPickerActive(v=>Math.max(0,v-1));} if(event.key==='Enter'&&pickerOpen&&matchingItems[pickerActive]){event.preventDefault();selectCatalogItem(matchingItems[pickerActive]);} if(event.key==='Escape')setPickerOpen(false);}} placeholder={selectedItemId ? 'Search another vendor, SKU or description' : 'Search vendor, SKU or description'} role="combobox" aria-autocomplete="list" aria-expanded={pickerOpen} aria-controls="session-item-results" aria-activedescendant={pickerOpen && matchingItems[pickerActive] ? `session-item-option-${matchingItems[pickerActive].id}` : undefined} autoComplete="off" className="form-field !mt-0 !pl-10 !pr-12" data-testid="input-session-item-search"/>{itemSearch && <button type="button" aria-label="Clear item search" onClick={() => {setItemSearch('');setPickerOpen(true);setPickerActive(0);}} className="absolute right-3 top-2.5 rounded p-1 text-[#647168]" data-testid="button-clear-item-search"><X size={17}/></button>}</div>{pickerOpen && <div id="session-item-results" role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-[#d8d5ca] bg-[#fbfaf6] p-1 shadow-lg">{itemsQuery.isError ? <p role="alert" className="p-3 text-sm text-[#9b3d33]">Items could not be loaded. Retry the catalog request.</p> : matchingItems.length === 0 ? <p className="p-3 text-sm text-[#69736d]" role="status">{itemSearch ? 'No matching items. Search only selects existing catalog items.' : 'No items available.'}</p> : matchingItems.map((item,index)=><button type="button" id={`session-item-option-${item.id}`} role="option" aria-selected={index===pickerActive} key={item.id} onMouseEnter={()=>setPickerActive(index)} onClick={()=>selectCatalogItem(item)} className={cx('block w-full rounded-lg px-3 py-2 text-left',index===pickerActive?'bg-[#e7eee5]':'hover:bg-[#f0efe8]')} data-testid={`option-session-item-${item.id}`}><span className="font-semibold">{item.vendor} <span className="mono text-xs">{item.sku}</span></span><span className="block truncate text-xs text-[#69736d]">{item.description}</span></button>)}</div>}</div>}
         {selectedItemId ? <div className="space-y-4">{items.filter(item => item.id === selectedItemId).map(item => {
           const existingLine = lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id));
-          return <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} unitLengthOverride={existingLine?.unitLengthSnapshot ?? undefined} existing={existingLine} sessionId={id} draftLifecycle={draftLifecycle} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} readOnly={detail.data?.status === 'completed'}/>;
+          return <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} unitLengthOverride={existingLine?.unitLengthSnapshot ?? undefined} existing={existingLine} sessionId={id} draftLifecycle={draftLifecycle} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} locationKind={activeLocation?.kind ?? 'primary'} readOnly={detail.data?.status === 'completed'}/>;
         })}</div> : <p className="rounded-xl border border-dashed border-[#c9c6bb] bg-[#fbfaf6] px-4 py-6 text-sm text-[#69736d]">Select a catalog item above to enter or review its count.</p>}
       </>}
       {suppliedPickerOpen && <Modal title={items.length ? 'Add supplied items' : 'Choose supplied items to count'} close={() => { if (!createItem.isPending && !isAddingSuppliedBatch) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
@@ -1072,21 +1098,21 @@ function SessionPage() {
           <div className="max-h-[55vh] space-y-5 overflow-y-auto pr-1">
             {suppliedGroups.length === 0 ? <div className="py-6 text-center"><p className="text-sm text-[#69736d]" role="status">{availableSuppliedItems.length ? `No supplied items match “${suppliedSearch.trim()}”.` : suppliedQuery.data?.length ? 'All supplied items are already in your catalog.' : 'No supplied items are available yet.'}</p><Button type="button" onClick={() => setLocation(`/catalog?returnTo=${encodeURIComponent(id)}`)} className="mt-3 bg-[#315e45] text-white" data-testid="button-add-custom-first-item"><Plus size={16}/>Add a custom item</Button></div> :
               suppliedGroups.map(group => <section key={group.vendor} aria-label={`${group.vendor} items`}>
-                <h3 className="sticky top-0 z-10 border-b border-[#e2dfd5] bg-[#fbfaf6] py-2 text-sm font-bold">{group.vendor}</h3>
-                  <ul className="divide-y divide-[#ece9e1]">{group.items.map(entry => {
-                    const key = suppliedCatalogKey(entry);
-                    return <li key={key} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-                   <div className="flex min-w-0 items-start gap-3">
-                     <input type="checkbox" checked={selectedSuppliedKeys.has(key)} disabled={createItem.isPending || isAddingSuppliedBatch}
-                       onChange={() => setSelectedSuppliedKeys(current => toggleSuppliedCatalogSelection(current, key))}
-                       aria-label={`Select ${entry.vendor} ${entry.sku} for batch addition`}
-                       className="mt-1 h-4 w-4 shrink-0 accent-[#315e45]" data-testid={`checkbox-supplied-item-${entry.sku}`}/>
-                     <div className="min-w-0"><p className="mono text-sm font-semibold">{entry.sku} <span className="font-sans font-normal text-[#7b837c]">· {entry.unitLength} ft</span></p><p className="mt-1 text-sm text-[#59655e]">{entry.description}</p></div>
-                   </div>
-                   <Button type="button" onClick={() => countSuppliedItem(entry)} disabled={createItem.isPending || isAddingSuppliedBatch} className="shrink-0 bg-[#315e45] text-white" data-testid={items.length ? `button-add-supplied-item-${entry.sku}` : `button-count-first-item-${entry.sku}`}>{createItem.isPending ? 'Adding…' : items.length ? 'Add to count' : 'Count your first item'}</Button>
-                 </li>;
-                  })}</ul>
-              </section>)}
+              <h3 className="sticky top-0 z-10 border-b border-[#e2dfd5] bg-[#fbfaf6] py-2 text-sm font-bold">{group.vendor}</h3>
+              <ul className="divide-y divide-[#ece9e1]">{group.items.map(entry => {
+                const key = suppliedCatalogKey(entry);
+                return <li key={key} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <input type="checkbox" checked={selectedSuppliedKeys.has(key)} disabled={createItem.isPending || isAddingSuppliedBatch}
+                      onChange={() => setSelectedSuppliedKeys(current => toggleSuppliedCatalogSelection(current, key))}
+                      aria-label={`Select ${entry.vendor} ${entry.sku} for batch addition`}
+                      className="mt-1 h-4 w-4 shrink-0 accent-[#315e45]" data-testid={`checkbox-supplied-item-${entry.sku}`}/>
+                    <div className="min-w-0"><p className="mono text-sm font-semibold">{entry.sku} <span className="font-sans font-normal text-[#7b837c]">· {entry.unitLength} ft</span></p><p className="mt-1 text-sm text-[#59655e]">{entry.description}</p></div>
+                  </div>
+                  <Button type="button" onClick={() => countSuppliedItem(entry)} disabled={createItem.isPending || isAddingSuppliedBatch} className="shrink-0 bg-[#315e45] text-white" data-testid={items.length ? `button-add-supplied-item-${entry.sku}` : `button-count-first-item-${entry.sku}`}>{createItem.isPending ? 'Adding…' : items.length ? 'Add to count' : 'Count your first item'}</Button>
+                </li>;
+              })}</ul>
+            </section>)}
           </div>}
         {pickerFeedback && <p className={cx('mt-3 text-sm', pickerFeedback.kind === 'error' ? 'text-[#9b3d33]' : 'text-[#315e45]')} role={pickerFeedback.kind === 'error' ? 'alert' : 'status'}>{pickerFeedback.message}</p>}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#e4e1d8] pt-4">
@@ -1097,6 +1123,14 @@ function SessionPage() {
           </Button>
         </div>
       </Modal>}
+      <section className="mt-8 border-t border-[#d8d5ca] pt-5" aria-label="Session actions">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={() => setShowStats(value => !value)} aria-expanded={showStats} className="rounded-lg border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-toggle-session-stats">{showStats ? 'Hide stats' : 'Show stats'}</button>
+          <ExportMenu rows={exportRows} title={detail.data.title}/>
+          {detail.data.status === 'in_progress' ? <Button onClick={finish} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-complete-session"><Check size={16}/>{updateSession.isPending ? 'Saving…' : 'Complete count'}</Button> : <Button onClick={reopen} disabled={updateSession.isPending} variant="outline" data-testid="button-reopen-session"><RotateCcw size={15}/>Reopen count</Button>}
+        </div>
+        {showStats && <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Combined pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Combined linear feet" value={`${fmt(totalFeet)} ft`} icon={ArrowRight}/><Metric label="Items counted" value={fmt(countedItems)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>}
+      </section>
       <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)} · Combined: {fmt(totalPieces)} pieces · {fmt(totalFeet)} ft</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Location','Vendor','SKU','Description','Length (ft)','Singles','Bundles','Bundle size','Other loose pieces','Lifts','Damaged singles','Entry note','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
     </>}
   </Shell>;
@@ -1143,12 +1177,12 @@ function putEntryPhoto(url: string, file: File, onProgress: (progress: number) =
     request.send(file);
   });
 }
-function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecycle, locationId, locationName, readOnly }: { item: CatalogItem; unitLengthOverride?: number; existing?: CountLine; sessionId: string; draftLifecycle: CountDraftLifecycle; locationId: string | null; locationName: string; readOnly: boolean }) {
+function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecycle, locationId, locationName, locationKind, readOnly }: { item: CatalogItem; unitLengthOverride?: number; existing?: CountLine; sessionId: string; draftLifecycle: CountDraftLifecycle; locationId: string | null; locationName: string; locationKind: CountLocationKind; readOnly: boolean }) {
   const saveLine = useSaveCountLineForAccount();
   const saveLocationLine = useSaveLocationCountLineForAccount();
   const uploadUrl = useRequestImageUploadUrl();
   const client = useQueryClient();
-  const draftKey = `${sessionId}:${locationId ?? 'legacy-primary'}:${item.id}`;
+  const draftKey = countDraftKey(sessionId, locationId, item.id);
   const fieldsForLine = (line: CountLineInput) => ({
     primarySingles: String(line.primarySingles),
     primaryBundleCount: String(line.primaryBundleCount),
@@ -1223,10 +1257,11 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
   const save = () => {
     if (draft.extraLiftSize.trim()) { setMessage('Add or clear the lift size before saving.'); return; }
     const validationMessage = validateCountEntryForm(draft.fields, {
-      bundlesEnabled: bundleEnabled,
+      bundlesEnabled: (locationKind === 'primary' || locationKind === 'area') && bundleEnabled,
       bundleSizeChosen: draft.bundleSizeChosen,
-      liftSizes: line.overstockLifts.map(lift => lift.piecesPerLift),
+      liftSizes: (locationKind === 'overstock' || locationKind === 'area') ? line.overstockLifts.map(lift => lift.piecesPerLift) : [],
       photosReady: photoFiles.every(file => file.status === 'uploaded'),
+      countKind: locationKind,
     });
     if (validationMessage) { setMessage(validationMessage); return; }
     const onSuccess = async (persisted: CountLine) => {
@@ -1320,7 +1355,7 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
        <div className="flex items-center gap-4 sm:text-right"><div><span className="mono text-[10px] uppercase tracking-wider text-[#7c857d]">Piece length</span><p className="mono font-semibold">{stockLength} ft</p></div><div className="min-w-[125px] rounded-lg bg-[#315e45] px-3 py-2 text-right text-white"><span className="mono text-[9px] uppercase tracking-wider text-[#cfddcf]">Footage preview</span><p className="mono text-xl font-bold text-[#f4c66c]">{fmt(feet)} <span className="text-sm text-white">ft</span></p><p className="mono text-[10px] text-[#d7e2d6]">{fmt(pieces)} pieces</p></div></div>
     </div>
     <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
-      <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#e7eee5] text-[#315e45]">1</span>Primary Location</h4>
+      {(locationKind === 'primary' || locationKind === 'area') && <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#e7eee5] text-[#315e45]">1</span>Primary Location</h4>
         <div className="grid grid-cols-2 gap-3">
           <NumberField label="Individual pieces" value={draft.fields.primarySingles ?? ''} onChange={value => setNumber('primarySingles', value)} disabled={readOnly} testId={`input-primary-singles-${item.id}`}/>
           <label className="col-span-2 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={bundleEnabled} disabled={readOnly} onChange={event => toggleBundles(event.target.checked)} data-testid={`checkbox-enable-bundles-${item.id}`}/>Count bundles</label>
@@ -1329,7 +1364,8 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
             <NumberField label="Bundle count" value={draft.fields.primaryBundleCount ?? ''} onChange={value => setNumber('primaryBundleCount', value)} disabled={readOnly} testId={`input-primary-bundles-${item.id}`}/>
           </>}
         </div>
-      </section>
+      </section>}
+      {(locationKind === 'overstock' || locationKind === 'area') && <>
       <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f4ead4] text-[#8c6525]">2</span>Other Loose Pieces</h4>
         <NumberField label="Individual pieces" value={draft.fields.overstockSingles ?? ''} onChange={v => setNumber('overstockSingles', v)} disabled={readOnly} testId={`input-overstock-singles-${item.id}`}/>
       </section><section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f4ead4] text-[#8c6525]">3</span>Overstock Lift Counts</h4>
@@ -1339,7 +1375,8 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
           <div className="mt-3 flex flex-wrap gap-1.5">{item.liftSizes.filter(size => !line.overstockLifts.some(l => l.piecesPerLift === size)).map(size => <button key={size} disabled={readOnly} onClick={() => addLiftSize(size)} className="rounded-md border border-[#d6d9ce] px-2 py-1 text-[11px] font-semibold text-[#54695a] hover:bg-[#edf2e9]" data-testid={`button-add-lift-size-${item.id}-${size}`}><Plus size={11} className="mr-1 inline"/>Add {size}</button>)}</div>
            {!readOnly && <form className="mt-2 flex gap-2" onSubmit={event => { event.preventDefault(); addLiftSize(Number(draft.extraLiftSize), true); }}><input type="number" inputMode="numeric" min="1" max="10000" value={draft.extraLiftSize} onChange={event => setExtraLiftDraft(event.target.value)} placeholder="Other pieces per lift" className="h-9 min-w-0 flex-1 rounded-md border border-[#d9d6cc] bg-[#fffefa] px-2.5 text-xs" aria-label="Other lift size" data-testid={`input-other-lift-size-${item.id}`}/><button className="rounded-md border border-[#d6d9ce] px-2.5 text-xs font-bold text-[#42634d]" data-testid={`button-add-other-lift-${item.id}`}>Add size</button></form>}
         </div>
-      </section><section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f7e9e5] text-[#8e463b]">4</span>Damaged</h4><NumberField label="Damaged individual pieces" value={draft.fields.damagedSingles ?? ''} onChange={v => setNumber('damagedSingles', v)} disabled={readOnly} testId={`input-damaged-singles-${item.id}`}/></section>
+       </section></>}
+       {(locationKind === 'damaged' || locationKind === 'area') && <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f7e9e5] text-[#8e463b]">4</span>Damaged</h4><NumberField label="Damaged individual pieces" value={draft.fields.damagedSingles ?? ''} onChange={v => setNumber('damagedSingles', v)} disabled={readOnly} testId={`input-damaged-singles-${item.id}`}/></section>}
        <section className="sm:col-span-2"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setNoteOpen(v=>!v)} aria-expanded={noteOpen} className="rounded-lg border px-3 py-2 text-xs font-bold" data-testid={`button-toggle-note-${item.id}`}>{noteOpen ? 'Hide note' : line.entryNote ? 'Show note' : 'Add note'}</button><button type="button" onClick={() => setPhotosOpen(v=>!v)} aria-expanded={photosOpen} className="rounded-lg border px-3 py-2 text-xs font-bold" data-testid={`button-toggle-photos-${item.id}`}><ImagePlus size={14} className="mr-1 inline"/>{photosOpen ? 'Hide photos' : `Photos${line.entryPhotos.length ? ` · ${line.entryPhotos.length}` : ''}`}</button></div>{noteOpen && <label className="mt-3 block text-xs font-semibold text-[#69736d]">Entry note<textarea maxLength={5000} value={line.entryNote} disabled={readOnly} onChange={event=>setLine(current=>({...current,entryNote:event.target.value}))} className="form-field min-h-20" data-testid={`textarea-entry-note-${item.id}`}/></label>}{photosOpen && <div className="mt-3 rounded-lg border border-dashed p-3"><input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={readOnly || photoSlotCount>=12} onChange={event=>{selectPhotos(event.target.files);event.currentTarget.value='';}} className="sr-only" data-testid={`input-entry-photos-${item.id}`}/><button type="button" disabled={readOnly || photoSlotCount>=12} onClick={()=>fileRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50"><ImagePlus size={15}/>Choose photos <span className="font-normal text-[#788079]">JPG, PNG, WEBP · 10 MB · max 12</span></button><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{line.entryPhotos.filter(path => !photoFiles.some(file => file.path === path)).map(path=><div key={path} className="relative"><img src={imageUrl(path)} alt="Saved count attachment" className="h-24 w-full rounded-md object-cover"/>{!readOnly&&<button type="button" aria-label="Remove saved photo" onClick={()=>setLine(current=>({...current,entryPhotos:current.entryPhotos.filter(value=>value!==path)}))} className="absolute right-1 top-1 rounded bg-white p-1"><X size={14}/></button>}</div>)}{photoFiles.map(file=><div key={file.id} className="relative rounded-md border p-1"><img src={file.url} alt={`Selected ${file.file.name}`} className="h-20 w-full rounded object-cover"/><p className="truncate text-[10px]" role="status">{file.status==='uploading'?`Uploading · ${file.progress}%`:file.status==='failed'?'Upload failed':file.status==='uploaded'?'Uploaded, not yet saved':'Selected'}</p>{file.status==='uploading'&&<div role="progressbar" aria-label={`Upload progress for ${file.file.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={file.progress} className="mt-1 h-1.5 overflow-hidden rounded bg-[#e5e5db]"><div className="h-full bg-[#315e45] transition-[width]" style={{width:`${file.progress}%`}}/></div>}{file.error&&<p role="alert" className="text-[10px] text-[#9d3c32]">{file.error}</p>}{file.status==='failed'&&!readOnly&&<button type="button" onClick={()=>void uploadPhoto(file.file,file.id)} className="text-xs font-bold text-[#315e45]">Retry</button>}{!readOnly&&<button type="button" aria-label={`Remove ${file.file.name}`} onClick={()=>removePhoto(file.id,file.path)} className="absolute right-1 top-1 rounded bg-white p-1"><X size={14}/></button>}</div>)}</div></div>}</section>
        {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span aria-live="polite" className={cx('text-xs', message && !message.startsWith('Saved') ? 'text-[#9d3c32]' : 'text-[#54705a]')}>{saving ? 'Saving to your session…' : photoFiles.some(file=>file.status==='uploading') ? 'Wait for photo uploads before saving.' : photoFiles.some(file=>file.status!=='uploaded') ? 'Retry or remove every photo that has not uploaded before saving.' : photoFiles.length ? 'Save to attach the uploaded photos.' : draft.extraLiftSize.trim() ? 'Add or clear the unfinished lift size.' : draft.fields.dirty ? 'Unsaved changes. Save to update this item.' : message || (existing ? `Last saved ${dateLabel(existing.updatedAt)}` : 'Not saved yet')}</span><Button onClick={save} disabled={saving || photoFiles.some(file=>file.status!=='uploaded')} className="bg-[#315e45] text-white" data-testid={`button-save-line-${item.id}`}><Save size={15}/>{saving ? 'Saving…' : 'Save count'}</Button></div>}
     </div>

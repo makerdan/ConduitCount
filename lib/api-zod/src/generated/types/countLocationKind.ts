@@ -12,4 +12,6 @@ export type CountLocationKind = typeof CountLocationKind[keyof typeof CountLocat
 export const CountLocationKind = {
   area: 'area',
   primary: 'primary',
+  overstock: 'overstock',
+  damaged: 'damaged',
 } as const;

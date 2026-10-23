@@ -30,6 +30,7 @@ export * from './countSessionInputCountMethod';
 export * from './countSessionStatus';
 export * from './countSessionSummary';
 export * from './countSessionUpdate';
+export * from './countSessionUpdateAreaKindsItem';
 export * from './countSessionUpdateStatus';
 export * from './createCountSessionParams';
 export * from './createYardItemParams';

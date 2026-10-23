@@ -95,3 +95,43 @@ test("damaged singles contribute exactly once to pieces and saved footage", () =
     totalLinearFeet: 1640,
   });
 });
+
+test("numbered Overstock and Damaged rows aggregate independently with each saved length snapshot", () => {
+  const totals = calculateCountSessionTotals([
+    {
+      itemId: "item-1",
+      line: { ...countedLine, primarySingles: 2 },
+      unitLength: 20,
+      unitLengthSnapshot: 10,
+    },
+    {
+      itemId: "item-1",
+      line: {
+        ...countedLine,
+        overstockSingles: 3,
+        overstockLifts: [{ piecesPerLift: 20, liftCount: 1 }],
+      },
+      unitLength: 20,
+      unitLengthSnapshot: 16,
+    },
+    {
+      itemId: "item-1",
+      line: { ...countedLine, damagedSingles: 4 },
+      unitLength: 20,
+      unitLengthSnapshot: 20,
+    },
+    {
+      itemId: "item-1",
+      line: { ...countedLine, primarySingles: 5 },
+      unitLength: 20,
+      unitLengthSnapshot: 10,
+    },
+  ]);
+
+  assert.deepEqual(totals, {
+    catalogItemCount: 1,
+    countedItemCount: 1,
+    totalPieces: 34,
+    totalLinearFeet: 518,
+  });
+});

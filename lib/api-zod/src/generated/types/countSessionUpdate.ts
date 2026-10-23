@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { CountSessionUpdateAreaKindsItem } from './countSessionUpdateAreaKindsItem';
 import type { CountSessionUpdateStatus } from './countSessionUpdateStatus';
 
 export interface CountSessionUpdate {
@@ -24,4 +25,6 @@ export interface CountSessionUpdate {
   areaNames?: string[];
   /** @maxItems 20 */
   areaOrder?: (string | null)[];
+  /** @maxItems 20 */
+  areaKinds?: CountSessionUpdateAreaKindsItem[];
 }
