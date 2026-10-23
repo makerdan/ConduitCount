@@ -14,3 +14,31 @@ mtime_ms = 1792700242414
 storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:da82db25-8657-4fee-a399-413654b3cec7/d073a9c9-a2fd-4a78-aab7-4f6245cd0424/29fdc451-a5ee-45c9-a9d4-cc02fdebeb2a"
 storage_version_token = "1792700246180887"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "oQ9tcaMqqPXwGOsV9MRk0"
+uri = "file://.agents/skills/follow-up-tasks/SKILL.md"
+type = "text"
+title = "Follow-Up Tasks skill"
+description = "Download the canonical Follow-Up Tasks skill as a Markdown file."
+logical_id = "641e0a8c-ebf1-4429-8bc9-fa025227fc3d"
+content_hash = "sha256:00660f8cc8b4885a0faf0837672baae008a51fe3b0cce27583a83ec7978fe83a"
+size = 10945
+mtime_ms = 1792718202400
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:da82db25-8657-4fee-a399-413654b3cec7/641e0a8c-ebf1-4429-8bc9-fa025227fc3d/da4c8415-dc98-4e74-ae52-19383bbcb739"
+storage_version_token = "1792718418962714"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "4vSxAUe71rRl7mV97hFVJ"
+uri = "file://.local/exports/follow-up-tasks.zip"
+type = "unspecified"
+title = "Follow-Up Tasks skill (ZIP)"
+description = "Download the current canonical skill. The ZIP contains SKILL.md at its root."
+logical_id = "bc79fdc6-fdb2-4a8b-8947-6970dbce83bf"
+content_hash = "sha256:c81d767650e19036c6af8e3fbf50853551ab10a643e57069735cddbdeb3b2347"
+size = 4796
+mtime_ms = 1792718454538
+storage_uri = "gcs://replit-rams-assets-janeway/rams/assets/repl:da82db25-8657-4fee-a399-413654b3cec7/bc79fdc6-fdb2-4a8b-8947-6970dbce83bf/33891d75-a818-4408-9d4c-47ccb4baf960"
+storage_version_token = "1792718457302106"
+content_type = "application/octet-stream"

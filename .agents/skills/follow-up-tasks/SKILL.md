@@ -73,6 +73,9 @@ For every ordinary implementation follow-up in an adopting project:
 5. **Check the dedicated publication capability and complete batch.** Before the
    one-shot call, verify its supported fields and payload limits. No custom
    publication/readback/association or native-approval evidence is required.
+   Custom publication intent, exact host readback and a separate association route
+   are not prerequisites. Missing custom readback or association integration alone
+   does not block publication.
    Every ordinary item must be locally admitted;
    every complete payload must fit. Initial publication carries exact complete
    sealed content, permanent ID, revision/hash, tier and governing contracts using
@@ -113,6 +116,10 @@ reseal or treat creation as authorization. There is no custom association,
 readback or approval ceremony. Ordinary task approval authorizes the Agent,
 who remains responsible for cancellation and scope changes; local guards do not
 independently authenticate native state or intercept platform actions.
+
+Do not manufacture host support with environment flags, fixture results or a
+general creation adapter. Use only actual supported host capabilities; this
+safeguard does not introduce custom host-evidence prerequisites.
 
 If completing the same assigned task again, review existing suggestions and use
 `markFollowUpTaskObsolete` for genuinely stale ones; do not propose a second batch.

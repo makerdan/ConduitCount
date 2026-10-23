@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const skill = await readFile(new URL("../SKILL.md", import.meta.url), "utf8");
+const normalizedSkill = skill.replace(/\s+/g, " ");
 
 test("follow-up instructions place admission before the display-producing callback", () => {
   const checkpoint = skill.indexOf("## Before suggestions are shown: admission checkpoint");
@@ -30,6 +31,35 @@ test("follow-up instructions preserve the dedicated API lifecycle and recovery r
     "not `bulkCreateProjectTasks` or", "`createProjectTask`",
   ]) assert.ok(skill.includes(obligation), obligation);
   assert.doesNotMatch(skill, /Associate returned references separately|complete exact host readback/);
+});
+
+test("follow-up instructions prohibit manufacturing unsupported host capabilities", () => {
+  assert.match(normalizedSkill,
+    /Do not manufacture host support with environment flags, fixture results or a general creation adapter\./);
+  assert.match(normalizedSkill,
+    /Use only actual supported host capabilities; this safeguard does not introduce custom host-evidence prerequisites\./);
+  assert.match(normalizedSkill, /Use the supported live schema, not invented gate fields\./);
+  assert.match(normalizedSkill,
+    /No unsupported fields, truncated contract, pointer-only substitute, placeholder task, fabricated native reference or fallback to general task creation\./);
+});
+
+test("ordinary publication does not depend on custom intent, readback or association mechanisms", () => {
+  assert.match(normalizedSkill,
+    /No custom publication\/readback\/association or native-approval evidence is required\./);
+  assert.match(normalizedSkill,
+    /Custom publication intent, exact host readback and a separate association route are not prerequisites\./);
+  assert.match(normalizedSkill,
+    /Missing custom readback or association integration alone does not block publication\./);
+
+  // Reject the attachment's conflicting requirements even if the compatible
+  // statements above remain elsewhere in the skill.
+  for (const conflictingRequirement of [
+    /verify its supported fields and payload limits, full current readback and separate association route/i,
+    /persist publication intent with expected revision\/context/i,
+    /reconcile each item using complete exact host readback/i,
+    /associate returned references separately/i,
+    /missing, conflicting or ambiguous readback blocks association and execution/i,
+  ]) assert.doesNotMatch(normalizedSkill, conflictingRequirement);
 });
 
 test("follow-up instructions require scope-based guard review and post-Start preflight without invented authority", () => {
