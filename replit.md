@@ -52,12 +52,19 @@ runner evidence live only under `.local/failure-gate/`; working plans remain
 by Git/deployment, and not automatically retained across workspaces. Preserve
 complete state through owner-managed retention when continuity is required;
 never regenerate or reuse consumed identities. Policy catalogs remain read-only
-inputs. Existing `docs/validation/failure-gate/` records/plans/contracts stay at
-their original paths and governing revisions: guards read them without writes,
-duplicate local/legacy IDs block, and no fallback migrates or rebinds history.
-Legacy lifecycle writes and dispatch block pending owner-directed support rather
-than mutate or relocate records. No migration or remote synchronization is
-provided. See the Failure Gate README's storage compatibility boundary.
+inputs. Existing `docs/validation/failure-gate/` records/plans/contracts stay
+unchanged at their original paths and governing revisions. For an authorized
+legacy task, prepare writable state with
+`node scripts/failure-gate/migrate-legacy.mjs <task-id>` before its read-only
+guard; amend/run also perform this preparation automatically. This storage-only
+migration preserves ID, revision, plan bytes, tier, policy and recorded results,
+archives exact origins, and seals the local copy's new path/provenance. It can
+restore a missing working copy but never overwrites a mismatched one. Duplicate
+IDs still block unless they prove this exact migration; source/archive drift
+blocks rather than falling back. Historical policies still require supported
+authorized amendment before adopting current rules. Gate maintenance uses
+disposable fixtures, not bulk migration of real ledgers. No remote
+synchronization is provided. See the Failure Gate README's storage boundary.
 
 The current canonical contract pin is
 `1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`; preserve

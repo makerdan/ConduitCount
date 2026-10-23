@@ -82,6 +82,7 @@ async function verifyMigratedLegacyPair(root, id, localRecordPath, legacyRecordP
     migration.sourceRecordPath !== `${legacyStateRoot}/records/${id}.json` ||
     migration.sourcePlanPath !== originalRecord.planPath ||
     migration.sourceContractPath !== sourceContractPath ||
+    migration.sourceSealSha256 !== originalRecord.sealSha256 ||
     originalRecord.id !== id ||
     originalRecord.state !== "SEALED" ||
     originalRecord.sealSha256 !== sealDigest(originalRecord) ||
@@ -89,7 +90,12 @@ async function verifyMigratedLegacyPair(root, id, localRecordPath, legacyRecordP
     migration.sourceRecordSha256 !== sha256(originalRecordBytes) ||
     migration.sourcePlanSha256 !== originalRecord.planSha256 ||
     migration.sourceContractSha256 !== originalRecord.skillRevision ||
-    JSON.stringify(migration.originPaths) !== JSON.stringify(expectedOrigins)
+    !Number.isInteger(localRecord.revision) ||
+    localRecord.revision < originalRecord.revision ||
+    Object.keys(migration.originPaths ?? {}).length !== 3 ||
+    Object.entries(expectedOrigins).some(
+      ([key, value]) => migration.originPaths?.[key] !== value,
+    )
   ) {
     throw new GateError(
       `Conflicting local/legacy records for ${id}. The local copy does not prove an exact supported migration from the preserved legacy revision.`,
@@ -525,6 +531,37 @@ async function writeImmutableOrVerify(filePath, content, mode = 0o644) {
         `An immutable revision already exists with different content at ${filePath}. Preserve history and choose the supported recovery route.`,
       );
     }
+  }
+}
+
+// Migration preparation must be restart-safe: publish complete bytes exclusively,
+// never expose partially written origin snapshots or replace another task record.
+async function publishMigrationFile(filePath, content, { verifyExisting = true } = {}) {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const stagingPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  let handle;
+  try {
+    handle = await open(stagingPath, "wx", 0o644);
+    await handle.writeFile(content);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    try {
+      await link(stagingPath, filePath);
+    } catch (error) {
+      if (error.code !== "EEXIST" || !verifyExisting) throw error;
+      const existing = await readFile(filePath);
+      if (!existing.equals(Buffer.from(content))) {
+        throw new GateError(
+          `Legacy migration preparation conflicts with existing bytes at ${filePath}. Preserve them and reconcile this exact file; no source or active record was replaced.`,
+        );
+      }
+    }
+  } finally {
+    await handle?.close();
+    await unlink(stagingPath).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+    });
   }
 }
 
@@ -1040,7 +1077,7 @@ export async function readSealedTask(
         `Local task plan cannot be read at ${record.localPlanPath}: ${error.message}. Restore it from the durable sealed revision.`,
       );
     }
-    if (!allowMissingLocalPlan) {
+    if (!allowMissingLocalPlan || storageRoot !== legacyStateRoot) {
       throw new GateError(
         `Local task plan is missing at ${record.localPlanPath}. Validation is read-only; explicitly restore the exact durable sealed revision before retrying.`,
       );
@@ -1093,7 +1130,7 @@ export async function readSealedTask(
 
 export async function migrateLegacyTask(root, id) {
   const initial = await resolveTaskLocation(root, id);
-  if (initial.storageRoot === stateRoot) return initial;
+  if (initial.storageRoot === stateRoot) return { ...initial, migrated: false };
   const lockDir = path.join(root, stateRoot, "locks");
   const lockPath = path.join(lockDir, `${id}.lock`);
   await mkdir(lockDir, { recursive: true });
@@ -1108,7 +1145,10 @@ export async function migrateLegacyTask(root, id) {
     }));
     await lock.sync();
   } catch (error) {
-    await lock?.close();
+    if (lock) {
+      await lock.close();
+      await unlink(lockPath).catch(() => {});
+    }
     throw new GateError(
       `Cannot migrate legacy task ${id} while its lifecycle is active or its lock needs owner repair: ${error.message}.`,
     );
@@ -1116,8 +1156,11 @@ export async function migrateLegacyTask(root, id) {
 
   try {
     const currentLocation = await resolveTaskLocation(root, id);
-    if (currentLocation.storageRoot === stateRoot) return currentLocation;
+    if (currentLocation.storageRoot === stateRoot) {
+      return { ...currentLocation, migrated: false };
+    }
     const source = await readSealedTask(root, id, {
+      allowCatalogDrift: true,
       allowMissingLocalPlan: true,
     });
     if (source.storageRoot !== legacyStateRoot) {
@@ -1134,17 +1177,17 @@ export async function migrateLegacyTask(root, id) {
       `${source.record.skillRevision}.md`,
     );
     const contractBytes = await readFile(sourceContractPath);
-    if (
-      sha256(recordBytes) !== source.record.sealSourceSha256 &&
-      sha256(recordBytes) !== sha256(await readFile(source.recordPath))
-    ) {
+    if (JSON.stringify(JSON.parse(recordBytes)) !== JSON.stringify(source.record)) {
       throw new GateError(
         `Legacy task ${id} changed while its migration source was being read.`,
       );
     }
-    if (sha256(planBytes) !== source.record.planSha256) {
+    if (
+      sha256(planBytes) !== source.record.planSha256 ||
+      sha256(contractBytes) !== source.record.skillRevision
+    ) {
       throw new GateError(
-        `Legacy task ${id} plan bytes do not match the sealed digest; migration stopped without changing its source.`,
+        `Legacy task ${id} plan or governing contract bytes do not match the sealed digests; migration stopped without changing its source.`,
       );
     }
 
@@ -1154,30 +1197,30 @@ export async function migrateLegacyTask(root, id) {
       plan: `${originRoot}/plan.md`,
       contract: `${originRoot}/contract.md`,
     };
-    await writeImmutableOrVerify(
+    await publishMigrationFile(
       path.join(root, originPaths.record),
-      recordBytes.toString("utf8"),
+      recordBytes,
     );
-    await writeImmutableOrVerify(
+    await publishMigrationFile(
       path.join(root, originPaths.plan),
-      planBytes.toString("utf8"),
+      planBytes,
     );
-    await writeImmutableOrVerify(
+    await publishMigrationFile(
       path.join(root, originPaths.contract),
-      contractBytes.toString("utf8"),
+      contractBytes,
     );
 
     const localPlanPath =
       `${stateRoot}/plans/${id}${source.record.revision > 1 ? `-r${source.record.revision}` : ""}.md`;
     const localContractPath =
       `${stateRoot}/contracts/${source.record.skillRevision}.md`;
-    await writeImmutableOrVerify(
+    await publishMigrationFile(
       path.join(root, localPlanPath),
-      planBytes.toString("utf8"),
+      planBytes,
     );
-    await writeImmutableOrVerify(
+    await publishMigrationFile(
       path.join(root, localContractPath),
-      contractBytes.toString("utf8"),
+      contractBytes,
     );
     const workingCopyPath = path.join(root, source.record.localPlanPath);
     try {
@@ -1194,7 +1237,7 @@ export async function migrateLegacyTask(root, id) {
           `Cannot inspect the local working plan for ${id}: ${error.message}.`,
         );
       }
-      await atomicWrite(workingCopyPath, planBytes.toString("utf8"));
+      await publishMigrationFile(workingCopyPath, planBytes);
     }
 
     const currentRecordBytes = await readFile(source.recordPath);
@@ -1232,12 +1275,13 @@ export async function migrateLegacyTask(root, id) {
       },
     };
     migrated.sealSha256 = sealDigest(migrated);
-    await writeImmutable(
+    await publishMigrationFile(
       localRecordPath,
       `${JSON.stringify(migrated, null, 2)}\n`,
+      { verifyExisting: false },
     );
     await resolveTaskLocation(root, id);
-    return { storageRoot: stateRoot, recordPath: localRecordPath };
+    return { storageRoot: stateRoot, recordPath: localRecordPath, migrated: true };
   } finally {
     await lock?.close();
     await unlink(lockPath).catch(() => {});

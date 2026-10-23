@@ -152,6 +152,7 @@ New provisioning writes generated state only under `.local/`:
 | `.local/failure-gate/contracts/<sha256>.md` | Exact governing skill snapshot |
 | `.local/failure-gate/evidence/<id>/` | Revision-bound runner results |
 | `.local/failure-gate/locks/<id>.lock` | Shared runner/amendment coordination |
+| `.local/failure-gate/origins/<id>/` | Exact immutable legacy record, plan and contract used for storage migration |
 
 The canonical sources, pin, tier catalog, baseline catalog and Regression Guard
 cutover remain read-only provisioning inputs outside `.local/`. This storage
@@ -163,13 +164,15 @@ fresh environment or cleanup may not retain it. Preserve the complete local
 ledger, reservations, revisions, contracts and evidence through an owner-managed
 retention process when continuity is needed; never regenerate records from a
 native task number or reuse a consumed ID. UUID collision resistance does not
-provide cross-workspace synchronization. No remote ledger or migration is provided.
+provide cross-workspace synchronization. No remote ledger or synchronization is
+provided. The storage-only legacy migration below is not a backup or remote sync.
 
 The resolver probes both `.local/failure-gate/records/` and the original
-`docs/validation/failure-gate/records/`. Any duplicate ID blocks, even if one
-record is malformed, reserved or identical. Unreadable records are errors, not
-permission to fall back. New reservations check legacy consumption and use
-exclusive local creation. Concurrent new provisioners retain unique reservations.
+`docs/validation/failure-gate/records/`. Duplicate IDs block, even if one record
+is malformed, reserved or identical, except for a verified supported migration
+pair as described below. Unreadable records are errors, not permission to fall
+back. New reservations check legacy consumption and use exclusive local
+creation. Concurrent new provisioners retain unique reservations.
 
 Legacy guards read the original record, sealed plan and contract snapshot at
 their exact original paths and revisions, without rewriting or rebinding them.
@@ -177,13 +180,46 @@ Contract snapshots never fall back between ledgers. Recorded plan paths must
 match their ledger and revision; working copies remain `.local/tasks/<id>.md`.
 Missing working copies require explicit exact restoration, not a guard write.
 
-Legacy amendments, execution and result persistence **block before lifecycle
-writes or workload dispatch**. They cannot safely use the local-only write
-contract while changing a legacy record, and no supported migration is provided.
-The blocker asks for owner-directed legacy lifecycle support; it does not
-silently relocate, rebind or assign new policy to old work. This restriction
-preserves historical records/results rather than claiming legacy execution
-support. A missing local record never authorizes recreating legacy state locally.
+### Supported legacy preparation
+
+For an authorized legacy task, before its read-only plan guard:
+
+```sh
+node scripts/failure-gate/migrate-legacy.mjs <task-id>
+node scripts/failure-gate/guard-plan.mjs <task-id>
+```
+
+The supported amend and run entry points also prepare a legacy record
+automatically before their normal checks and shared lifecycle lock. No workload
+is launched by the standalone migration command.
+
+Preparation acquires the task's shared lock and validates the exact legacy
+revision. It writes **only inside `.local/`**:
+
+- exact immutable source record, plan and governing contract under `origins/`;
+- local copies of the same plan and governing contract;
+- a missing `.local/tasks/<id>.md` working copy, restored from the sealed bytes;
+- an active local record with the same ID, task revision, plan digest, assigned
+  tier/workload, policy/Regression Guard revisions, baseline, history and results.
+
+Only the active record's storage path and migration provenance change; its seal
+is recomputed to bind them. This is not a plan amendment or policy upgrade.
+Original `docs/` records, seals, plans, snapshots, history and evidence are never
+rewritten, relocated or deleted. Old result references remain readable at their
+original paths; new results go to the local evidence directory.
+
+The local record is selected over the retained legacy source only when its seal,
+source hashes and exact origin archives prove the pairing. Source/archive drift,
+conflicting IDs, differing prepared bytes, mismatched working copies and active
+locks fail closed without overwriting them. Complete preparation stages publish
+exclusively and can be resumed; rerunning a completed migration is read-only.
+Guards remain read-only and never create or repair task state.
+
+Storage preparation does **not** bypass authorization, change scope, select a
+different tier or make an unsupported historical execution policy current.
+Normal guards and runner checks still apply; changes to governing rules require
+a supported authorized amendment on the same ID. Gate-maintenance tests use
+disposable fixtures and do not bulk-migrate real task ledgers.
 
 ## Enforcement boundary
 

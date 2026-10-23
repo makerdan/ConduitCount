@@ -19,8 +19,8 @@ export const localExecutionRevisions = Object.freeze([
 
 // The exported route and CLI have identical local guards, with no injection API.
 export async function runTaskTier(root, id, tier) {
-  const inspected = await readSealedTask(root, id);
   await requireLocalTaskLocation(root, id);
+  const inspected = await readSealedTask(root, id);
   let release;
   try {
     release = await acquireTaskLock(root, id);

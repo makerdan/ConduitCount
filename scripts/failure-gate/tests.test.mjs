@@ -22,6 +22,7 @@ import {
   readSealedTask,
   sealDigest,
   sha256,
+  migrateLegacyTask,
   stateRoot,
   legacyStateRoot,
 } from "./core.mjs";
@@ -70,6 +71,7 @@ async function fixture(t, { productionOnly = false } = {}) {
     "runner-state.mjs",
     "workload.mjs",
     "regression-guard.mjs",
+    "migrate-legacy.mjs",
   ];
   const scriptDir = path.join(root, "scripts/failure-gate");
   await mkdir(scriptDir, { recursive: true });
@@ -120,7 +122,7 @@ function provisionInput(overrides = {}) {
 
 // Constructs old-format state only in a disposable root. No live history is
 // copied, edited or migrated to exercise compatibility.
-async function legacyFixture(root, { amended = false } = {}) {
+async function legacyFixture(root, { amended = false, withEvidence = false } = {}) {
   const created = await provisionTask(root, provisionInput());
   if (amended) await amendTask(root, created.id, { reason: "Fixture second revision." });
   const local = await readSealedTask(root, created.id);
@@ -128,6 +130,25 @@ async function legacyFixture(root, { amended = false } = {}) {
     ...local.record,
     planPath: local.record.planPath.replace(stateRoot, legacyStateRoot),
   };
+  if (withEvidence) {
+    const evidencePath = `${legacyStateRoot}/evidence/${record.id}/preserved-fixture-run.json`;
+    await mkdir(path.dirname(path.join(root, evidencePath)), { recursive: true });
+    await writeFile(path.join(root, evidencePath), JSON.stringify({
+      taskId: record.id,
+      taskRevision: record.revision,
+      completionState: "FAIL",
+      fixtureOnly: true,
+      marker: "preserved historical evidence",
+    }));
+    record.runs = [{
+      evidencePath,
+      revision: record.revision,
+      completionState: "FAIL",
+      tier: record.validation.tier,
+      fixtureOnly: true,
+    }];
+    record.latestCompletionState = "FAIL";
+  }
   record.sealSha256 = sealDigest(record);
   const recordPath = path.join(root, legacyStateRoot, "records", `${record.id}.json`);
   const planPath = path.join(root, record.planPath);
@@ -223,10 +244,10 @@ test("supported CLI provisioning, guard, amendment and runner write only inside 
   );
 });
 
-test("legacy records resolve exact original revisions without mutation or contract fallback", async (t) => {
+test("legacy migration preserves source bytes, identity, governing policy and historical evidence", async (t) => {
   const root = await fixture(t);
   for (const amended of [false, true]) {
-    const old = await legacyFixture(root, { amended });
+    const old = await legacyFixture(root, { amended, withEvidence: true });
     const before = await fileSnapshot(root);
     const read = await readSealedTask(root, old.id);
     assert.equal(read.recordPath, old.recordPath);
@@ -234,17 +255,115 @@ test("legacy records resolve exact original revisions without mutation or contra
     assert.equal(read.record.revision, amended ? 2 : 1);
     assert.equal(read.record.sealSha256, old.record.sealSha256);
     assert.equal(read.plan, old.plan);
-    await assert.rejects(amendTask(root, old.id, { reason: "Must not migrate." }), /Legacy task.*read-only/);
-    await assert.rejects(withTaskContext(root, old.id, "test-standard"), /Legacy task.*read-only/);
-    await assert.rejects(persistResult(root, old.record, { completionState: "PASS" }, {
-      updateRecord: true,
-    }), /Legacy task.*read-only/);
     assert.deepEqual(await fileSnapshot(root), before);
+    await rm(path.join(root, old.record.localPlanPath));
+    await assert.rejects(readSealedTask(root, old.id), /Validation is read-only/);
+    const migration = await migrateLegacyTask(root, old.id);
+    assert.equal(migration.migrated, true);
+    const local = await readSealedTask(root, old.id);
+    assert.equal(local.storageRoot, stateRoot);
+    assert.equal(local.record.id, old.record.id);
+    assert.equal(local.record.revision, old.record.revision);
+    assert.equal(local.record.skillRevision, old.record.skillRevision);
+    assert.equal(local.record.planSha256, old.record.planSha256);
+    assert.deepEqual(local.record.validation, old.record.validation);
+    assert.deepEqual(local.record.regressionGuard, old.record.regressionGuard);
+    assert.deepEqual(local.record.runs, old.record.runs);
+    assert.equal(local.plan, old.plan);
+    assert.equal(await readFile(path.join(root, old.record.localPlanPath), "utf8"), old.plan);
+    assert.equal(await readFile(old.recordPath, "utf8"), await readFile(
+      path.join(root, local.record.legacyMigration.originPaths.record), "utf8",
+    ));
+    const nonlocal = (snapshot) => Object.fromEntries(
+      Object.entries(snapshot).filter(([file]) => !file.startsWith(".local/")),
+    );
+    assert.deepEqual(nonlocal(await fileSnapshot(root)), nonlocal(before));
+    const localBytes = await readFile(local.recordPath, "utf8");
+    assert.equal((await migrateLegacyTask(root, old.id)).migrated, false);
+    assert.equal(await readFile(local.recordPath, "utf8"), localBytes);
     await rm(old.contractPath);
-    // An identical local snapshot exists, but cannot replace the legacy one.
-    await assert.rejects(readSealedTask(root, old.id), /preserved contract is unavailable/);
+    // A local snapshot cannot conceal source drift in the retained legacy pair.
+    await assert.rejects(readSealedTask(root, old.id), /source .* is unavailable/);
     await copyFile(path.join(root, stateRoot, "contracts", `${old.record.skillRevision}.md`), old.contractPath);
   }
+});
+
+test("production legacy run and amendment restore missing working copies and write only inside .local", async (t) => {
+  const root = await fixture(t, { productionOnly: true });
+  const tiersPath = path.join(root, "docs/validation/tiers.json");
+  const tiers = JSON.parse(await readFile(tiersPath, "utf8"));
+  tiers.tiers["test-standard"].command = [process.execPath, "-e", "process.exit(0)"];
+  await writeFile(tiersPath, JSON.stringify(tiers));
+  const old = await legacyFixture(root, { withEvidence: true });
+  await rm(path.join(root, old.record.localPlanPath));
+  const before = await fileSnapshot(root);
+  const restricted = (script, args = []) => execFileAsync(process.execPath, [
+    "--import", path.join(projectRoot, "scripts/failure-gate/testing/write-boundary.mjs"),
+    path.join(root, "scripts/failure-gate", script), ...args,
+  ], {
+    cwd: root, timeout: 10_000,
+    env: { ...process.env, TASK_ID: old.id, TASK_PLAN_FILE: old.record.localPlanPath },
+  });
+  assert.match((await restricted("run-tier.mjs", [
+    old.id, "--tier", "test-standard",
+  ])).stdout, /execution PASS/);
+  const executed = await readSealedTask(root, old.id);
+  assert.equal(executed.record.latestCompletionState, "PASS");
+  assert.equal(executed.record.runs.length, 2);
+  assert.deepEqual(executed.record.runs[0], old.record.runs[0]);
+  assert.ok(executed.record.runs[1].evidencePath.startsWith(".local/"));
+  await restricted("amend-plan.mjs", [old.id, "--reason", "Continue the preserved task locally."]);
+  const amended = await readSealedTask(root, old.id);
+  assert.equal(amended.record.revision, 2);
+  assert.equal(amended.record.runs.length, 2);
+  assert.deepEqual(JSON.parse(await readFile(
+    path.join(root, stateRoot, "records/history", old.id, "revision-1.json"), "utf8",
+  )), executed.record);
+  const recordBytes = await readFile(amended.recordPath, "utf8");
+  assert.match((await restricted("migrate-legacy.mjs", [old.id])).stdout, /already local/);
+  assert.equal(await readFile(amended.recordPath, "utf8"), recordBytes);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(await fileSnapshot(root)).filter(([file]) => !file.startsWith(".local/"))),
+    Object.fromEntries(Object.entries(before).filter(([file]) => !file.startsWith(".local/"))),
+  );
+});
+
+test("legacy migration resumes matching preparation but refuses active locks and mismatched working copies", async (t) => {
+  const root = await fixture(t);
+  const old = await legacyFixture(root);
+  const origin = path.join(root, stateRoot, "origins", old.id, "record.json");
+  await mkdir(path.dirname(origin), { recursive: true });
+  await copyFile(old.recordPath, origin); // A completed stage from an interrupted attempt.
+  const release = await acquireTaskLock(root, old.id);
+  try {
+    await assert.rejects(migrateLegacyTask(root, old.id), /lifecycle is active/);
+    await assert.rejects(readFile(path.join(root, stateRoot, "records", `${old.id}.json`)), { code: "ENOENT" });
+  } finally {
+    await release();
+  }
+  const working = path.join(root, old.record.localPlanPath);
+  await writeFile(working, "unrelated local draft");
+  await assert.rejects(migrateLegacyTask(root, old.id), /Local task plan differs/);
+  assert.equal(await readFile(working, "utf8"), "unrelated local draft");
+  await writeFile(working, old.plan);
+  await migrateLegacyTask(root, old.id);
+  assert.equal((await readSealedTask(root, old.id)).storageRoot, stateRoot);
+});
+
+test("a migrated legacy source or immutable origin cannot drift silently", async (t) => {
+  const root = await fixture(t);
+  const old = await legacyFixture(root);
+  await migrateLegacyTask(root, old.id);
+  const local = await readSealedTask(root, old.id);
+  const bytes = await readFile(local.recordPath, "utf8");
+  await writeFile(old.planPath, `${old.plan}\nsource drift`);
+  await assert.rejects(readSealedTask(root, old.id), /source\/archive mismatch/);
+  await assert.rejects(amendTask(root, old.id, { reason: "Must not overwrite source drift." }), /source\/archive mismatch/);
+  assert.equal(await readFile(local.recordPath, "utf8"), bytes);
+  await writeFile(old.planPath, old.plan);
+  await writeFile(path.join(root, local.record.legacyMigration.originPaths.record), "{}");
+  await assert.rejects(readSealedTask(root, old.id), /source\/archive mismatch/);
+  assert.equal(await readFile(local.recordPath, "utf8"), bytes);
 });
 
 test("conflicting local and legacy IDs fail closed even for malformed or reserved records", async (t) => {
