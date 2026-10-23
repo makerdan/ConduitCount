@@ -68,12 +68,40 @@ try {
 
     assert.match(html, />CON</);
     assert.match(html, />GAL12</);
-    assert.match(html, /Supplier lift-sheet footage/);
+    assert.match(html, /aria-expanded="false"/);
+    assert.match(html, /aria-controls="catalog-item-details-/);
+    assert.match(html, /<ul[^>]*hidden[^>]*data-testid="catalog-expanded-description-rigid-10"/);
     assert.match(
       html,
       /Listed footage ÷ 10 ft stock = pieces per lift\./,
     );
     assert.match(html, /250 pcs × 10 ft = 2500 ft per lift/);
+  });
+
+  test('expanded description is not rendered when the item has no details', () => {
+    const html = renderCard({
+      id: 'no-details',
+      expandedDescription: '',
+    });
+
+    assert.match(html, /Schedule 40, 2-inch, 20-foot PVC conduit\./);
+    assert.doesNotMatch(html, /button-item-description-no-details/);
+    assert.doesNotMatch(html, /catalog-expanded-description-no-details/);
+  });
+
+  test('description disclosure starts collapsed and keeps its details associated', () => {
+    const html = renderCard({
+      id: 'description-bullets',
+      expandedDescription:
+        '- First existing note.\n• Second existing note. Supplier lift-sheet footage is converted to pieces per lift.',
+    });
+
+    assert.match(html, /aria-expanded="false"/);
+    assert.match(html, /aria-controls="catalog-item-details-/);
+    assert.match(html, /<ul[^>]*hidden[^>]*data-testid="catalog-expanded-description-description-bullets"/);
+    assert.match(html, />First existing note\.<\/li>/);
+    assert.match(html, />Second existing note\.<\/li>/);
+    assert.match(html, />Supplier lift-sheet footage is converted to pieces per lift\.<\/li>/);
   });
 
   test('20-foot preset renders the stock length and exact equivalent footage', () => {

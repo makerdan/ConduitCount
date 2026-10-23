@@ -15,9 +15,18 @@ const clerkFixture = fileURLToPath(new URL('./fixtures/mobile-clerk.tsx', import
 const longText = 'North-yard-'.repeat(8);
 const item = {
   id: 'mobile-item', vendor: 'Conduit vendor', sku: 'SKU-'.repeat(24),
-  description: longText, expandedDescription: 'Reference description '.repeat(10),
+  description: longText,
+  expandedDescription: 'Reference description, including first note. Supplier-footage conversion note.',
   unitLength: 20, liftSizes: [50, 100, 140], idNotes: longText, images: [],
   createdAt: '2026-01-01', updatedAt: '2026-01-01',
+};
+const itemWithoutExpandedDescription = {
+  ...item,
+  id: 'mobile-item-no-description',
+  vendor: 'Plain vendor',
+  sku: 'PLAIN-1',
+  description: 'Description without more details',
+  expandedDescription: '',
 };
 const session = {
   id: 'mobile-session', title: longText, countDate: '2026-01-01',
@@ -35,7 +44,7 @@ function responseFor(url) {
   if (path === '/api/yard/me') return { role: 'admin', userId: 'layout-admin' };
   if (path === '/api/yard/admin/users') return [account];
   if (path === '/api/yard/admin/users/layout-account') return account;
-  if (path === '/api/yard/items') return [item];
+  if (path === '/api/yard/items') return [item, itemWithoutExpandedDescription];
   if (path === '/api/yard/items/supplied') return [];
   if (path === '/api/yard/sessions') return [session, { ...session, id: 'completed', status: 'completed' }];
   if (path === '/api/yard/sessions/mobile-session') return session;
@@ -174,8 +183,44 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await go('/catalog');
           await id('card-item-mobile-item').waitFor();
           await noPageOverflow(page);
+          const descriptionButton = id('button-item-description-mobile-item');
+          const detailsList = id('catalog-expanded-description-mobile-item');
+          assert.equal(await descriptionButton.getAttribute('aria-expanded'), 'false');
+          assert.equal(await detailsList.isVisible(), false, 'expanded details start collapsed');
+          await reachable(page, descriptionButton, { touch: true });
+          await click(descriptionButton);
+          assert.equal(await descriptionButton.getAttribute('aria-expanded'), 'true');
+          await detailsList.waitFor({ state: 'visible' });
+          assert.deepEqual(await detailsList.locator('li').allTextContents(), [
+            'Reference description, including first note.',
+            'Supplier-footage conversion note.',
+          ]);
+          const detailsId = await descriptionButton.getAttribute('aria-controls');
+          assert.equal(await detailsList.getAttribute('id'), detailsId);
+          await descriptionButton.press('Enter');
+          assert.equal(await descriptionButton.getAttribute('aria-expanded'), 'false',
+            'Enter hides the expanded details');
+          assert.equal(await detailsList.isVisible(), false);
+          await descriptionButton.press('Space');
+          assert.equal(await descriptionButton.getAttribute('aria-expanded'), 'true',
+            'Space reveals the same details');
+          await descriptionButton.click();
+          assert.equal(await descriptionButton.getAttribute('aria-expanded'), 'false',
+            'a second activation hides the details');
+          assert.equal(await id('card-item-mobile-item').getByRole('dialog').count(), 0,
+            'description activation does not open edit or delete');
+
+          const plainCard = id('card-item-mobile-item-no-description');
+          await plainCard.waitFor();
+          await plainCard.getByRole('heading', { name: 'Description without more details' }).waitFor();
+          assert.equal(await id('button-item-description-mobile-item-no-description').count(), 0);
+          assert.equal(await id('catalog-expanded-description-mobile-item-no-description').count(), 0);
+
           await click(id('button-edit-item-mobile-item'));
           await dialogChecks('button-save-item');
+          await click(id('button-delete-item-mobile-item'));
+          await page.getByRole('dialog', { name: 'Remove this catalog item?' }).waitFor();
+          await click(page.getByRole('button', { name: 'Keep item', exact: true }));
           await click(id('button-import-catalog'));
           await page.getByTestId('input-catalog-import-file').setInputFiles({
             name: 'inventory.csv', mimeType: 'text/csv',

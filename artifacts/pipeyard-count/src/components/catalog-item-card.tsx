@@ -1,4 +1,5 @@
-import { Package, Trash2 } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, Package, Trash2 } from 'lucide-react';
 import type { CatalogItem } from '@workspace/api-client-react';
 
 type CatalogItemCardProps = {
@@ -14,6 +15,19 @@ export function CatalogItemCard({
   onEdit,
   onDelete,
 }: CatalogItemCardProps) {
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const detailsId = `catalog-item-details-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const descriptionBullets = (item.expandedDescription ?? '')
+    .split(/\r?\n+/)
+    .flatMap((line) =>
+      line
+        .trim()
+        .replace(/^(?:[-*•]\s*)+/, '')
+        .split(/(?<=[.!?])\s+(?=[A-Z“"'(])/u),
+    )
+    .map((bullet) => bullet.trim())
+    .filter(Boolean);
+
   return (
     <article
       className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4 shadow-[0_2px_10px_#24332d08] sm:p-5"
@@ -39,11 +53,40 @@ export function CatalogItemCard({
                 {item.sku}
               </span>
             </div>
-            <p className="mt-1 text-sm text-[#58635d]">{item.description}</p>
-            {item.expandedDescription && (
-              <p className="mt-1 text-xs leading-5 text-[#7d857e]">
-                {item.expandedDescription}
-              </p>
+            {descriptionBullets.length > 0 ? (
+              <>
+                <h3 className="mt-1">
+                  <button
+                    type="button"
+                    aria-expanded={detailsExpanded}
+                    aria-controls={detailsId}
+                    aria-label={`${detailsExpanded ? 'Hide' : 'Show'} expanded details for ${item.description}`}
+                    onClick={() => setDetailsExpanded((expanded) => !expanded)}
+                    className="inline-flex min-h-11 max-w-full items-center gap-1 text-left text-sm font-semibold text-[#58635d] underline decoration-[#b8c3b6] underline-offset-2 hover:text-[#315e45] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]"
+                    data-testid={`button-item-description-${item.id}`}
+                  >
+                    <span>{item.description}</span>
+                    <ChevronDown
+                      size={15}
+                      aria-hidden="true"
+                      className={`shrink-0 transition-transform ${detailsExpanded ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                </h3>
+                <ul
+                  id={detailsId}
+                  aria-label={`Expanded details for ${item.vendor} ${item.sku}`}
+                  hidden={!detailsExpanded}
+                  className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-[#7d857e]"
+                  data-testid={`catalog-expanded-description-${item.id}`}
+                >
+                  {descriptionBullets.map((bullet, index) => (
+                    <li key={`${index}-${bullet}`}>{bullet}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <h3 className="mt-1 text-sm text-[#58635d]">{item.description}</h3>
             )}
           </div>
         </div>
