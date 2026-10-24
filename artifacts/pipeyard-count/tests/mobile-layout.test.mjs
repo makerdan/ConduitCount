@@ -257,6 +257,25 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await click(id('button-select-account-layout-account'));
           await id('button-admin-add-item').waitFor();
           await noPageOverflow(page);
+          const adminDescriptionButton = id('button-admin-item-description-mobile-item');
+          const adminDetails = id('admin-expanded-description-mobile-item');
+          assert.equal(await adminDescriptionButton.getAttribute('aria-expanded'), 'false');
+          assert.equal(await adminDetails.isVisible(), false, 'admin details start collapsed');
+          await adminDescriptionButton.press('Enter');
+          assert.equal(await adminDescriptionButton.getAttribute('aria-expanded'), 'true');
+          assert.deepEqual(await adminDetails.locator('li').allTextContents(), [
+            'Reference description, including first note.',
+            'Supplier-footage conversion note.',
+          ], 'expanded details retain the account catalog copy without inferred details');
+          await adminDescriptionButton.press('Space');
+          assert.equal(await adminDescriptionButton.getAttribute('aria-expanded'), 'false',
+            'Space hides the admin details');
+          assert.equal(await id('button-admin-item-description-mobile-item-no-description').count(), 0,
+            'items without expanded details have no disclosure control');
+          await click(id('button-admin-edit-item-mobile-item'));
+          assert.equal(await id('input-admin-expanded-description').inputValue(), item.expandedDescription,
+            'edit remains independently usable and retains the original expanded description');
+          await click(id('button-cancel-admin-item'));
           await click(id('button-admin-add-item'));
           await dialogChecks('button-save-admin-item');
           await click(id('button-admin-delete-item-mobile-item'));

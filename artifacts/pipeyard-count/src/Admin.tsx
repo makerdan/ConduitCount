@@ -3,7 +3,7 @@ import { Link, useLocation, useRoute } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { filterAdminCatalogItems } from './lib/admin-catalog';
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronRight, ClipboardList, Image as ImageIcon,
+  AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, ClipboardList, Image as ImageIcon,
   LoaderCircle, Package, Plus, Search, ShieldCheck, Trash2, UserRound, X
 } from 'lucide-react';
 import {
@@ -128,7 +128,7 @@ function AdminCatalog({ userId }: { userId: string }) {
     <label className="mb-4 block max-w-md text-sm font-semibold">Filter catalog<input className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="Vendor, SKU or description" data-testid="input-admin-catalog-search"/></label>
     {items.isLoading ? <div className="space-y-3"><div className="h-24 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-24 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> : items.isError ? <AdminMessage title="Catalog unavailable" text="The selected account’s catalog could not be loaded." action={<button onClick={() => items.refetch()} className={`${button} bg-[#315e45] text-white`} data-testid="button-retry-admin-catalog">Retry catalog</button>}/> :
       !items.data?.length ? <div className="rounded-2xl border border-dashed border-[#c9c6bb] bg-[#f7f6f0] px-6 py-12 text-center"><Package size={26} className="mx-auto text-[#55705e]"/><h3 className="brand mt-3 text-xl font-bold">This catalog is empty.</h3><p className="mt-2 text-sm text-[#69746d]">Add this account’s first stock item.</p><button onClick={() => open()} className={`${button} mt-5 bg-[#315e45] text-white`} data-testid="button-admin-empty-add"><Plus size={15}/>Add catalog item</button></div> :
-      filtered.length ? <div className="space-y-3">{filtered.map(item => <article key={item.id} className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4 sm:p-5" data-testid={`card-admin-item-${item.id}`}><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="mono text-xs font-semibold text-[#9b6d29]">{item.vendor}</span><span className="rounded bg-[#e9eee6] px-2 py-0.5 mono text-[11px]">{item.sku}</span></div><h3 className="mt-2 font-bold">{item.description}</h3>{item.expandedDescription && <p className="mt-1 text-sm text-[#717b73]">{item.expandedDescription}</p>}<p className="mt-3 text-xs text-[#6f7971]"><span className="mono">{item.unitLength} ft</span> per piece · lifts {item.liftSizes.length ? item.liftSizes.join(', ') : 'not specified'}</p>{item.idNotes && <p className="mt-2 text-xs text-[#777c73]">ID notes: {item.idNotes}</p>}</div><div className="flex shrink-0 gap-2"><button className={`${button} border border-[#d8d5ca] bg-[#f8f7f1] text-[#35443b]`} onClick={() => open(item)} data-testid={`button-admin-edit-item-${item.id}`}>Edit</button><button className={`${button} border border-[#e4c7bc] bg-[#fbf1ed] text-[#8b3d32]`} onClick={() => { setConfirm(item); setError(''); }} data-testid={`button-admin-delete-item-${item.id}`}><Trash2 size={15}/>Delete</button></div></div>{item.images.length > 0 && <div className="mt-4 border-t border-[#e9e6de] pt-4"><p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#737d75]"><ImageIcon size={14}/>Protected reference photos</p><div className="flex flex-wrap gap-3">{item.images.map((image, index) => <a key={`${image}-${index}`} href={protectedPhotoUrl(image)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-[#d8d5ca] bg-[#efeee8]" data-testid={`link-admin-photo-${item.id}-${index}`}><img src={protectedPhotoUrl(image)} alt={`${item.description} reference ${index + 1}`} className="h-24 w-32 object-cover" data-testid={`img-admin-photo-${item.id}-${index}`}/></a>)}</div></div>}</article>)}</div> : <div className="rounded-xl border border-dashed border-[#d1cec3] p-8 text-center"><p className="font-semibold">No items match this filter.</p><button className="mt-2 text-sm font-bold text-[#315e45]" onClick={() => setSearch('')} data-testid="button-admin-clear-filter">Clear filter</button></div>}
+       filtered.length ? <div className="space-y-3">{filtered.map(item => <AdminCatalogItemCard key={item.id} item={item} onEdit={() => open(item)} onDelete={() => { setConfirm(item); setError(''); }} imageUrl={protectedPhotoUrl}/>)}</div> : <div className="rounded-xl border border-dashed border-[#d1cec3] p-8 text-center"><p className="font-semibold">No items match this filter.</p><button className="mt-2 text-sm font-bold text-[#315e45]" onClick={() => setSearch('')} data-testid="button-admin-clear-filter">Clear filter</button></div>}
     {target && <Dialog title={target === 'new' ? 'Add catalog item' : 'Edit catalog item'} close={() => setTarget(null)}><div className="grid gap-3 sm:grid-cols-2">
        <label className="text-sm font-semibold">Vendor<input className={field} value={draft.vendor} onChange={e => setDraft({ ...draft, vendor: e.target.value })} data-testid="input-admin-vendor"/></label><label className="text-sm font-semibold">SKU<input className={field} value={draft.sku} onChange={e => setDraft({ ...draft, sku: e.target.value })} data-testid="input-admin-sku"/></label><label className="text-sm font-semibold sm:col-span-2">Description<input className={field} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} data-testid="input-admin-description"/></label><label className="text-sm font-semibold sm:col-span-2">Expanded description<textarea className={field} rows={2} value={draft.expandedDescription} onChange={e => setDraft({ ...draft, expandedDescription: e.target.value })} data-testid="input-admin-expanded-description"/></label><label className="text-sm font-semibold">Unit length<select className={field} value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: e.target.value ? Number(e.target.value) as 10 | 16 | 20 : '' })} data-testid="select-admin-unit-length"><option value="">Choose stock length</option><option value={10}>10 ft</option><option value={16}>16 ft</option><option value={20}>20 ft</option></select></label><label className="text-sm font-semibold">Lift sizes<input className={field} value={draft.liftSizes} onChange={e => setDraft({ ...draft, liftSizes: e.target.value })} placeholder="e.g. 25, 50" data-testid="input-admin-lift-sizes"/></label><label className="text-sm font-semibold sm:col-span-2">Identification notes<textarea className={field} rows={2} value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} data-testid="input-admin-id-notes"/></label>
        <div className="sm:col-span-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d8d5ca] bg-[#f8f7f1] px-3 py-2 text-sm font-bold"><ImageIcon size={15}/>{uploading ? 'Uploading…' : 'Add protected photo'}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={e => uploadPhoto(e.target.files?.[0])} data-testid="input-admin-photo"/></label><p className="mt-1 text-xs text-[#788079]">JPG, PNG or WEBP · up to 10 MB</p><div className="mt-3 flex flex-wrap gap-2">{draft.images.map((image, index) => <span key={`${image}-${index}`} className="flex items-center gap-2 rounded-lg bg-[#e9eee6] px-2 py-1 text-xs"><img src={protectedPhotoUrl(image)} alt="" className="h-8 w-10 rounded object-cover"/><span className="max-w-[150px] truncate">{image.split('/').at(-1)}</span><button onClick={() => setImageToRemove(index)} aria-label="Remove photo" data-testid={`button-remove-admin-photo-${index}`}><X size={14}/></button></span>)}</div></div>
@@ -136,6 +136,51 @@ function AdminCatalog({ userId }: { userId: string }) {
     {confirm && <Confirm title="Delete this catalog item?" description={`This will remove ${confirm.vendor} ${confirm.sku} from ${confirm.description}. This action affects another user's data.`} busy={remove.isPending} error={error} confirm={() => { setError(''); removeItem(); }} close={() => setConfirm(null)} testId="button-confirm-delete-admin-item"/>}
      {imageToRemove !== null && <Confirm title="Remove this protected photo?" description="This removes the photo reference from the selected account’s catalog item. It does not delete the stored image file." busy={false} error="" confirm={() => { setDraft(current => ({ ...current, images: current.images.filter((_, index) => index !== imageToRemove) })); setImageToRemove(null); }} close={() => setImageToRemove(null)} testId="button-confirm-remove-admin-photo" confirmLabel="Remove photo"/>}
   </AdminFrame>;
+}
+
+function AdminCatalogItemCard({ item, onEdit, onDelete, imageUrl }: {
+  item: CatalogItem;
+  onEdit: () => void;
+  onDelete: () => void;
+  imageUrl: (path: string) => string;
+}) {
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const detailsId = `admin-catalog-details-${item.id}`;
+  const descriptionBullets = (item.expandedDescription ?? '')
+    .split(/\r?\n+/)
+    .flatMap(line => line.trim().replace(/^(?:[-*•]\s*)+/, '').split(/(?<=[.!?])\s+(?=[A-Z“"'(])/u))
+    .map(detail => detail.trim())
+    .filter(Boolean);
+
+  return <article className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4 sm:p-5" data-testid={`card-admin-item-${item.id}`}>
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2"><span className="mono text-xs font-semibold text-[#9b6d29]">{item.vendor}</span><span className="rounded bg-[#e9eee6] px-2 py-0.5 mono text-[11px]">{item.sku}</span></div>
+        <h3 className="mt-2 font-bold">{item.description}</h3>
+        {descriptionBullets.length > 0 && <div className="mt-1">
+          <button type="button" aria-expanded={detailsExpanded} aria-controls={detailsId}
+            aria-label={`${detailsExpanded ? 'Hide' : 'Show'} expanded details for ${item.description}`}
+            onClick={() => setDetailsExpanded(expanded => !expanded)}
+            className="inline-flex min-h-11 items-center gap-1 text-left text-sm font-semibold text-[#58635d] underline decoration-[#b8c3b6] underline-offset-2 hover:text-[#315e45] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]"
+            data-testid={`button-admin-item-description-${item.id}`}>
+            Expanded details <ChevronDown size={15} aria-hidden="true" className={`transition-transform ${detailsExpanded ? 'rotate-180' : ''}`}/>
+          </button>
+          <ul id={detailsId} aria-label={`Expanded details for ${item.vendor} ${item.sku}`} hidden={!detailsExpanded}
+            className="mt-1 list-disc space-y-1 pl-5 text-xs leading-5 text-[#717b73]"
+            data-testid={`admin-expanded-description-${item.id}`}>
+            {descriptionBullets.map((detail, index) => <li key={`${index}-${detail}`}>{detail}</li>)}
+          </ul>
+        </div>}
+        <p className="mt-3 text-xs text-[#6f7971]"><span className="mono">{item.unitLength} ft</span> per piece · lifts {item.liftSizes.length ? item.liftSizes.join(', ') : 'not specified'}</p>
+        {item.idNotes && <p className="mt-2 text-xs text-[#777c73]">ID notes: {item.idNotes}</p>}
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <button className={`${button} border border-[#d8d5ca] bg-[#f8f7f1] text-[#35443b]`} onClick={onEdit} data-testid={`button-admin-edit-item-${item.id}`}>Edit</button>
+        <button className={`${button} border border-[#e4c7bc] bg-[#fbf1ed] text-[#8b3d32]`} onClick={onDelete} data-testid={`button-admin-delete-item-${item.id}`}><Trash2 size={15}/>Delete</button>
+      </div>
+    </div>
+    {item.images.length > 0 && <div className="mt-4 border-t border-[#e9e6de] pt-4"><p className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#737d75]"><ImageIcon size={14}/>Protected reference photos</p><div className="flex flex-wrap gap-3">{item.images.map((image, index) => <a key={`${image}-${index}`} href={imageUrl(image)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-[#d8d5ca] bg-[#efeee8]" data-testid={`link-admin-photo-${item.id}-${index}`}><img src={imageUrl(image)} alt={`${item.description} reference ${index + 1}`} className="h-24 w-32 object-cover" data-testid={`img-admin-photo-${item.id}-${index}`}/></a>)}</div></div>}
+  </article>;
 }
 
 function AdminSessions({ userId }: { userId: string }) {
