@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { NextFunction, Request, Response } from "express";
 import {
@@ -418,5 +419,375 @@ test("numbered area update and session response contracts round-trip typed label
     assert.equal(response.data.lines[0]?.locationName, "Overstock #1");
     assert.equal(response.data.lines[0]?.locationKind, "overstock");
     assert.equal(response.data.lines[0]?.totalPieces, 28);
+  }
+});
+
+test("authenticated workspace area counts persist, reload, aggregate, and retain export values", async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for the workspace route round-trip test");
+    return;
+  }
+
+  const [{ default: express }, { default: pipeyardRouter }, { pool }] = await Promise.all([
+    import("express"),
+    import("./pipeyard"),
+    import("@workspace/db"),
+  ]);
+  const actorId = `area-count-test-${randomUUID()}`;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: actorId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", pipeyardRouter);
+
+  const server = app.listen(0, "127.0.0.1");
+  let workspaceId: string | null = null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const baseUrl = `http://127.0.0.1:${address.port}/api`;
+    const requestJson = async <T>(
+      path: string,
+      method = "GET",
+      body?: unknown,
+      expectedStatus = 200,
+    ): Promise<T> => {
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          ...(workspaceId ? { "x-workspace-id": workspaceId } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const responseText = await response.text();
+      assert.equal(
+        response.status,
+        expectedStatus,
+        `${method} ${path} returned ${response.status}: ${responseText}`,
+      );
+      return responseText ? JSON.parse(responseText) as T : undefined as T;
+    };
+
+    const workspace = await requestJson<{ id: string }>(
+      "/yard/workspaces",
+      "POST",
+      { name: "Numbered area route test" },
+      201,
+    );
+    workspaceId = workspace.id;
+    const item = await requestJson<{
+      id: string;
+      vendor: string;
+      sku: string;
+      description: string;
+      unitLength: number;
+      liftSizes: number[];
+    }>(
+      "/yard/items",
+      "POST",
+      {
+        vendor: "Route Test Supply",
+        sku: `AREA-${randomUUID()}`,
+        description: "Area count test pipe",
+        expandedDescription: null,
+        unitLength: 10,
+        liftSizes: [25, 50],
+        idNotes: null,
+        images: [],
+      },
+      201,
+    );
+    const session = await requestJson<{ id: string }>(
+      "/yard/sessions",
+      "POST",
+      {
+        title: "Numbered area round trip",
+        countDate: "2026-10-24T00:00:00.000Z",
+        countMethod: "primary_only",
+      },
+      201,
+    );
+
+    await requestJson(
+      `/yard/sessions/${session.id}`,
+      "PATCH",
+      {
+        title: "Numbered area round trip",
+        status: "in_progress",
+        areaNames: ["Overstock #1", "Overstock #2", "Damaged #1", "Damaged #2"],
+        areaOrder: [null, null, null, null],
+        areaKinds: ["overstock", "overstock", "damaged", "damaged"],
+      },
+    );
+
+    const areaCounts = [
+      {
+        name: "Primary location",
+        kind: "primary",
+        unitLength: 10,
+        count: {
+          primarySingles: 2,
+          primaryBundleCount: 1,
+          primaryBundleSize: 5,
+          overstockSingles: 0,
+          overstockLifts: [],
+          damagedSingles: 0,
+          entryNote: "Primary count",
+          entryPhotos: [],
+        },
+      },
+      {
+        name: "Overstock #1",
+        kind: "overstock",
+        unitLength: 16,
+        count: {
+          primarySingles: 0,
+          primaryBundleCount: 0,
+          primaryBundleSize: 5,
+          overstockSingles: 3,
+          overstockLifts: [{ piecesPerLift: 25, liftCount: 1 }],
+          damagedSingles: 0,
+          entryNote: "First overstock",
+          entryPhotos: [],
+        },
+      },
+      {
+        name: "Overstock #2",
+        kind: "overstock",
+        unitLength: 20,
+        count: {
+          primarySingles: 0,
+          primaryBundleCount: 0,
+          primaryBundleSize: 5,
+          overstockSingles: 4,
+          overstockLifts: [{ piecesPerLift: 50, liftCount: 1 }],
+          damagedSingles: 0,
+          entryNote: "Second overstock",
+          entryPhotos: [],
+        },
+      },
+      {
+        name: "Damaged #1",
+        kind: "damaged",
+        unitLength: 10,
+        count: {
+          primarySingles: 0,
+          primaryBundleCount: 0,
+          primaryBundleSize: 5,
+          overstockSingles: 0,
+          overstockLifts: [],
+          damagedSingles: 6,
+          entryNote: "First damaged area",
+          entryPhotos: [],
+        },
+      },
+      {
+        name: "Damaged #2",
+        kind: "damaged",
+        unitLength: 16,
+        count: {
+          primarySingles: 0,
+          primaryBundleCount: 0,
+          primaryBundleSize: 5,
+          overstockSingles: 0,
+          overstockLifts: [],
+          damagedSingles: 8,
+          entryNote: "Second damaged area",
+          entryPhotos: [],
+        },
+      },
+    ] as const;
+
+    const catalogItemBody = {
+      vendor: item.vendor,
+      sku: item.sku,
+      description: item.description,
+      expandedDescription: null,
+      liftSizes: item.liftSizes,
+      idNotes: null,
+      images: [],
+    };
+    const primary = await requestJson<{
+      locations: Array<{ id: string | null; name: string; kind: string; position: number }>;
+    }>(`/yard/sessions/${session.id}`);
+    const locationByName = new Map(primary.locations.map((location) => [location.name, location]));
+
+    for (const area of areaCounts) {
+      const location = locationByName.get(area.name);
+      assert.ok(location?.id, `missing persisted location ${area.name}`);
+      const updatedItem = await requestJson<{ unitLength: number }>(
+        `/yard/items/${item.id}`,
+        "PATCH",
+        { ...catalogItemBody, unitLength: area.unitLength },
+      );
+      assert.equal(updatedItem.unitLength, area.unitLength);
+      const saved = await requestJson<{
+        locationId: string;
+        locationName: string;
+        locationKind: string;
+        unitLengthSnapshot: number | null;
+      }>(
+        `/yard/sessions/${session.id}/locations/${location.id}/items/${item.id}`,
+        "PUT",
+        area.count,
+      );
+      assert.equal(saved.locationId, location.id);
+      assert.equal(saved.locationName, area.name);
+      assert.equal(saved.locationKind, area.kind);
+      assert.equal(saved.unitLengthSnapshot, area.unitLength);
+    }
+
+    const reloaded = await requestJson<{
+      id: string;
+      locations: Array<{ id: string | null; name: string; kind: string; position: number }>;
+      lines: Array<{
+        itemId: string;
+        locationId: string | null;
+        locationName: string;
+        locationKind: string;
+        primarySingles: number;
+        primaryBundleCount: number;
+        primaryBundleSize: number;
+        overstockSingles: number;
+        overstockLifts: Array<{ piecesPerLift: number; liftCount: number }>;
+        damagedSingles: number;
+        entryNote: string;
+        totalPieces: number;
+        totalLinearFeet: number;
+        unitLengthSnapshot: number | null;
+      }>;
+    }>(`/yard/sessions/${session.id}`);
+    assert.deepEqual(
+      reloaded.locations.map(({ name, kind }) => [name, kind]),
+      [
+        ["Overstock #1", "overstock"],
+        ["Overstock #2", "overstock"],
+        ["Damaged #1", "damaged"],
+        ["Damaged #2", "damaged"],
+        ["Primary location", "primary"],
+      ],
+    );
+    assert.equal(reloaded.lines.length, areaCounts.length);
+    const lineByName = new Map(reloaded.lines.map((line) => [line.locationName, line]));
+    const expectedLines = [
+      ["Primary location", 7, 70, 10],
+      ["Overstock #1", 28, 448, 16],
+      ["Overstock #2", 54, 1080, 20],
+      ["Damaged #1", 6, 60, 10],
+      ["Damaged #2", 8, 128, 16],
+    ] as const;
+    for (const [name, totalPieces, totalLinearFeet, unitLength] of expectedLines) {
+      const line = lineByName.get(name);
+      assert.ok(line, `missing reloaded count for ${name}`);
+      assert.equal(line.unitLengthSnapshot, unitLength);
+      assert.equal(line.totalPieces, totalPieces);
+      assert.equal(line.totalLinearFeet, totalLinearFeet);
+      assert.equal(line.locationId, locationByName.get(name)?.id);
+      assert.equal(line.locationKind, locationByName.get(name)?.kind);
+      const savedInput = areaCounts.find((area) => area.name === name);
+      assert.ok(savedInput);
+      assert.equal(line.primarySingles, savedInput.count.primarySingles);
+      assert.equal(line.primaryBundleCount, savedInput.count.primaryBundleCount);
+      assert.equal(line.primaryBundleSize, savedInput.count.primaryBundleSize);
+      assert.equal(line.overstockSingles, savedInput.count.overstockSingles);
+      assert.deepEqual(line.overstockLifts, savedInput.count.overstockLifts);
+      assert.equal(line.damagedSingles, savedInput.count.damagedSingles);
+      assert.equal(line.entryNote, savedInput.count.entryNote);
+    }
+    assert.equal(
+      reloaded.lines.reduce((sum, line) => sum + line.totalPieces, 0),
+      103,
+    );
+    assert.equal(
+      reloaded.lines.reduce((sum, line) => sum + line.totalLinearFeet, 0),
+      1786,
+    );
+
+    const sessions = await requestJson<Array<{
+      id: string;
+      totalPieces: number;
+      totalLinearFeet: number;
+    }>>("/yard/sessions");
+    const listedSession = sessions.find(({ id }) => id === session.id);
+    assert.ok(listedSession);
+    assert.equal(listedSession.totalPieces, 103);
+    assert.equal(listedSession.totalLinearFeet, 1786);
+
+    const summary = await requestJson<{
+      latestSession: { totalPieces: number; totalLinearFeet: number } | null;
+      totalPieces: number;
+    }>("/yard/summary");
+    assert.equal(summary.latestSession?.totalPieces, 103);
+    assert.equal(summary.latestSession?.totalLinearFeet, 1786);
+    assert.equal(summary.totalPieces, 103);
+
+    const exportRows = reloaded.locations.map((location) => {
+      const line = lineByName.get(location.name);
+      return [
+        location.name,
+        item.vendor,
+        item.sku,
+        item.description,
+        line?.unitLengthSnapshot ?? item.unitLength,
+        line?.primarySingles ?? 0,
+        line?.primaryBundleCount ?? 0,
+        line?.primaryBundleSize ?? "",
+        line?.overstockSingles ?? 0,
+        line?.overstockLifts.map(({ liftCount, piecesPerLift }) => `${liftCount} × ${piecesPerLift}`).join("; ") ?? "",
+        line?.damagedSingles ?? 0,
+        line?.entryNote ?? "",
+        line?.totalPieces ?? 0,
+        line?.totalLinearFeet ?? 0,
+      ];
+    });
+    assert.deepEqual(
+      exportRows.map((row) => [row[0], row[4], row[12], row[13]]),
+      [
+        ["Overstock #1", 16, 28, 448],
+        ["Overstock #2", 20, 54, 1080],
+        ["Damaged #1", 10, 6, 60],
+        ["Damaged #2", 16, 8, 128],
+        ["Primary location", 10, 7, 70],
+      ],
+    );
+    const combinedExportRow = [
+      "COMBINED SESSION TOTAL",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      `${new Intl.NumberFormat("en-US").format(103)} pieces`,
+      `${new Intl.NumberFormat("en-US").format(1786)} ft`,
+    ];
+    const allExportRows = [...exportRows, combinedExportRow];
+    assert.equal(allExportRows.length, areaCounts.length + 1);
+    assert.deepEqual(allExportRows.at(-1), combinedExportRow);
+  } finally {
+    if (workspaceId) {
+      await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+    }
+    if (server.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
   }
 });
