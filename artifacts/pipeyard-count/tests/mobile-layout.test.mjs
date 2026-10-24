@@ -37,11 +37,47 @@ const session = {
 };
 const account = { userId: 'layout-account', name: longText, email: `${'customer'.repeat(10)}@example.test` };
 const workspace = { id: 'layout-workspace', name: longText, role: 'owner', memberCount: 2 };
+let currentAccessRole = 'admin';
+let analyticsFailuresRemaining = 0;
+const analyticsRequests = [];
+
+function analyticsData(days) {
+  const through = new Date('2026-03-02T00:00:00.000Z');
+  const from = new Date(through);
+  from.setUTCDate(from.getUTCDate() - days + 1);
+  const hasActivity = days !== 7;
+  const totals = hasActivity
+    ? { workspacesCreated: 12, invitationsCreated: 27, catalogItemsCreated: 86, countSessionsCreated: 143 }
+    : { workspacesCreated: 0, invitationsCreated: 0, catalogItemsCreated: 0, countSessionsCreated: 0 };
+  const daily = Array.from({ length: days }, (_, index) => {
+    const date = new Date(from);
+    date.setUTCDate(date.getUTCDate() + index);
+    const dateText = date.toISOString().slice(0, 10);
+    const isActivityDay = hasActivity && dateText === '2026-03-01';
+    return {
+      date: dateText,
+      workspacesCreated: isActivityDay ? totals.workspacesCreated : 0,
+      invitationsCreated: isActivityDay ? totals.invitationsCreated : 0,
+      catalogItemsCreated: isActivityDay ? totals.catalogItemsCreated : 0,
+      countSessionsCreated: isActivityDay ? totals.countSessionsCreated : 0,
+    };
+  });
+  return {
+    days,
+    fromDate: from.toISOString().slice(0, 10),
+    throughDate: through.toISOString().slice(0, 10),
+    totals,
+    daily,
+  };
+}
 
 // Strict fixtures at the HTTP boundary: unexpected requests fail the suite.
 function responseFor(url) {
   const path = new URL(url).pathname;
-  if (path === '/api/yard/me') return { role: 'admin', userId: 'layout-admin' };
+  if (path === '/api/yard/me') return { role: currentAccessRole, userId: 'layout-admin' };
+  if (path === '/api/yard/admin/analytics') {
+    return analyticsData(Number(new URL(url).searchParams.get('days') || 30));
+  }
   if (path === '/api/yard/admin/users') return [account];
   if (path === '/api/yard/admin/users/layout-account') return account;
   if (path === '/api/yard/items') return [item, itemWithoutExpandedDescription];
@@ -131,6 +167,9 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
       (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
     browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
     for (const width of [320, 360, 390]) {
+      currentAccessRole = 'admin';
+      analyticsFailuresRemaining = 0;
+      analyticsRequests.length = 0;
       await t.test(`${width}px × 480px (and 320px short overlays)`, async () => {
         const context = await browser.newContext({ viewport: { width, height: 480 }, isMobile: true, hasTouch: true });
         const page = await context.newPage();
@@ -140,6 +179,15 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
         await page.route('**/api/**', async route => {
           try {
             assert.equal(route.request().method(), 'GET', 'Layout test must not write data');
+            const pathname = new URL(route.request().url()).pathname;
+            if (pathname === '/api/yard/admin/analytics') {
+              analyticsRequests.push(route.request().url());
+              if (analyticsFailuresRemaining > 0) {
+                analyticsFailuresRemaining -= 1;
+                await route.fulfill({ status: 503, json: { message: 'Unavailable' } });
+                return;
+              }
+            }
             await route.fulfill({ json: responseFor(route.request().url()) });
           } catch (error) { errors.push(error.message); await route.fulfill({ status: 500, json: { error: error.message } }); }
         });
@@ -164,7 +212,11 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             await reachable(page, id('auth-probe-submit'), { touch: true });
             await noPageOverflow(page);
           }
-          await page.evaluate(() => { localStorage.setItem('layout.signedIn', 'yes'); localStorage.setItem('pipeyard.activeWorkspaceId', 'layout-workspace'); });
+          await page.evaluate(() => {
+            localStorage.setItem('layout.signedIn', 'yes');
+            localStorage.setItem('layout.userId', 'crew-one');
+            localStorage.setItem('pipeyard.activeWorkspaceId', 'layout-workspace');
+          });
           await go('/sessions');
           await id('link-session-mobile-session').waitFor();
           await noPageOverflow(page);
@@ -289,6 +341,111 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await id('button-admin-toggle-session-status').waitFor();
           await noPageOverflow(page);
           await reachable(page, id('button-save-admin-line-primary-mobile-item'), { touch: true });
+
+          if (width === 390) {
+            await page.setViewportSize({ width: 390, height: 850 });
+            await page.goto(`${origin}/help`, { waitUntil: 'domcontentloaded' });
+            await page.getByTestId('card-help-orientation').waitFor();
+            assert.equal(
+              await id('text-help-revision').innerText(),
+              'Help content revision 2026-10-24.1. Feedback and contact are not configured.',
+            );
+            assert.equal(await id('nav-help').getAttribute('href'), '/help');
+            assert.equal(await page.getByRole('button', { name: /send feedback/i }).count(), 0,
+              'Help does not offer an unavailable feedback action');
+            for (const topic of [
+              'help-topic-catalog-search',
+              'help-topic-catalog-custom',
+              'help-topic-sessions-start-resume',
+              'help-topic-areas-numbered',
+              'help-topic-totals-saved',
+              'help-topic-workspaces',
+              'help-topic-export-guidance',
+            ]) await id(topic).waitFor();
+            const search = id('input-help-search');
+            assert.equal(await search.getAttribute('aria-label'), 'Search help topics');
+            const helpLayout = await page.evaluate(() => ({
+              pageWidth: document.documentElement.scrollWidth,
+              viewportWidth: window.innerWidth,
+              searchHeight: document.querySelector('[data-testid="input-help-search"]').getBoundingClientRect().height,
+            }));
+            assert.ok(helpLayout.pageWidth <= helpLayout.viewportWidth, 'Help stays within the mobile viewport');
+            assert.ok(helpLayout.searchHeight >= 44, 'Help search is touch-sized');
+            await search.focus();
+            await page.keyboard.type('custom item');
+            await id('help-topic-catalog-custom').waitFor();
+            assert.equal(await id('help-topic-sessions-start-resume').count(), 0);
+            assert.match(await id('status-help-results').innerText(), /2 help topics found/);
+            await search.fill('no such guidance');
+            await id('empty-help-search').waitFor();
+            await id('button-clear-help-search').click();
+            await id('help-topic-export-guidance').waitFor();
+            await reachable(page, id('button-dismiss-orientation'), { touch: true });
+            await id('button-dismiss-orientation').tap();
+            await id('card-help-orientation').waitFor({ state: 'detached' });
+
+            await page.evaluate(() => localStorage.setItem('layout.userId', 'crew-two'));
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await id('card-help-orientation').waitFor();
+            await id('button-complete-orientation').tap();
+            await id('card-help-orientation').waitFor({ state: 'detached' });
+            await page.evaluate(() => localStorage.setItem('layout.userId', 'crew-one'));
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await id('help-topic-catalog-search').waitFor();
+            assert.equal(await id('card-help-orientation').count(), 0,
+              'the first user completion persists without suppressing orientation for the second');
+
+            currentAccessRole = 'admin';
+            analyticsFailuresRemaining = 2;
+            await page.goto(`${origin}/admin/analytics`, { waitUntil: 'domcontentloaded' });
+            await id('status-analytics-error').waitFor();
+            await id('button-retry-analytics').click();
+            await id('metric-analytics-countSessionsCreated').waitFor();
+            assert.equal(await id('value-analytics-countSessionsCreated').innerText(), '143');
+            await page.goto(`${origin}/help`, { waitUntil: 'domcontentloaded' });
+            await page.getByRole('heading', { name: 'Help & workflow' }).waitFor();
+            await page.goto(`${origin}/admin/analytics`, { waitUntil: 'domcontentloaded' });
+            await id('metric-analytics-countSessionsCreated').waitFor();
+            await id('button-analytics-range-7').click();
+            await id('empty-analytics').waitFor();
+            await id('button-analytics-range-90').click();
+            await id('row-analytics-day-2026-03-01').waitFor();
+            await noPageOverflow(page);
+            for (const days of [7, 30, 90]) {
+              await reachable(page, id(`button-analytics-range-${days}`), { touch: true });
+            }
+            assert.ok(analyticsRequests.some(url =>
+              new URL(url).searchParams.get('days') === '90'));
+            for (const [key, expected] of Object.entries({
+              workspacesCreated: '12',
+              invitationsCreated: '27',
+              catalogItemsCreated: '86',
+              countSessionsCreated: '143',
+            })) {
+              assert.equal(await id(`value-analytics-${key}`).innerText(), expected,
+                `${key} aggregate renders in the selected 90-day window`);
+            }
+            const analyticsText = await page.locator('body').innerText();
+            for (const forbidden of ['userId', 'email@example', 'Invitation ID', 'raw records']) {
+              assert.equal(analyticsText.includes(forbidden), false);
+            }
+            assert.equal(await page.locator('button[data-testid^="button-analytics-range-"]').count(), 3);
+            assert.equal(await page.getByRole('button', { name: /export|download/i }).count(), 0,
+              'Administrator analytics does not offer an export action');
+
+            const analyticsCallsBeforeDenial = analyticsRequests.length;
+            currentAccessRole = 'member';
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await id('link-return-yard').waitFor();
+            assert.equal(
+              await page.getByRole('heading', { name: 'Administrator access required' }).count(),
+              1,
+            );
+            assert.equal(analyticsRequests.length, analyticsCallsBeforeDenial,
+              'AdminGate denial prevents the analytics query from rendering');
+            currentAccessRole = 'admin';
+          }
+
           assert.deepEqual(errors, [], 'No browser exceptions or unexpected fixture requests');
         } finally { await context.close(); }
       });

@@ -17,6 +17,33 @@ export interface PipeyardAccess {
   role: PipeyardAccessRole;
 }
 
+export interface PipeyardAdminAnalyticsTotals {
+  /** @minimum 0 */
+  workspacesCreated: number;
+  /** @minimum 0 */
+  invitationsCreated: number;
+  /** @minimum 0 */
+  catalogItemsCreated: number;
+  /** @minimum 0 */
+  countSessionsCreated: number;
+}
+
+export type PipeyardAdminAnalyticsDay = PipeyardAdminAnalyticsTotals & {
+  date: string;
+};
+
+export interface PipeyardAdminAnalytics {
+  /**
+     * @minimum 1
+     * @maximum 90
+     */
+  days: number;
+  fromDate: string;
+  throughDate: string;
+  totals: PipeyardAdminAnalyticsTotals;
+  daily: PipeyardAdminAnalyticsDay[];
+}
+
 export interface PipeyardAccount {
   userId: string;
   email: string;
@@ -584,6 +611,15 @@ export type SearchPipeyardUsersParams = {
  * @maxLength 120
  */
 query: string;
+};
+
+export type GetPipeyardAdminAnalyticsParams = {
+/**
+ * Number of UTC calendar days to include, including today (maximum 90).
+ * @minimum 1
+ * @maximum 90
+ */
+days?: number;
 };
 
 export type ListYardItemsParams = {

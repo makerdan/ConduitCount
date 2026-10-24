@@ -94,12 +94,18 @@ test("recursive discovery includes future API/UI focused regressions", async (t)
   const suites = await discoverSuites(root);
   assert.ok(suites.api.some((name) => name.endsWith("entry/focused.test.mjs")));
   assert.ok(suites.ui.some((name) => name.endsWith("entry/focused.test.mjs")));
+  assert.deepEqual(suites.runtime, [
+    "scripts/port-authority/tests/health.test.mjs",
+    "scripts/port-authority/tests/runtime.test.mjs",
+  ]);
   const result = run();
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const steps = await readFile(path.join(root, "steps.txt"), "utf8");
   assert.match(steps, /run build/);
   assert.match(steps, /--test .*pipeyardCountTotals.test.ts/);
   assert.match(steps, /--test .*supplied-catalog.test.mjs/);
+  assert.match(steps, /--test .*scripts\/port-authority\/tests\/health.test.mjs/);
+  assert.match(steps, /--test .*scripts\/port-authority\/tests\/runtime.test.mjs/);
 });
 
 test("missing anchor, empty root and absent root are non-passing", async (t) => {
@@ -119,10 +125,14 @@ test("missing anchor, empty root and absent root are non-passing", async (t) => 
   assert.match(result.stdout + result.stderr, /ENOENT/);
 });
 
-for (const side of ["api-server/test", "pipeyard-count/tests"]) {
+for (const [side, prefix] of [
+  ["api-server/test", "artifacts/api-server/test"],
+  ["pipeyard-count/tests", "artifacts/pipeyard-count/tests"],
+  ["port-authority/tests", "scripts/port-authority/tests"],
+]) {
   test(`failing future ${side} suite persists FAIL through production dispatch`, async (t) => {
     const { root, run, id } = await fixture(t);
-    await writeFile(path.join(root, "artifacts", side, "focused.test.mjs"),
+    await writeFile(path.join(root, prefix, "focused.test.mjs"),
       "import test from 'node:test'; test('focused failure sentinel', () => { throw Error('expected negative control'); });");
     const result = run();
     assert.notEqual(result.status, 0);

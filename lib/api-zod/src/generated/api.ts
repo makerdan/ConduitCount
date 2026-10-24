@@ -51,6 +51,60 @@ export const GetPipeyardUserResponse = zod.object({
 
 
 /**
+ * Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
+ * @summary Get bounded aggregate Pipeyard activity for administrators
+ */
+export const getPipeyardAdminAnalyticsQueryDaysDefault = 30;
+export const getPipeyardAdminAnalyticsQueryDaysMax = 90;
+
+
+
+export const GetPipeyardAdminAnalyticsQueryParams = zod.object({
+  "days": zod.coerce.number().int().min(1).max(getPipeyardAdminAnalyticsQueryDaysMax).default(getPipeyardAdminAnalyticsQueryDaysDefault).describe('Number of UTC calendar days to include, including today (maximum 90).')
+})
+
+export const getPipeyardAdminAnalyticsResponseDaysMax = 90;
+
+export const getPipeyardAdminAnalyticsResponseTotalsWorkspacesCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseTotalsInvitationsCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseTotalsCatalogItemsCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseTotalsCountSessionsCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseDailyItemOneWorkspacesCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseDailyItemOneInvitationsCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseDailyItemOneCatalogItemsCreatedMin = 0;
+
+export const getPipeyardAdminAnalyticsResponseDailyItemOneCountSessionsCreatedMin = 0;
+
+
+
+export const GetPipeyardAdminAnalyticsResponse = zod.object({
+  "days": zod.number().int().min(1).max(getPipeyardAdminAnalyticsResponseDaysMax),
+  "fromDate": zod.coerce.date(),
+  "throughDate": zod.coerce.date(),
+  "totals": zod.object({
+  "workspacesCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseTotalsWorkspacesCreatedMin),
+  "invitationsCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseTotalsInvitationsCreatedMin),
+  "catalogItemsCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseTotalsCatalogItemsCreatedMin),
+  "countSessionsCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseTotalsCountSessionsCreatedMin)
+}),
+  "daily": zod.array(zod.object({
+  "workspacesCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseDailyItemOneWorkspacesCreatedMin),
+  "invitationsCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseDailyItemOneInvitationsCreatedMin),
+  "catalogItemsCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseDailyItemOneCatalogItemsCreatedMin),
+  "countSessionsCreated": zod.number().int().min(getPipeyardAdminAnalyticsResponseDailyItemOneCountSessionsCreatedMin)
+}).and(zod.object({
+  "date": zod.coerce.date()
+})))
+})
+
+
+/**
  * Returns server health status
  * @summary Health check
  */

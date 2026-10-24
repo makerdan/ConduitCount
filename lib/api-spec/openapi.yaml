@@ -69,6 +69,31 @@ paths:
           description: Administrator access required
         "404":
           description: Account not found
+  /yard/admin/analytics:
+    get:
+      operationId: getPipeyardAdminAnalytics
+      tags: [pipeyard]
+      summary: Get bounded aggregate Pipeyard activity for administrators
+      description: Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
+      parameters:
+        - name: days
+          in: query
+          required: false
+          description: Number of UTC calendar days to include, including today (maximum 90).
+          schema: { type: integer, minimum: 1, maximum: 90, default: 30 }
+      responses:
+        "200":
+          description: Aggregate-only activity counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipeyardAdminAnalytics"
+        "400":
+          description: Invalid or unbounded date range
+        "401":
+          description: Authentication required
+        "403":
+          description: Administrator access required
   /healthz:
     get:
       operationId: healthCheck
@@ -719,6 +744,34 @@ components:
       required: [role]
       properties:
         role: { type: string, enum: [user, admin] }
+    PipeyardAdminAnalytics:
+      type: object
+      required: [days, fromDate, throughDate, totals, daily]
+      properties:
+        days: { type: integer, minimum: 1, maximum: 90 }
+        fromDate: { type: string, format: date }
+        throughDate: { type: string, format: date }
+        totals:
+          $ref: "#/components/schemas/PipeyardAdminAnalyticsTotals"
+        daily:
+          type: array
+          items:
+            $ref: "#/components/schemas/PipeyardAdminAnalyticsDay"
+    PipeyardAdminAnalyticsTotals:
+      type: object
+      required: [workspacesCreated, invitationsCreated, catalogItemsCreated, countSessionsCreated]
+      properties:
+        workspacesCreated: { type: integer, minimum: 0 }
+        invitationsCreated: { type: integer, minimum: 0 }
+        catalogItemsCreated: { type: integer, minimum: 0 }
+        countSessionsCreated: { type: integer, minimum: 0 }
+    PipeyardAdminAnalyticsDay:
+      allOf:
+        - $ref: "#/components/schemas/PipeyardAdminAnalyticsTotals"
+        - type: object
+          required: [date]
+          properties:
+            date: { type: string, format: date }
     PipeyardAccount:
       type: object
       required: [userId, email, name]

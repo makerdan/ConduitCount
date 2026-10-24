@@ -3,12 +3,13 @@ import { Link, useLocation, useRoute } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { filterAdminCatalogItems } from './lib/admin-catalog';
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, ClipboardList, Image as ImageIcon,
+  AlertTriangle, ArrowLeft, BarChart3, Check, ChevronDown, ChevronRight, ClipboardList, Image as ImageIcon,
   LoaderCircle, Package, Plus, Search, ShieldCheck, Trash2, UserRound, X
 } from 'lucide-react';
 import {
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
-  getListYardItemsQueryKey, getGetPipeyardUserQueryKey, getSearchPipeyardUsersQueryKey, useCreateCountSession,
+  getListYardItemsQueryKey, getGetPipeyardUserQueryKey, getSearchPipeyardUsersQueryKey,
+  getGetPipeyardAdminAnalyticsQueryKey, useGetPipeyardAdminAnalytics, useCreateCountSession,
   useCreateYardItem, useDeleteCountLineForAccount, useDeleteCountSessionForAccount,
   useDeleteYardItemForAccount, useGetCountSessionForAccount, useGetPipeyardAccess,
   useGetPipeyardUser, useGetYardSummary, useListCountSessions, useListYardItems,
@@ -37,14 +38,76 @@ function AdminMessage({ title, text, action }: { title: string; text: string; ac
 }
 
 export function AdminRouter() {
+  const [isAnalytics] = useRoute('/admin/analytics');
   const [isCatalog, catalogParams] = useRoute('/admin/:userId/catalog');
   const [isSession, sessionParams] = useRoute('/admin/:userId/sessions/:sessionId');
   const [isSessions, sessionsParams] = useRoute('/admin/:userId/sessions');
   const [, go] = useLocation();
+  if (isAnalytics) return <AdminGate><AnalyticsContent/></AdminGate>;
   if (isCatalog && catalogParams?.userId) return <AdminGate><AdminCatalog userId={catalogParams.userId}/></AdminGate>;
   if (isSession && sessionParams?.userId && sessionParams.sessionId) return <AdminGate><AdminSession userId={sessionParams.userId} sessionId={sessionParams.sessionId}/></AdminGate>;
   if (isSessions && sessionsParams?.userId) return <AdminGate><AdminSessions userId={sessionsParams.userId}/></AdminGate>;
   return <AdminGate><AdminAccounts onSelect={account => go(`/admin/${encodeURIComponent(account.userId)}/catalog`)}/></AdminGate>;
+}
+
+const analyticsMetrics = [
+  ['workspacesCreated', 'Workspaces created'],
+  ['invitationsCreated', 'Invitations created'],
+  ['catalogItemsCreated', 'Catalog items created'],
+  ['countSessionsCreated', 'Count sessions created'],
+] as const;
+const numberFormat = new Intl.NumberFormat('en-US');
+const analyticsDate = (date: string) => new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+function AnalyticsContent() {
+  const [days, setDays] = useState(30);
+  const params = { days };
+  const analytics = useGetPipeyardAdminAnalytics(params, { query: { queryKey: getGetPipeyardAdminAnalyticsQueryKey(params) } });
+  const result = analytics.data;
+  const hasActivity = !!result && analyticsMetrics.some(([key]) => result.totals[key] > 0);
+  const maxDaily = Math.max(1, ...(result?.daily ?? []).map(day => analyticsMetrics.reduce((sum, [key]) => sum + day[key], 0)));
+  return <div className="min-h-[100dvh] bg-[#f0efe8] text-[#26332f]">
+    <header className="flex min-h-[74px] flex-wrap items-center justify-between gap-3 border-b border-[#dcd9ce] bg-[#f8f7f1] px-4 sm:px-7">
+      <div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">Pipeyard administrator</p><h1 className="brand text-xl font-bold sm:text-2xl">Global activity</h1></div>
+      <nav className="flex flex-wrap gap-2" aria-label="Admin navigation"><Link href="/admin" className="inline-flex min-h-11 items-center rounded-lg border border-[#d8d5ca] px-3 text-sm font-bold text-[#526459]" data-testid="link-analytics-admin-home">Admin workbench</Link><Link href="/sessions" className="inline-flex min-h-11 items-center rounded-lg bg-[#315e45] px-3 text-sm font-bold text-white" data-testid="link-analytics-yard">Personal yard</Link></nav>
+    </header>
+    <main className="yard-grid mx-auto min-h-[calc(100dvh-74px)] max-w-[1240px] px-4 py-7 sm:px-7 sm:py-9">
+      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div><p className="mono text-xs uppercase tracking-[.15em] text-[#718078]">Aggregate counts only</p><h2 className="brand mt-1 text-3xl font-bold">Activity at a glance</h2><p className="mt-2 max-w-xl text-sm leading-6 text-[#6c766e]">Creation totals across Pipeyard for the selected UTC calendar window. No account or inventory records are shown.</p></div>
+        <fieldset className="flex flex-wrap gap-2" aria-label="Analytics date range" data-testid="analytics-date-presets">
+          {[7, 30, 90].map(option => <button type="button" key={option} aria-pressed={days === option} onClick={() => setDays(option)} className={`min-h-11 rounded-lg border px-4 text-sm font-bold transition-colors ${days === option ? 'border-[#315e45] bg-[#315e45] text-white' : 'border-[#d4d2c8] bg-[#fbfaf6] text-[#53645a] hover:bg-[#e9eee6]'}`} data-testid={`button-analytics-range-${option}`}>{option} days</button>)}
+        </fieldset>
+      </div>
+      {analytics.isLoading ? <section aria-label="Loading aggregate activity" role="status" data-testid="status-analytics-loading">
+        <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{analyticsMetrics.map(([, label]) => <div key={label} className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-5"><div className="h-3 w-28 animate-pulse rounded bg-[#e2e0d7]"/><div className="mt-5 h-8 w-20 animate-pulse rounded bg-[#e2e0d7]"/></div>)}</div><div className="h-64 animate-pulse rounded-xl border border-[#dedbd1] bg-[#e8e6dd]"/></section> :
+        analytics.isError ? <section className="rounded-2xl border border-[#d9b8ae] bg-[#fbf1ed] p-6" role="alert" data-testid="status-analytics-error"><h3 className="brand text-xl font-bold text-[#7d352d]">Activity totals are unavailable</h3><p className="mt-2 text-sm leading-6 text-[#7d625c]">The aggregate report could not be loaded. Try again; access remains server-controlled.</p><button type="button" onClick={() => analytics.refetch()} className={`${button} mt-4 bg-[#315e45] text-white`} data-testid="button-retry-analytics">Retry report</button></section> :
+        !hasActivity ? <section className="rounded-2xl border border-dashed border-[#c9c6bb] bg-[#f8f7f1] px-6 py-14 text-center" data-testid="empty-analytics"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#e8ede5] text-[#315e45]"><BarChart3 size={22}/></div><h3 className="brand mt-4 text-xl font-bold">No activity in this window</h3><p className="mt-2 text-sm text-[#69746d]">There are no creation events to total for the selected {days}-day period.</p></section> :
+        <>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#d9d6cc] bg-[#fbfaf6] px-4 py-3 text-sm" role="status" data-testid="text-analytics-date-window"><span className="font-semibold text-[#53645a]">Reporting window</span><span className="mono text-xs text-[#69736d]">{analyticsDate(result!.fromDate)} — {analyticsDate(result!.throughDate)} · {days} days</span></div>
+          <section className="mb-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Aggregate totals" data-testid="analytics-total-cards">
+            {analyticsMetrics.map(([key, label], index) => <article key={key} className={`rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-5 ${index === 0 ? 'border-t-4 border-t-[#315e45]' : ''}`} data-testid={`metric-analytics-${key}`}><p className="mono text-[10px] uppercase tracking-[.12em] text-[#748077]">{label}</p><p className="brand mt-3 text-3xl font-bold tabular-nums" data-testid={`value-analytics-${key}`}>{numberFormat.format(result!.totals[key])}</p><p className="mt-2 text-xs text-[#7b827b]">In the last {days} days</p></article>)}
+          </section>
+          <section className="rounded-2xl border border-[#d9d6cc] bg-[#fbfaf6] p-5 sm:p-7" aria-labelledby="daily-activity-title" data-testid="analytics-daily-chart">
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-2"><div><p className="mono text-[10px] uppercase tracking-[.14em] text-[#718078]">Daily rollup</p><h3 id="daily-activity-title" className="brand mt-1 text-xl font-bold">Creation activity by day</h3></div><p className="text-xs text-[#7b827b]">Combined events · UTC</p></div>
+            <ol className="space-y-2" aria-label="Daily combined creation totals">
+              {(result!.daily ?? []).map(day => {
+                const total = analyticsMetrics.reduce((sum, [key]) => sum + day[key], 0);
+                return <li key={day.date} className="grid grid-cols-[74px_minmax(0,1fr)_42px] items-center gap-3" data-testid={`row-analytics-day-${day.date}`}>
+                  <time className="mono text-[10px] text-[#737d75]" dateTime={day.date}>{new Date(`${day.date.slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</time>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-[#eceae2]" aria-hidden="true"><div className="h-full rounded-full bg-[#5d8064] transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${Math.min(100, total / maxDaily * 100)}%` }}/></div>
+                  <span className="mono text-right text-xs font-semibold text-[#405c46]">{numberFormat.format(total)}</span>
+                </li>;
+              })}
+            </ol>
+            <p className="mt-6 border-t border-[#e7e4dc] pt-4 text-xs leading-5 text-[#69736d]">Daily combined totals include workspaces, invitations, catalog items, and count sessions created.</p>
+          </section>
+        </>}
+    </main>
+  </div>;
+}
+
+export function AdminAnalyticsPage() {
+  return <AdminGate><AnalyticsContent/></AdminGate>;
 }
 
 function AdminFrame({ userId, selected, children, title }: { userId: string; selected?: 'catalog' | 'sessions'; children: ReactNode; title: string }) {
@@ -72,7 +135,7 @@ function AdminAccounts({ onSelect }: { onSelect: (account: PipeyardAccount) => v
   const searchParams = { query: query.trim() || '  ' };
   const results = useSearchPipeyardUsers(searchParams, { query: { enabled, queryKey: getSearchPipeyardUsersQueryKey(searchParams) } });
   return <div className="min-h-[100dvh] bg-[#f0efe8] text-[#26332f]">
-    <header className="flex min-h-[76px] items-center justify-between bg-[#202f2d] px-5 sm:px-9"><Link href="/" className="brand text-xl font-bold text-[#f7f2e7]" data-testid="link-admin-brand">pipeyard<span className="text-[#e4ae58]">.</span><span className="mono ml-3 text-[10px] font-normal uppercase tracking-[.15em] text-[#a6b2aa]">admin</span></Link><Link href="/sessions" className="text-sm font-semibold text-[#d0d8d1] hover:text-white" data-testid="link-exit-admin">Personal workspace</Link></header>
+      <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-3 bg-[#202f2d] px-5 sm:px-9"><Link href="/" className="brand text-xl font-bold text-[#f7f2e7]" data-testid="link-admin-brand">pipeyard<span className="text-[#e4ae58]">.</span><span className="mono ml-3 text-[10px] font-normal uppercase tracking-[.15em] text-[#a6b2aa]">admin</span></Link><nav className="flex flex-wrap gap-2"><Link href="/admin/analytics" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/20 px-3 text-sm font-semibold text-[#d0d8d1] hover:bg-white/10" data-testid="link-admin-analytics"><BarChart3 size={16}/>Global activity</Link><Link href="/sessions" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#d0d8d1] hover:text-white" data-testid="link-exit-admin">Personal workspace</Link></nav></header>
     <main className="yard-grid min-h-[calc(100dvh-76px)] px-4 py-10 sm:px-8 sm:py-16"><div className="mx-auto max-w-[960px]">
       <div className="mb-9 max-w-2xl"><p className="mono text-xs uppercase tracking-[.17em] text-[#55705e]">Verified role · administrator</p><h1 className="brand mt-3 text-4xl font-bold leading-tight sm:text-5xl">Choose a yard.</h1><p className="mt-4 max-w-xl text-base leading-7 text-[#68736c]">Search server-managed Pipeyard accounts, then inspect one customer’s catalog or count history. Every change is scoped to the selected account.</p></div>
       <section className="overflow-hidden rounded-2xl border border-[#d9d6cc] bg-[#fbfaf6] shadow-sm">

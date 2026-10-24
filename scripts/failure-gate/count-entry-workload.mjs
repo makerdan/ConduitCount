@@ -8,6 +8,7 @@ export const suiteRoots = [
   "artifacts/api-server/src/routes",
   "artifacts/pipeyard-count/tests",
   "artifacts/pipeyard-count/src/lib",
+  "scripts/port-authority/tests",
 ];
 export const requiredSuites = [
   "artifacts/api-server/src/routes/pipeyard.test.ts",
@@ -16,6 +17,8 @@ export const requiredSuites = [
   "artifacts/pipeyard-count/tests/supplied-catalog.test.mjs",
   "artifacts/pipeyard-count/tests/catalog-card.test.mjs",
   "artifacts/pipeyard-count/src/lib/catalog-import.test.ts",
+  "scripts/port-authority/tests/health.test.mjs",
+  "scripts/port-authority/tests/runtime.test.mjs",
 ];
 
 export async function discoverSuites(root) {
@@ -37,7 +40,11 @@ export async function discoverSuites(root) {
   for (const required of requiredSuites) {
     if (!files.includes(required)) throw new Error(`Required regression suite is absent: ${required}`);
   }
-  return { api: groups.slice(0, 2).flat(), ui: groups.slice(2).flat() };
+  return {
+    api: groups.slice(0, 2).flat(),
+    ui: groups.slice(2, 4).flat(),
+    runtime: groups[4],
+  };
 }
 
 function command(root, args) {

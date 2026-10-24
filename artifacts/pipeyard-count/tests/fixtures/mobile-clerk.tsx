@@ -4,7 +4,7 @@ import React from 'react';
 // The suite exercises the real application/routes with deterministic identities,
 // not Clerk authentication or authorization.
 export function publishableKeyFromHost() { return 'pk_test_bGF5b3V0LmV4YW1wbGUuY29tJA'; }
-export const useUser = () => ({ isLoaded: true, isSignedIn: localStorage.getItem('layout.signedIn') === 'yes' });
+export const useUser = () => ({ isLoaded: true, isSignedIn: localStorage.getItem('layout.signedIn') === 'yes', user: { id: localStorage.getItem('layout.userId') || 'layout-user' } });
 export const useClerk = () => ({ addListener: () => () => {}, signOut: () => {} });
 export const ClerkProvider = ({ children }: { children: React.ReactNode }) => children;
 

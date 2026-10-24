@@ -33,6 +33,7 @@ import type {
   CountSessionUpdate,
   CreateCountSessionParams,
   CreateYardItemParams,
+  GetPipeyardAdminAnalyticsParams,
   GetYardSummaryParams,
   HealthStatus,
   ImageUploadInput,
@@ -44,6 +45,7 @@ import type {
   MyYardWorkspaceInvitation,
   PipeyardAccess,
   PipeyardAccount,
+  PipeyardAdminAnalytics,
   RequestImageUploadUrlParams,
   SearchPipeyardUsersParams,
   SuppliedCatalogItem,
@@ -310,6 +312,91 @@ export function useGetPipeyardUser<TData = Awaited<ReturnType<typeof getPipeyard
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetPipeyardUserQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPipeyardAdminAnalyticsUrl = (params?: GetPipeyardAdminAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/admin/analytics?${stringifiedParams}` : `/api/yard/admin/analytics`
+}
+
+/**
+ * Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
+ * @summary Get bounded aggregate Pipeyard activity for administrators
+ */
+export const getPipeyardAdminAnalytics = async (params?: GetPipeyardAdminAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<PipeyardAdminAnalytics> => {
+
+  return customFetch<PipeyardAdminAnalytics>(getGetPipeyardAdminAnalyticsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPipeyardAdminAnalyticsQueryKey = (params?: GetPipeyardAdminAnalyticsParams,) => {
+    return [
+    `/api/yard/admin/analytics`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPipeyardAdminAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(params?: GetPipeyardAdminAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPipeyardAdminAnalyticsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>> = ({ signal }) => getPipeyardAdminAnalytics(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPipeyardAdminAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>>
+export type GetPipeyardAdminAnalyticsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get bounded aggregate Pipeyard activity for administrators
+ */
+
+export function useGetPipeyardAdminAnalytics<TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(
+ params?: GetPipeyardAdminAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPipeyardAdminAnalyticsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

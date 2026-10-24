@@ -33,7 +33,7 @@ import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
-import { AdminRouter } from './Admin';
+import { AdminAnalyticsPage, AdminRouter } from './Admin';
 import {
   addSuppliedCatalogBatch, clearVisibleSuppliedCatalogItems, filterAvailableSuppliedItems, filterCatalogItems,
   groupSuppliedCatalogByVendor, selectVisibleSuppliedCatalogItems, suppliedCatalogKey, suppliedEntryToCatalogInput,
@@ -136,7 +136,9 @@ function ClerkRoutes() {
         <Route path="/catalog" component={ProtectedCatalog}/>
         <Route path="/sessions" component={ProtectedSessions}/>
         <Route path="/sessions/:sessionId" component={ProtectedSession}/>
+        <Route path="/help" component={ProtectedHelp}/>
         <Route path="/admin" component={ProtectedAdmin}/>
+        <Route path="/admin/analytics" component={ProtectedAdminAnalytics}/>
         <Route path="/admin/:userId/catalog" component={ProtectedAdmin}/>
         <Route path="/admin/:userId/sessions" component={ProtectedAdmin}/>
         <Route path="/admin/:userId/sessions/:sessionId" component={ProtectedAdmin}/>
@@ -163,6 +165,8 @@ function ProtectedCatalog() { return <Protect><CatalogPage/></Protect>; }
 function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
 function ProtectedSession() { return <Protect><SessionPage/></Protect>; }
 function ProtectedAdmin() { return <Protect><AdminRouter/></Protect>; }
+function ProtectedAdminAnalytics() { return <Protect><AdminAnalyticsPage/></Protect>; }
+function ProtectedHelp() { return <Protect><HelpPage/></Protect>; }
 
 function Welcome() {
   return <div className="viewport-fill bg-[#f1f0e9] text-[#26332f]">
@@ -210,6 +214,7 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
   const nav = <nav className="space-y-1">
     <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count sessions</Link>
     <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item catalog</Link>
+    <Link href="/help" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-help"><CircleHelp size={17}/>Help & workflow</Link>
     {access.data?.role === 'admin' && <Link href="/admin" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-admin-workbench"><ShieldCheck size={17}/>Admin workbench</Link>}
   </nav>;
   return <div className="viewport-fill bg-[#f0efe8] text-[#26332f]">
@@ -227,9 +232,86 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
           <div className="flex items-center gap-3"><button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div></div><div className="flex flex-wrap items-center justify-end gap-2"><WorkspaceSwitcher/>{actions}</div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-7 sm:py-8">{children}</main>
+      <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-7 sm:py-8"><HelpOrientationCard/>{children}</main>
     </div>
   </div>;
+}
+
+const helpRevision = '2026-10-24.1';
+const helpTopics = [
+  { key: 'catalog-search', title: 'Find a catalog item', tags: 'catalog search vendor sku description filter', body: 'Open Item catalog and search by vendor, SKU, or description. Clear the search to return to the full catalog. Use the supplied catalog to add a standard item, or add a custom item when the yard stock is not listed.' , href: '/catalog', link: 'Open item catalog' },
+  { key: 'catalog-custom', title: 'Add a custom item', tags: 'catalog custom item stock length vendor sku', body: 'In Item catalog, choose Add item and enter the vendor, SKU, description, and stock length. Lift sizes are optional. Save the item before starting its count.', href: '/catalog', link: 'Manage catalog' },
+  { key: 'sessions-start-resume', title: 'Start or resume a count', tags: 'count session start resume saved work', body: 'Count sessions keeps yard work together. Start a session for a new count, or open an in-progress session to continue where the crew left off. Your entries save as you work.', href: '/sessions', link: 'Open count sessions' },
+  { key: 'areas-numbered', title: 'Count numbered areas', tags: 'areas numbered locations area first', body: 'For an areas-first count, name the yard areas in the order the crew will walk them. New areas can follow the numbered pattern Area 1, Area 2, and so on. Record the stock in the matching area to keep the walk-through clear.', href: '/sessions', link: 'View sessions' },
+  { key: 'totals-saved', title: 'Check saved totals', tags: 'saved totals pieces linear feet complete', body: 'Session totals reflect saved count lines. Pieces and linear feet are calculated from each item’s stock length. Finish the session when the count is checked and ready to keep as complete.', href: '/sessions', link: 'Review saved sessions' },
+  { key: 'workspaces', title: 'Switch workspaces', tags: 'workspace company shared private invite', body: 'Use the workspace selector in the header to switch between your private yard and a company workspace. Workspace membership controls which shared inventory the crew sees.', href: '/sessions', link: 'Open your yard' },
+  { key: 'export-guidance', title: 'Print or export a count', tags: 'export print spreadsheet pdf xlsx ods', body: 'Open a saved count session and use its export menu to print or download the available count sheets. Review the session totals before sharing a file outside the yard.', href: '/sessions', link: 'Open count sessions' },
+  { key: 'accessibility', title: 'Use Pipeyard on your device', tags: 'keyboard assistive technology screen reader touch mobile reduced motion accessibility', body: 'Controls are available by keyboard and are labeled for assistive technology. On touch screens, use the full-size controls and scroll the page rather than relying on hover. The layout adapts to mobile screens. Reduced-motion settings are respected; status changes are announced where needed.', href: '/sessions', link: 'Return to your yard' },
+  { key: 'feedback-contact', title: 'Feedback and contact', tags: 'feedback contact support email help', body: 'Feedback and contact are not configured in this app. No message can be sent from this page.' },
+];
+
+function HelpPage() {
+  const [search, setSearch] = useState('');
+  const topics = helpTopics.filter(topic => `${topic.title} ${topic.tags} ${topic.body}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  return <Shell title="Help & workflow" eyebrow="Field guide">
+    <div className="mx-auto max-w-[1040px]">
+      <div className="mb-7 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div><p className="mono text-xs uppercase tracking-[.16em] text-[#6c806f]">Pipeyard field guide · revision {helpRevision}</p><h2 className="brand mt-2 text-3xl font-bold sm:text-4xl">A clear count, step by step.</h2><p className="mt-3 max-w-2xl text-sm leading-6 text-[#69736d]">Short answers for catalog setup, yard walks, saved sessions, and totals.</p></div>
+        <label className="block w-full max-w-sm text-sm font-semibold">Search help
+          <span className="relative mt-2 block"><Search size={17} className="absolute left-3 top-3.5 text-[#788079]" aria-hidden="true"/><input id="help-search" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Try “resume count” or “custom item”" className="form-field min-h-12 pl-10" data-testid="input-help-search" aria-label="Search help topics" aria-controls="help-topic-results"/></span>
+        </label>
+      </div>
+      <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_250px]">
+        <section id="help-topic-results" className="space-y-3" aria-label="Help topics" aria-live="polite" data-testid="list-help-topics">
+          <p className="sr-only" role="status" data-testid="status-help-results">{topics.length} {topics.length === 1 ? 'help topic' : 'help topics'} found.</p>
+          {topics.length ? topics.map((topic, index) => <article key={topic.key} className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-5 transition-transform motion-safe:animate-[rise_.24s_ease-out_both]" data-testid={`help-topic-${topic.key}`}>
+            <div className="flex items-start gap-4"><span className="mono mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e9eee6] text-xs font-semibold text-[#54705a]">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><h3 className="brand text-lg font-bold">{topic.title}</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">{topic.body}</p>{topic.href && <Link href={topic.href} className="mt-3 inline-flex min-h-10 items-center text-sm font-bold text-[#315e45] underline decoration-[#9eb39d] underline-offset-4" data-testid={`link-help-${topic.key}`}>{topic.link}<ArrowRight size={15} className="ml-2"/></Link>}</div></div>
+          </article>) : <div className="rounded-xl border border-dashed border-[#cbc8bd] bg-[#f8f7f1] p-8 text-center" data-testid="empty-help-search"><h3 className="font-bold">No matching guidance</h3><p className="mt-1 text-sm text-[#737d75]">Try a shorter term, such as catalog, areas, or totals.</p><button type="button" onClick={() => setSearch('')} className="mt-3 min-h-10 font-bold text-[#315e45] underline" data-testid="button-clear-help-search">Clear search</button></div>}
+        </section>
+        <aside className="h-fit rounded-xl border border-[#d9d6cc] bg-[#e9ece4] p-5">
+          <p className="mono text-[10px] uppercase tracking-[.16em] text-[#657566]">Keep it dependable</p><h3 className="brand mt-2 text-lg font-bold">Save the count, not a guess.</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">Check the selected workspace before recording inventory. Resume the saved session if the crew needs to pause.</p><Link href="/sessions" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-[#315e45] px-4 text-sm font-bold text-white" data-testid="link-help-sessions">Go to count sessions<ArrowRight size={15} className="ml-2"/></Link>
+        </aside>
+      </div>
+      <p className="mt-7 border-t border-[#d9d6cc] pt-4 text-xs leading-5 text-[#7b827b]" data-testid="text-help-revision">Help content revision {helpRevision}. Feedback and contact are not configured.</p>
+    </div>
+  </Shell>;
+}
+
+function orientationStorageKey(userId: string) {
+  return `pipeyard.help.orientation.v${helpRevision}:${userId}`;
+}
+
+function hasCompletedOrientation(userId: string) {
+  try {
+    return window.localStorage.getItem(orientationStorageKey(userId)) === 'complete';
+  } catch {
+    return false;
+  }
+}
+
+function saveOrientationCompletion(userId: string) {
+  try {
+    window.localStorage.setItem(orientationStorageKey(userId), 'complete');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function HelpOrientationCard() {
+  const { user } = useUser();
+  const userId = user?.id ?? '';
+  const [completedFor, setCompletedFor] = useState<string | null>(null);
+  const isComplete = !!userId && (completedFor === userId || hasCompletedOrientation(userId));
+  if (!userId || isComplete) return null;
+
+  const complete = () => {
+    if (saveOrientationCompletion(userId)) setCompletedFor(userId);
+  };
+  return <section className="mb-6 flex flex-col gap-4 rounded-2xl border border-[#d8c8a6] bg-[#f6f0df] p-5 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="orientation-title" data-testid="card-help-orientation">
+    <div><p className="mono text-[10px] uppercase tracking-[.16em] text-[#8e6d35]">First visit</p><h2 id="orientation-title" className="brand mt-1 text-xl font-bold">A quick route through the yard</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-[#665b45]">Set up or search the catalog, start a count session, walk numbered areas, then check the saved totals. Reopen this guide whenever the crew needs a refresher.</p></div>
+    <div className="flex shrink-0 flex-wrap gap-2"><Link href="/help" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[#d5c69f] px-3 text-sm font-bold text-[#405c46]" data-testid="link-orientation-help">Open the help guide</Link><button type="button" onClick={complete} className="min-h-11 rounded-lg border border-[#b9ac8f] px-3 text-sm font-bold text-[#5f593f]" data-testid="button-dismiss-orientation">Dismiss</button><button type="button" onClick={complete} className="min-h-11 rounded-lg bg-[#315e45] px-4 text-sm font-bold text-white" data-testid="button-complete-orientation">Got it</button></div>
+  </section>;
 }
 
 function WorkspaceSwitcher() {
