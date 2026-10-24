@@ -20,6 +20,7 @@ import {
 import {
   calculateCountEntryPieces,
   countAfterBundleToggle,
+  filterUncountedSessionProgress,
   getCountSessionProgress,
   searchCountCatalogItems,
   validateCountEntryForm,
@@ -328,8 +329,24 @@ test("session progress uses saved lines for the active location and distinguishe
       { counted: false, quantity: 0 },
     ],
   );
+  assert.deepEqual(
+    filterUncountedSessionProgress(getCountSessionProgress(items, lines, "north-yard"), true).map(({ item }) => item.id),
+    ["uncounted"],
+  );
+  assert.deepEqual(
+    filterUncountedSessionProgress(getCountSessionProgress(items, lines, "south-yard"), true).map(({ item }) => item.id),
+    ["zero", "uncounted"],
+  );
+  const northProgress = getCountSessionProgress(items, lines, "north-yard");
+  assert.equal(filterUncountedSessionProgress(northProgress, false), northProgress);
 
   assert.match(sessionPage, /getCountSessionProgress\(items, lines, activeLocation\?\.id \?\? null\)/);
+  assert.match(sessionPage, /filterUncountedSessionProgress\(sessionProgress, showOnlyUncounted\)/);
+  assert.match(sessionPage, /aria-label="Filter session items"/);
+  assert.match(sessionPage, /data-testid="button-show-all-session-items"/);
+  assert.match(sessionPage, /data-testid="button-show-uncounted-session-items"/);
+  assert.match(sessionPage, /sessionProgress\.filter\(progress => progress\.counted\)\.length} of \{sessionProgress\.length} counted/);
+  assert.match(sessionPage, /visibleSessionProgress\.map\(\(\{ item, counted, quantity \}\)/);
   assert.match(sessionPage, /aria-label="Session item progress"/);
   assert.match(sessionPage, /data-testid=\{`button-session-progress-\$\{item\.id\}`\}/);
   assert.match(sessionPage, /onClick=\{\(\) => selectCatalogItem\(item\)\}/);

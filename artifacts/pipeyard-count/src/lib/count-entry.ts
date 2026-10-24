@@ -33,6 +33,13 @@ export function getCountSessionProgress<T extends { id: string }>(
   });
 }
 
+export function filterUncountedSessionProgress<T extends { counted: boolean }>(
+  progress: T[],
+  onlyUncounted: boolean,
+): T[] {
+  return onlyUncounted ? progress.filter(entry => !entry.counted) : progress;
+}
+
 export function calculateCountEntryPieces(line: CountEntryArithmetic, bundlesEnabled: boolean, bundleSizeChosen: boolean): number {
   return line.primarySingles
     + (bundlesEnabled && bundleSizeChosen ? line.primaryBundleCount * line.primaryBundleSize : 0)

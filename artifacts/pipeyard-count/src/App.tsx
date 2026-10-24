@@ -39,7 +39,7 @@ import {
   groupSuppliedCatalogByVendor, selectVisibleSuppliedCatalogItems, suppliedCatalogKey, suppliedEntryToCatalogInput,
   toggleSuppliedCatalogSelection,
 } from '@/lib/supplied-catalog';
-import { calculateCountEntryPieces, countAfterBundleToggle, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
+import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -762,6 +762,7 @@ function SessionPage() {
   const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string; kind: Exclude<CountLocationKind, 'primary'> }>>([]);
   const [areaEditorError, setAreaEditorError] = useState('');
   const [countMode, setCountMode] = useState<CountMode>('guided');
+  const [showOnlyUncounted, setShowOnlyUncounted] = useState(false);
   const draftLifecycle = useMemo<CountDraftLifecycle>(() => ({ status: 'pending' }), [id]);
   const suppliedQuery = useListSuppliedCatalog({
     query: {
@@ -823,6 +824,10 @@ function SessionPage() {
   const sessionProgress = useMemo(
     () => getCountSessionProgress(items, lines, activeLocation?.id ?? null),
     [activeLocation?.id, items, lines],
+  );
+  const visibleSessionProgress = useMemo(
+    () => filterUncountedSessionProgress(sessionProgress, showOnlyUncounted),
+    [sessionProgress, showOnlyUncounted],
   );
   const totalPieces = lines.reduce((sum, line) => sum + line.totalPieces, 0);
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
@@ -1044,10 +1049,16 @@ function SessionPage() {
       <section className="mb-5 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4" aria-label="Session item progress" data-testid="session-item-progress">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div><h2 className="brand font-bold">Session items</h2><p className="mt-1 text-xs text-[#69736d]">Saved counts for {activeLocation?.name ?? 'Primary location'}</p></div>
-          <p className="text-xs font-semibold text-[#69736d]">{sessionProgress.filter(progress => progress.counted).length} of {sessionProgress.length} counted</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-xs font-semibold text-[#69736d]">{sessionProgress.filter(progress => progress.counted).length} of {sessionProgress.length} counted</p>
+            <div className="flex rounded-lg border border-[#d8d5ca] bg-white p-0.5" role="group" aria-label="Filter session items">
+              <button type="button" aria-pressed={!showOnlyUncounted} onClick={() => setShowOnlyUncounted(false)} className={cx('rounded-md px-2.5 py-1.5 text-xs font-semibold', !showOnlyUncounted ? 'bg-[#e9f0e6] text-[#315e45]' : 'text-[#69736d] hover:bg-[#f4f3ed]')} data-testid="button-show-all-session-items">All items</button>
+              <button type="button" aria-pressed={showOnlyUncounted} onClick={() => setShowOnlyUncounted(true)} className={cx('rounded-md px-2.5 py-1.5 text-xs font-semibold', showOnlyUncounted ? 'bg-[#e9f0e6] text-[#315e45]' : 'text-[#69736d] hover:bg-[#f4f3ed]')} data-testid="button-show-uncounted-session-items">Still to count</button>
+            </div>
+          </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          {sessionProgress.map(({ item, counted, quantity }) => <button key={item.id} type="button" aria-pressed={selectedItemId === item.id} onClick={() => selectCatalogItem(item)} className={cx('rounded-lg border px-3 py-2 text-left', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-session-progress-${item.id}`}>
+          {visibleSessionProgress.length === 0 ? <p role="status" className="rounded-lg border border-dashed border-[#d7d3c8] px-3 py-4 text-xs text-[#69736d]">{showOnlyUncounted && sessionProgress.length > 0 ? 'All items have a saved count for this area.' : 'No catalog items are available in this session.'}</p> : visibleSessionProgress.map(({ item, counted, quantity }) => <button key={item.id} type="button" aria-pressed={selectedItemId === item.id} onClick={() => selectCatalogItem(item)} className={cx('rounded-lg border px-3 py-2 text-left', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-session-progress-${item.id}`}>
             <span className="block text-xs font-bold">{item.vendor} · {item.sku}</span><span className="mt-1 block truncate text-xs text-[#69736d]">{item.description}</span>
             <span className="mt-2 flex items-center justify-between gap-2 text-[10px] font-semibold"><span className={counted ? 'text-[#3f6949]' : 'text-[#866125]'}>{counted ? 'Counted' : 'Not yet counted'}</span>{counted && <span className="mono text-[#69736d]">{fmt(quantity)} pcs</span>}</span>
           </button>)}
