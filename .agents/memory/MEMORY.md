@@ -9,3 +9,4 @@
 - [Filtered-header overlays](filtered-header-overlays.md) — viewport overlays must escape filtered header ancestors; height limits alone do not keep them on screen.
 - [Follow-up proposal limits](follow-up-proposal-limits.md) — full sealed follow-up descriptions must fit a 4,000-character host field; budget for metadata before provisioning.
 - [Hosted auth preview prerequisite](pipeyard-hosted-auth-preview.md) — the count-entry UI tier needs the Pipeyard web workflow running for its real preview auth checks.
+- [Transaction pool starvation](transaction-pool-starvation.md) — validation inside a transaction must reuse its connection, not borrow another from the same pool.

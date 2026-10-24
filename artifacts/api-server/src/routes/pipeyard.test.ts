@@ -291,6 +291,282 @@ function makeStore() {
   return { users, insertRows };
 }
 
+test("item deletion and primary/location saves preserve history in both lock orderings", { timeout: 60_000 }, async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for the item deletion concurrency test");
+    return;
+  }
+  const [{ default: express }, { default: pipeyardRouter }, { pool }] = await Promise.all([
+    import("express"),
+    import("./pipeyard"),
+    import("@workspace/db"),
+  ]);
+  const actorId = `item-delete-race-${randomUUID()}`;
+  const workspaceId = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: actorId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", pipeyardRouter);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const baseUrl = `http://127.0.0.1:${address.port}/api`;
+    await pool.query("INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Item deletion race')", [workspaceId]);
+    await pool.query(
+      "INSERT INTO yard_workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+      [workspaceId, actorId],
+    );
+
+    for (const shared of [false, true]) {
+      for (const locationScoped of [false, true]) {
+        for (const saveFirst of [true, false]) {
+          await t.test(`${shared ? "workspace" : "private"} ${locationScoped ? "location" : "primary"} ${saveFirst ? "save-first" : "delete-first"}`, async () => {
+            const itemId = randomUUID();
+            const sessionId = randomUUID();
+            const locationId = randomUUID();
+            await pool.query(
+              `INSERT INTO yard_items (id, user_id, workspace_id, vendor, sku, description, unit_length)
+               VALUES ($1, $2, $3, 'Race Supply', $4, 'History fixture', 10)`,
+              [itemId, actorId, shared ? workspaceId : null, itemId],
+            );
+            await pool.query(
+              `INSERT INTO yard_count_sessions (id, user_id, workspace_id, title, count_date)
+               VALUES ($1, $2, $3, 'Deletion race', '2026-10-24')`,
+              [sessionId, actorId, shared ? workspaceId : null],
+            );
+            if (locationScoped) {
+              await pool.query(
+                `INSERT INTO yard_count_locations (id, session_id, name, kind, position)
+                 VALUES ($1, $2, 'Primary location', 'primary', 0)`,
+                [locationId, sessionId],
+              );
+            }
+            const savePath = `/yard/sessions/${sessionId}${locationScoped ? `/locations/${locationId}` : ""}/items/${itemId}`;
+            const request = async (save: boolean) => {
+              const response = await fetch(`${baseUrl}${save ? savePath : `/yard/items/${itemId}`}`, {
+                method: save ? "PUT" : "DELETE",
+                headers: { "content-type": "application/json" },
+                ...(save ? { body: JSON.stringify({
+                  primarySingles: 7,
+                  primaryBundleCount: 0,
+                  primaryBundleSize: 5,
+                  overstockSingles: 0,
+                  overstockLifts: [],
+                  damagedSingles: 0,
+                  entryNote: "Retain this history",
+                  entryPhotos: [],
+                }) } : {}),
+                signal: AbortSignal.timeout(15_000),
+              });
+              return { status: response.status, text: await response.text() };
+            };
+            const blocker = await pool.connect();
+            const pending: Array<ReturnType<typeof request>> = [];
+            try {
+              await blocker.query("BEGIN");
+              await blocker.query("SELECT id FROM yard_items WHERE id = $1 FOR UPDATE", [itemId]);
+              const { rows: [{ pid: blockerPid }] } = await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+              // Observe actual PostgreSQL waits instead of relying on sleeps to
+              // guess which request reached its item lock first. The second
+              // waiter can be queued behind the first as well as the blocker.
+              const waitForWaiter = async (predecessors: number[], exclude: number[] = []) => {
+                const deadline = Date.now() + 5_000;
+                while (Date.now() < deadline) {
+                  const { rows } = await pool.query<{ pid: number }>(
+                    `SELECT pid FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'
+                       AND pg_blocking_pids(pid) && $1::int[]
+                       AND NOT (pid = ANY($2::int[]))`,
+                    [predecessors, exclude],
+                  );
+                  if (rows[0]) return rows[0].pid;
+                  await new Promise((resolve) => setTimeout(resolve, 10));
+                }
+                assert.fail("Request did not reach its controlled item-lock wait");
+              };
+              pending.push(request(saveFirst));
+              const firstPid = await waitForWaiter([blockerPid]);
+              pending.push(request(!saveFirst));
+              await waitForWaiter([blockerPid, firstPid], [firstPid]);
+              await blocker.query("COMMIT");
+              const [first, second] = await Promise.all(pending);
+              const [save, deletion] = saveFirst ? [first, second] : [second, first];
+              assert.equal(save.status, saveFirst ? 200 : 404, save.text);
+              assert.equal(deletion.status, saveFirst ? 409 : 204, deletion.text);
+              if (saveFirst) {
+                assert.equal(JSON.parse(deletion.text).error, "This item is in a saved count session and cannot be deleted.");
+                assert.equal(JSON.parse(save.text).totalPieces, 7);
+              } else {
+                assert.equal(JSON.parse(save.text).error, locationScoped
+                  ? "Count session, location, or catalog item not found"
+                  : "Count session or catalog item not found");
+              }
+              const catalog = await pool.query("SELECT id FROM yard_items WHERE id = $1", [itemId]);
+              const primary = await pool.query("SELECT primary_singles, entry_note FROM yard_count_lines WHERE item_id = $1", [itemId]);
+              const locations = await pool.query("SELECT primary_singles, entry_note FROM yard_count_location_lines WHERE item_id = $1", [itemId]);
+              assert.equal(catalog.rowCount, saveFirst ? 1 : 0);
+              const history = locationScoped ? locations : primary;
+              assert.equal(history.rowCount, saveFirst ? 1 : 0);
+              assert.equal((locationScoped ? primary : locations).rowCount, 0);
+              if (saveFirst) {
+                assert.deepEqual(history.rows, [{ primary_singles: 7, entry_note: "Retain this history" }]);
+              }
+              const reloaded = await fetch(`${baseUrl}/yard/sessions/${sessionId}`);
+              assert.equal(reloaded.status, 200);
+              const body = await reloaded.json() as { lines: Array<{ itemId: string; totalPieces: number }> };
+              const savedLine = body.lines.find((line) => line.itemId === itemId);
+              assert.equal(savedLine?.totalPieces, saveFirst ? 7 : undefined);
+            } finally {
+              await blocker.query("ROLLBACK");
+              blocker.release();
+              await Promise.allSettled(pending);
+            }
+          });
+        }
+      }
+    }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await pool.query("DELETE FROM yard_count_sessions WHERE user_id = $1", [actorId]);
+    await pool.query("DELETE FROM yard_items WHERE user_id = $1", [actorId]);
+    await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+  }
+});
+
+test("concurrent nonempty-photo rejections complete before opening save transactions", { timeout: 45_000 }, async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for the photo-save pool concurrency test");
+    return;
+  }
+  const [{ default: express }, { default: pipeyardRouter }, { pool }] = await Promise.all([
+    import("express"),
+    import("./pipeyard"),
+    import("@workspace/db"),
+  ]);
+  const actorId = `photo-pool-test-${randomUUID()}`;
+  const fixtures = Array.from({ length: pool.options.max ?? 10 }, (_, index) => ({
+    itemId: randomUUID(),
+    sessionId: randomUUID(),
+    locationId: index % 2 ? randomUUID() : null,
+  }));
+  assert.ok(fixtures.length >= 2, "Both primary and location save paths must participate");
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: actorId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", pipeyardRouter);
+  const server = app.listen(0, "127.0.0.1");
+  const pending: Array<Promise<{ status: number; body: unknown }>> = [];
+  type PoolClient = NonNullable<Parameters<Parameters<typeof pool.connect>[0]>[1]>;
+  const originals = new Map<PoolClient, PoolClient["query"]>();
+  let transactionStarts = 0;
+  const instrument = (client: PoolClient) => {
+    if (originals.has(client)) return;
+    const original = client.query;
+    originals.set(client, original);
+    client.query = new Proxy(original, {
+      apply(target, thisArg, args) {
+        const config = args[0];
+        const sqlText = typeof config === "string" ? config : config?.text;
+        if (typeof sqlText === "string" && /^\s*begin\b/i.test(sqlText)) {
+          transactionStarts += 1;
+          // Convert the old nested-validation ordering into an immediate,
+          // bounded regression failure rather than occupying the entire pool.
+          throw new Error("Rejected-photo save began a transaction before validation finished");
+        }
+        return Reflect.apply(target, thisArg, args);
+      },
+    });
+  };
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    for (const fixture of fixtures) {
+      await pool.query(
+        `INSERT INTO yard_items (id, user_id, vendor, sku, description, unit_length)
+         VALUES ($1, $2, 'Pool Test', $3, 'Photo save fixture', 10)`,
+        [fixture.itemId, actorId, fixture.itemId],
+      );
+      await pool.query(
+        `INSERT INTO yard_count_sessions (id, user_id, title, count_date)
+         VALUES ($1, $2, 'Photo save pool fixture', '2026-10-24')`,
+        [fixture.sessionId, actorId],
+      );
+      if (fixture.locationId) {
+        await pool.query(
+          `INSERT INTO yard_count_locations (id, session_id, name, kind, position)
+           VALUES ($1, $2, 'Primary location', 'primary', 0)`,
+          [fixture.locationId, fixture.sessionId],
+        );
+      }
+    }
+    pool.on("acquire", instrument);
+    for (const fixture of fixtures) {
+      const path = `/yard/sessions/${fixture.sessionId}${fixture.locationId ? `/locations/${fixture.locationId}` : ""}/items/${fixture.itemId}`;
+      const request = fetch(`http://127.0.0.1:${address.port}/api${path}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          primarySingles: 1,
+          primaryBundleCount: 0,
+          primaryBundleSize: 5,
+          overstockSingles: 0,
+          overstockLifts: [],
+          damagedSingles: 0,
+          entryNote: "",
+          entryPhotos: [`/objects/unowned-${fixture.itemId}.jpg`],
+        }),
+        signal: AbortSignal.timeout(20_000),
+      }).then(async (response) => ({ status: response.status, body: await response.json() }));
+      // Keep timeout failures observed even if the setup assertion fails first.
+      void request.catch(() => undefined);
+      pending.push(request);
+    }
+    const results = await Promise.all(pending);
+    assert.equal(transactionStarts, 0, "Rejected photos must be validated before opening save transactions");
+    for (const result of results) {
+      assert.equal(result.status, 403);
+      assert.deepEqual(result.body, { error: "One or more photos do not belong to this count entry" });
+    }
+    const { rows: [history] } = await pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM yard_count_lines WHERE item_id = ANY($1::uuid[])) AS primary,
+         (SELECT count(*)::int FROM yard_count_location_lines WHERE item_id = ANY($1::uuid[])) AS located`,
+      [fixtures.map((fixture) => fixture.itemId)],
+    );
+    assert.deepEqual(history, { primary: 0, located: 0 });
+  } finally {
+    await Promise.allSettled(pending);
+    pool.off("acquire", instrument);
+    for (const [client, original] of originals) client.query = original;
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await pool.query("DELETE FROM yard_count_sessions WHERE user_id = $1", [actorId]);
+    await pool.query("DELETE FROM yard_items WHERE user_id = $1", [actorId]);
+  }
+});
+
 test("invalid row rejects the complete request before any insert", async () => {
   const store = makeStore();
   let writes = 0;

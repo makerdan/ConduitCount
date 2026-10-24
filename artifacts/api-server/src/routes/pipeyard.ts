@@ -218,9 +218,10 @@ async function validateCountEntryPhotos(
   itemId: string,
   imagePaths: string[],
   res: Response,
+  connection: Pick<typeof db, "select">,
 ): Promise<boolean> {
   if (imagePaths.length === 0) return true;
-  const uploads = await db
+  const uploads = await connection
     .select({
       objectPath: imageUploadsTable.objectPath,
       userId: imageUploadsTable.userId,
@@ -1291,32 +1292,40 @@ router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
     itemToDelete.workspaceId,
   );
   if (!scope) return;
-  const [usedInCount] = await db
-    .select({ sessionId: countLinesTable.sessionId })
-    .from(countLinesTable)
-    .where(eq(countLinesTable.itemId, params.data.itemId))
-    .limit(1);
-  const [usedInLocationCount] = await db
-    .select({ itemId: countLocationLinesTable.itemId })
-    .from(countLocationLinesTable)
-    .where(eq(countLocationLinesTable.itemId, params.data.itemId))
-    .limit(1);
-  if (usedInCount || usedInLocationCount) {
+  const outcome = await db.transaction(async (tx) => {
+    // Hold the item lock through the reference checks and deletion. Count saves
+    // take the same lock, so a committed history row cannot be cascaded away.
+    const [lockedItem] = await tx
+      .select({ id: yardItemsTable.id })
+      .from(yardItemsTable)
+      .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)))
+      .for("update");
+    if (!lockedItem) return "missing";
+    const [usedInCount] = await tx
+      .select({ sessionId: countLinesTable.sessionId })
+      .from(countLinesTable)
+      .where(eq(countLinesTable.itemId, params.data.itemId))
+      .limit(1);
+    const [usedInLocationCount] = await tx
+      .select({ itemId: countLocationLinesTable.itemId })
+      .from(countLocationLinesTable)
+      .where(eq(countLocationLinesTable.itemId, params.data.itemId))
+      .limit(1);
+    if (usedInCount || usedInLocationCount) {
+      return "used";
+    }
+    await tx
+      .delete(yardItemsTable)
+      .where(and(eq(yardItemsTable.id, lockedItem.id), itemScope(scope)));
+    return "deleted";
+  });
+  if (outcome === "used") {
     res.status(409).json({
       error: "This item is in a saved count session and cannot be deleted.",
     });
     return;
   }
-  const [item] = await db
-    .delete(yardItemsTable)
-    .where(
-      and(
-        eq(yardItemsTable.id, params.data.itemId),
-        itemScope(scope),
-      ),
-    )
-    .returning();
-  if (!item) {
+  if (outcome === "missing") {
     res.status(404).json({ error: "Catalog item not found" });
     return;
   }
@@ -1738,16 +1747,11 @@ router.put(
     }
     const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
     if (!scope) return;
-    const [item] = await db
-      .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
+    const [photoItem] = await db
+      .select({ id: yardItemsTable.id })
       .from(yardItemsTable)
-      .where(
-        and(
-          eq(yardItemsTable.id, params.data.itemId),
-          itemScope(scope),
-        ),
-      );
-    if (!session || !item) {
+      .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)));
+    if (!photoItem) {
       res.status(404).json({ error: "Count session or catalog item not found" });
       return;
     }
@@ -1755,7 +1759,7 @@ router.put(
       res.status(409).json({ error: "Completed count sessions are read-only" });
       return;
     }
-    const locations = await db
+    const initialLocations = await db
       .select({
         id: countLocationsTable.id,
         name: countLocationsTable.name,
@@ -1764,7 +1768,7 @@ router.put(
       })
       .from(countLocationsTable)
       .where(eq(countLocationsTable.sessionId, session.id));
-    if (!canWriteLegacyPrimaryLine(locations)) {
+    if (!canWriteLegacyPrimaryLine(initialLocations)) {
       res.status(409).json({ error: "Save this count with its session location" });
       return;
     }
@@ -1773,9 +1777,10 @@ router.put(
         scope,
         session.id,
         null,
-        item.id,
+        photoItem.id,
         parsed.data.entryPhotos,
         res,
+        db,
       ))
     ) {
       return;
@@ -1783,33 +1788,51 @@ router.put(
     const result = await mutateInProgressSession(
       scope, session.id, "Count session or catalog item not found",
       async (tx) => {
-        const [line] = await tx
-          .insert(countLinesTable)
-          .values({
+      const [item] = await tx
+        .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
+        .from(yardItemsTable)
+        .where(
+          and(
+            eq(yardItemsTable.id, params.data.itemId),
+            itemScope(scope),
+          ),
+        )
+        .for("update");
+      if (!item) {
+        res.status(404).json({ error: "Count session or catalog item not found" });
+        return;
+      }
+      const locations = await tx
+        .select({
+          id: countLocationsTable.id,
+          name: countLocationsTable.name,
+          kind: countLocationsTable.kind,
+          position: countLocationsTable.position,
+        })
+        .from(countLocationsTable)
+        .where(eq(countLocationsTable.sessionId, session.id));
+      if (!canWriteLegacyPrimaryLine(locations)) {
+        res.status(409).json({ error: "Save this count with its session location" });
+        return;
+      }
+      const [line] = await tx
+        .insert(countLinesTable)
+        .values({
+          ...parsed.data,
+          sessionId: session.id,
+          itemId: item.id,
+          unitLengthSnapshot: item.unitLength,
+        })
+        .onConflictDoUpdate({
+          target: [countLinesTable.sessionId, countLinesTable.itemId],
+          set: {
             ...parsed.data,
-            sessionId: session.id,
-            itemId: item.id,
-            unitLengthSnapshot: item.unitLength,
-          })
-          .onConflictDoUpdate({
-            target: [countLinesTable.sessionId, countLinesTable.itemId],
-            set: {
-              ...parsed.data,
-              unitLengthSnapshot: sql`coalesce(${countLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
-              updatedAt: new Date(),
-            },
-          })
-          .returning();
-        return line;
-      },
-    );
-    if (!result.ok) {
-      res.status(result.status).json({ error: result.error });
-      return;
-    }
-    const line = result.value;
-    res.json(
-      SaveCountLineForAccountResponse.parse({
+            unitLengthSnapshot: sql`coalesce(${countLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      return SaveCountLineForAccountResponse.parse({
         ...line,
         locationId: null,
         locationName: "Primary location",
@@ -1819,8 +1842,14 @@ router.put(
           item.unitLength,
           line.unitLengthSnapshot,
         ),
-      }),
+      });
+      },
     );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if (result.value) res.json(result.value);
   },
 );
 
@@ -1851,7 +1880,7 @@ router.put(
     }
     const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
     if (!scope) return;
-    const [location] = await db
+    const [initialLocation] = await db
       .select()
       .from(countLocationsTable)
       .where(
@@ -1860,11 +1889,11 @@ router.put(
           eq(countLocationsTable.sessionId, params.data.sessionId),
         ),
       );
-    const [item] = await db
-      .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
+    const [photoItem] = await db
+      .select({ id: yardItemsTable.id })
       .from(yardItemsTable)
       .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)));
-    if (!session || !location || !item) {
+    if (!initialLocation || !photoItem) {
       res.status(404).json({ error: "Count session, location, or catalog item not found" });
       return;
     }
@@ -1876,10 +1905,11 @@ router.put(
       !(await validateCountEntryPhotos(
         scope,
         session.id,
-        location.id,
-        item.id,
+        initialLocation.id,
+        photoItem.id,
         parsed.data.entryPhotos,
         res,
+        db,
       ))
     ) {
       return;
@@ -1887,33 +1917,42 @@ router.put(
     const result = await mutateInProgressSession(
       scope, session.id, "Count session, location, or catalog item not found",
       async (tx) => {
-        const [line] = await tx
-          .insert(countLocationLinesTable)
-          .values({
+      const [location] = await tx
+        .select()
+        .from(countLocationsTable)
+        .where(
+          and(
+            eq(countLocationsTable.id, params.data.locationId),
+            eq(countLocationsTable.sessionId, params.data.sessionId),
+          ),
+        );
+      const [item] = await tx
+        .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
+        .from(yardItemsTable)
+        .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)))
+        .for("update");
+      if (!location || !item) {
+        res.status(404).json({ error: "Count session, location, or catalog item not found" });
+        return;
+      }
+      const [line] = await tx
+        .insert(countLocationLinesTable)
+        .values({
+          ...parsed.data,
+          locationId: location.id,
+          itemId: item.id,
+          unitLengthSnapshot: item.unitLength,
+        })
+        .onConflictDoUpdate({
+          target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
+          set: {
             ...parsed.data,
-            locationId: location.id,
-            itemId: item.id,
-            unitLengthSnapshot: item.unitLength,
-          })
-          .onConflictDoUpdate({
-            target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
-            set: {
-              ...parsed.data,
-              unitLengthSnapshot: sql`coalesce(${countLocationLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
-              updatedAt: new Date(),
-            },
-          })
-          .returning();
-        return line;
-      },
-    );
-    if (!result.ok) {
-      res.status(result.status).json({ error: result.error });
-      return;
-    }
-    const line = result.value;
-    res.json(
-      SaveLocationCountLineForAccountResponse.parse({
+            unitLengthSnapshot: sql`coalesce(${countLocationLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      return SaveLocationCountLineForAccountResponse.parse({
         ...line,
         locationId: location.id,
         locationName: location.name,
@@ -1923,8 +1962,14 @@ router.put(
           item.unitLength,
           line.unitLengthSnapshot,
         ),
-      }),
+      });
+      },
     );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if (result.value) res.json(result.value);
   },
 );
 
