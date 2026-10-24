@@ -1,3 +1,13 @@
+# Current activation follow-up
+
+Current evidence and C01–C12 reconciliation are in
+[`activation-followup.md`](activation-followup.md) and [`results.json`](results.json).
+The follow-up uses a newly provisioned local UUID and the amended existing
+`test-standard-plus` workload, not the historical native task identity.
+Shared locking remains **STAGED**. Package/owning-boundary PASS and expected
+production denials must not be described as successful runtime activation.
+The following earlier handoff is preserved as a historical record only.
+
 # Port Authority runtime handoff
 
 ## Scope and pre-change observations

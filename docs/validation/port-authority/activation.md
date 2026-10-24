@@ -1,5 +1,15 @@
 # Core activation status and caller mapping
 
+## Current activation follow-up
+
+See [the revision-bound activation follow-up](activation-followup.md) and
+[`results.json`](results.json) for current admission, workload coverage, caller
+audit and raw outcomes. The earlier observations below are preserved as history,
+not current admission instructions. The follow-up changes the existing tier's
+coverage, but **does not cut over shared callers or claim CORE_VERIFIED**.
+
+## Historical runtime-application observations
+
 **The shared lease integration is STAGED, not active.** Do not edit environment
 markers, use a private fixture adapter on the host, or invoke the staged commands
 outside the adopted validation route to change this status.

@@ -1,55 +1,262 @@
 {
-  "scope": "Port Authority core runtime delivery",
-  "sourceDelivery": "PARTIAL_STAGED",
-  "validationState": "BLOCKED",
+  "schemaVersion": 2,
+  "scope": "Port Authority activation follow-up",
+  "historicalRuntimeApplication": "runtime-application-results.json",
+  "sourceDelivery": "ADMISSION_AND_REGRESSION_INTEGRATION_DELIVERED_RUNTIME_STAGED",
+  "taskValidationState": "PASS",
+  "overallActivationState": "BLOCKED",
+  "runtimeReadiness": "MANAGED_SERVICES_HEALTHY_HOST_CORE_ADMISSION_DENIED",
   "independentReview": "not selected",
   "taskCompletionIsNotRuntimeActivation": true,
-  "sourceParsing": {
-    "kind": "syntax only, no imported code or test workload",
-    "result": "PASSED",
-    "evidence": "source-parse.log"
+  "premergeAdmission": {
+    "route": "scripts/failure-gate/native-draft.mjs admit",
+    "taskId": "74d5eb68-c724-4286-8540-3e64988a1de6",
+    "revision": 1,
+    "planSha256": "2d1ff41bb701ba0bb14a9fc229e5c92f191be21078870f654a24c0b935a7d6cc",
+    "planGuard": "PASS",
+    "baseline": "valid schemaVersion 1, zero entries; no failures ignored",
+    "tier": "test-standard-plus",
+    "command": ["pnpm", "run", "validate:count-entry"],
+    "timeoutMs": 600000,
+    "coverageAmendment": "Owner-authorized gate maintenance before new-task admission; prior workload and limit retained, historical seals unchanged.",
+    "maintenance": {"exitCode": 0, "passed": 67, "failed": 0, "skipped": 0},
+    "snapshot": "activation-snapshot.json"
+  },
+  "admission": {
+    "taskId": "74d5eb68-c724-4286-8540-3e64988a1de6",
+    "revision": 2,
+    "planSha256": "89ff6dd9a4e55910cc007768a80ec2c169e016f66e2406bfd295ac536b7450ce",
+    "planGuard": "PASS",
+    "baseline": "valid schemaVersion 1, zero entries; no failures ignored",
+    "tier": "test-standard-plus",
+    "command": ["pnpm", "run", "validate:count-entry"],
+    "timeoutMs": 600000,
+    "amendment": "Supported same-ID/same-tier amendment reassessed merged recursive runtime discovery plus canonical supervised package coverage without duplicated runtime execution.",
+    "maintenance": {"exitCode": 0, "passed": 68, "failed": 0, "skipped": 0},
+    "snapshot": "activation-merged-snapshot.json"
   },
   "package": {
-    "result": "RECONCILED",
-    "payloadFiles": 39,
-    "restoredFiles": 19,
-    "unchangedExistingFiles": 20,
-    "evidence": "package-reconciliation.json",
+    "result": "CANONICAL_UNCHANGED_CURRENT_MANIFEST_RECONCILED",
+    "manifestMismatches": [],
     "hostActivationEvidence": false
   },
-  "apiHealth": {
-    "result": "HEALTHY_OBSERVED",
-    "rawExit": 0,
-    "evidence": "health-observation.log",
-    "tierPass": false
-  },
-  "inventory": {
-    "result": "EXPECTED_PRODUCTION_DENIAL_OBSERVED",
-    "rawExit": 2,
-    "evidence": "inventory-observation.log",
-    "positiveHostInventoryVerified": false
-  },
+  "premergeTierRuns": [
+    {
+      "sequence": 1,
+      "startedAt": "2026-10-24T16:51:54.513Z",
+      "finishedAt": "2026-10-24T16:55:36.649Z",
+      "durationMs": 222131,
+      "exitCode": 0,
+      "outcome": "PASSED",
+      "completionState": "PASS",
+      "executed": true,
+      "cleanupConfirmed": true,
+      "fixtureOnly": false,
+      "evidencePath": ".local/failure-gate/evidence/74d5eb68-c724-4286-8540-3e64988a1de6/1792860936645-4d52129c-d721-43c5-8d00-ce6ede4b53ef.json",
+      "log": ".local/port-authority-activation/run-1.log",
+      "logSha256": "dcbd8cd5f99fc45e1e47f582fe623a2f64c9a7265e3d7ad0f843cd66b6389db6",
+      "testCounts": {"maintenance": 67, "api": 53, "ui": 60, "owningBoundary": 12, "canonicalPackage": 79, "failed": 0, "skipped": 0, "cancelled": 0}
+    },
+    {
+      "sequence": 2,
+      "startedAt": "2026-10-24T16:55:36.775Z",
+      "finishedAt": "2026-10-24T16:58:58.633Z",
+      "durationMs": 201851,
+      "exitCode": 0,
+      "outcome": "PASSED",
+      "completionState": "PASS",
+      "executed": true,
+      "cleanupConfirmed": true,
+      "fixtureOnly": false,
+      "evidencePath": ".local/failure-gate/evidence/74d5eb68-c724-4286-8540-3e64988a1de6/1792861138628-c5dfe3ab-c3df-4c9b-a2b1-bb9641bde03c.json",
+      "log": ".local/port-authority-activation/run-2.log",
+      "logSha256": "3e43fcff9afdc873612c96dbe8654d16a7bb83183e3f77b438af44fc3772ce75",
+      "testCounts": {"maintenance": 67, "api": 53, "ui": 60, "owningBoundary": 12, "canonicalPackage": 79, "failed": 0, "skipped": 0, "cancelled": 0}
+    }
+  ],
+  "tierRuns": [
+    {
+      "sequence": 1,
+      "planRevision": 2,
+      "startedAt": "2026-10-24T17:01:50.496Z",
+      "finishedAt": "2026-10-24T17:05:41.363Z",
+      "durationMs": 230863,
+      "exitCode": 0,
+      "outcome": "PASSED",
+      "completionState": "PASS",
+      "executed": true,
+      "cleanupConfirmed": true,
+      "fixtureOnly": false,
+      "evidencePath": ".local/failure-gate/evidence/74d5eb68-c724-4286-8540-3e64988a1de6/1792861541360-a545d3a2-8fdf-4aa2-9d5f-76dcd37f0b09.json",
+      "log": ".local/port-authority-activation/r2/run-1.log",
+      "logSha256": "134c6d43c027f0a88c41e8dace385ad08b81b1e01080ec1eb65e301eec3c60ab",
+      "testCounts": {"maintenance": 68, "api": 55, "ui": 60, "owningBoundary": 12, "canonicalPackage": 79, "failed": 0, "skipped": 0, "cancelled": 0}
+    },
+    {
+      "sequence": 2,
+      "planRevision": 2,
+      "startedAt": "2026-10-24T17:05:41.472Z",
+      "finishedAt": "2026-10-24T17:09:05.801Z",
+      "durationMs": 204314,
+      "exitCode": 0,
+      "outcome": "PASSED",
+      "completionState": "PASS",
+      "executed": true,
+      "cleanupConfirmed": true,
+      "fixtureOnly": false,
+      "evidencePath": ".local/failure-gate/evidence/74d5eb68-c724-4286-8540-3e64988a1de6/1792861745788-8f95bb13-87ff-4eae-881b-959ddeb482c3.json",
+      "log": ".local/port-authority-activation/r2/run-2.log",
+      "logSha256": "ea87ba27800ff8d0dd0f0eea779ec35dc5b395c1eee75b85ef944683bb7856e9",
+      "testCounts": {"maintenance": 68, "api": 55, "ui": 60, "owningBoundary": 12, "canonicalPackage": 79, "failed": 0, "skipped": 0, "cancelled": 0}
+    }
+  ],
   "regressions": {
-    "canonicalSuite": "NOT_RUN_BLOCKED",
-    "owningBoundarySuite": "NOT_RUN_BLOCKED",
-    "reason": "The adopted runner cannot dispatch host task validation; no sealed UUID binding or adequate registered regression workload exists for this native task. No direct bypass, new tier or retrofit ID is introduced."
+    "canonicalSuite": "PASS_BOTH_RUNS_79_CASES",
+    "owningBoundarySuite": "PASS_BOTH_RUNS_12_CASES",
+    "clockReversal": {
+      "preDispatch": "PASS_BOTH: observed reversal, exit 4, no dispatch, uncertain lease retained",
+      "execution": "PASS_BOTH: confirmed dispatch and reversal, exit 1, owned work stopped, lease released",
+      "queue": "PASS_BOTH: observed reversal, exit 3, no dispatch, live owner lease unchanged"
+    },
+    "fixtureRetainedState": "Private uncertain leases/state directories intentionally preserved by canonical tests; no manual deletion."
   },
-  "hostAcceptanceRuns": [
+  "premergeConsecutiveRunEvidence": {
+    "sameExecutableSnapshot": true,
+    "postRunManifest": ".local/port-authority-activation/snapshot-after.log",
+    "unchangedFiles": 62,
+    "manualProcessPortLeaseIntervention": false,
+    "reportingOnlyDocumentsOutsideExecutableManifest": true
+  },
+  "consecutiveRunEvidence": {
+    "planRevision": 2,
+    "sameExecutableSnapshot": true,
+    "postRunManifest": ".local/port-authority-activation/r2/snapshot-after.log",
+    "unchangedFiles": 66,
+    "manualProcessPortLeaseIntervention": false,
+    "reportingOnlyDocumentsOutsideExecutableManifest": true
+  },
+  "hostAdmission": {
+    "allowed": false,
+    "classification": "production",
+    "actualBlockingMarker": "REPLIT_ENVIRONMENT=production",
+    "reason": "core has no development-workspace exception; production indicator blocks"
+  },
+  "premergeHostAcceptanceRuns": [
     {
       "sequence": 1,
       "result": "BLOCKED",
-      "executed": false,
-      "rawExit": null,
-      "reason": "Existing validation dispatch unavailable; regression coverage not registered; core templates deny the actual production marker; conflicting caller cutover and verified outer supervision unavailable."
+      "observationExecuted": true,
+      "activationWorkloadDispatched": false,
+      "inventory": {
+        "rawExit": 2, "signal": null, "error": null,
+        "stdout": "{\"tool\":\"free-ports\",\"state\":\"PROHIBITED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n",
+        "stderr": ""
+      },
+      "leaseAdmission": {
+        "rawExit": 2, "signal": null, "error": null, "stdout": "",
+        "stderr": "{\"tool\":\"validation-lock\",\"state\":\"BLOCKED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n"
+      },
+      "apiHealth": {
+        "rawExit": 0, "state": "HEALTHY", "path": "/api/healthz",
+        "statusCode": 200, "contentType": "application/json; charset=utf-8",
+        "body": {"status": "ok"}, "elapsedMs": 51
+      }
     },
     {
       "sequence": 2,
       "result": "BLOCKED",
-      "executed": false,
-      "rawExit": null,
-      "reason": "Same unresolved prerequisites; no retry or manual lease/port/process intervention."
+      "observationExecuted": true,
+      "activationWorkloadDispatched": false,
+      "inventory": {
+        "rawExit": 2, "signal": null, "error": null,
+        "stdout": "{\"tool\":\"free-ports\",\"state\":\"PROHIBITED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n",
+        "stderr": ""
+      },
+      "leaseAdmission": {
+        "rawExit": 2, "signal": null, "error": null, "stdout": "",
+        "stderr": "{\"tool\":\"validation-lock\",\"state\":\"BLOCKED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n"
+      },
+      "apiHealth": {
+        "rawExit": 0, "state": "HEALTHY", "path": "/api/healthz",
+        "statusCode": 200, "contentType": "application/json; charset=utf-8",
+        "body": {"status": "ok"}, "elapsedMs": 62
+      }
     }
   ],
+  "hostAcceptanceRuns": [
+    {
+      "sequence": 1,
+      "planRevision": 2,
+      "result": "BLOCKED",
+      "observationExecuted": true,
+      "activationWorkloadDispatched": false,
+      "inventory": {
+        "rawExit": 2, "signal": null, "error": null,
+        "stdout": "{\"tool\":\"free-ports\",\"state\":\"PROHIBITED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n",
+        "stderr": ""
+      },
+      "leaseAdmission": {
+        "rawExit": 2, "signal": null, "error": null, "stdout": "",
+        "stderr": "{\"tool\":\"validation-lock\",\"state\":\"BLOCKED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n"
+      },
+      "apiHealth": {
+        "rawExit": 0, "state": "HEALTHY", "path": "/api/healthz",
+        "statusCode": 200, "contentType": "application/json; charset=utf-8",
+        "body": {"status": "ok"}, "elapsedMs": 52
+      }
+    },
+    {
+      "sequence": 2,
+      "planRevision": 2,
+      "result": "BLOCKED",
+      "observationExecuted": true,
+      "activationWorkloadDispatched": false,
+      "inventory": {
+        "rawExit": 2, "signal": null, "error": null,
+        "stdout": "{\"tool\":\"free-ports\",\"state\":\"PROHIBITED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n",
+        "stderr": ""
+      },
+      "leaseAdmission": {
+        "rawExit": 2, "signal": null, "error": null, "stdout": "",
+        "stderr": "{\"tool\":\"validation-lock\",\"state\":\"BLOCKED\",\"reason\":\"core has no development-workspace exception; production indicator blocks\"}\n"
+      },
+      "apiHealth": {
+        "rawExit": 0, "state": "HEALTHY", "path": "/api/healthz",
+        "statusCode": 200, "contentType": "application/json; charset=utf-8",
+        "body": {"status": "ok"}, "elapsedMs": 46
+      }
+    }
+  ],
+  "callerMapping": {
+    "detail": "activation-followup.md#actual-caller-map-and-safety-decision",
+    "descriptorState": "STAGED",
+    "actualConflictingCallers": "UNWRAPPED_NO_CUTOVER",
+    "canonicalLease": ".local/port-authority/validation.lock",
+    "sharedDescriptors": ["workspace:libs", "workspace:typecheck", "workspace:build", "api:typecheck", "web:typecheck", "scripts:typecheck", "api:build", "web:build", "api-spec:codegen"],
+    "independentDescriptors": ["api:health", "ports:inventory", "runtime:regressions", "package:regressions"],
+    "managedServices": "Persistent API/web excluded from finite lease; no lifecycle changes.",
+    "liveLeasePresentAfterObservation": false
+  },
+  "controls": {
+    "C01": "ADMITTED: new UUID, current seal/guard, empty baseline and one adequate tier; host limits retained",
+    "C02": "READ_ONLY_WIRING; fixtures PASS; actual inventory production-denied, no FREE claim",
+    "C03": "GUARDS_PRESERVED; fixtures PASS; actual inventory/lease denial exit 2 twice",
+    "C04": "HEALTHY_OBSERVED: managed ports/listeners and routed API; no changed lifecycle",
+    "C05": "STAGED: same-lease descriptor tests PASS; actual conflicting aliases unwrapped",
+    "C06": "BLOCKED: finite group supervisor exists; independent outer containment of detached canonical groups unverified",
+    "C07": "STAGED: exact-incarnation and cleanup fixtures PASS; live caller containment not verified",
+    "C08": "RAW_OUTCOMES_SEPARATE: both tier PASS, host activation BLOCKED",
+    "C09": "NO_HOST_RECOVERY: retained/corrupt/legacy fixture cases PASS; uncertain fixture state preserved",
+    "C10": "PRESERVED_AUTHORITY: authorized existing-tier coverage amendment; no historical rebinding or extra tier",
+    "C11": "BLOCKED: two consecutive tier PASS and two denied host attempts, not successful activation",
+    "C12": "RECONCILED: source/test delivery, validation, readiness, host activation and native closure separate"
+  },
+  "blockers": [
+    "Actual REPLIT_ENVIRONMENT=production prevents canonical core admission; guard remains intact.",
+    "Existing outer supervisor accounts for its process group, not the canonical detached watchdog/workload groups; independent outer containment is unverified.",
+    "Coordinated conflicting-caller cutover and two successful positive host acceptance runs remain unperformed under these safety blockers."
+  ],
+  "evidenceRetention": "Raw logs and Unified ledger are environment-local; committed summaries and activation-snapshot.json preserve the relevant revision bindings and raw outcomes, not the complete local ledger.",
   "liveLeaseActivation": false,
   "signalsToPreExistingProcesses": false,
   "leaseRecoveryOrDeletion": false,

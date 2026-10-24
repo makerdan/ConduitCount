@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
@@ -20,6 +20,11 @@ export const requiredSuites = [
   "scripts/port-authority/tests/health.test.mjs",
   "scripts/port-authority/tests/runtime.test.mjs",
 ];
+export const portAuthoritySuites = [
+  "scripts/port-authority/tests/health.test.mjs",
+  "scripts/port-authority/tests/runtime.test.mjs",
+];
+export const portAuthorityPackage = ".agents/skills/port-authority/tests/hardening.test.mjs";
 
 export async function discoverSuites(root) {
   async function walk(relative) {
@@ -69,6 +74,10 @@ function command(root, args) {
 export async function runCountEntryWorkload(root) {
   // Discover before building so a deleted suite cannot turn into build-only PASS.
   const suites = await discoverSuites(root);
+  for (const file of [...portAuthoritySuites, portAuthorityPackage,
+    ".agents/skills/port-authority/tests/core.test.mjs"]) {
+    await access(path.join(root, file));
+  }
   await command(root, ["run", "build"]);
   for (const [label, files] of Object.entries(suites)) {
     console.log(`[count-entry] ${label}: ${files.length} discovered suites\n${files.join("\n")}`);
@@ -76,6 +85,10 @@ export async function runCountEntryWorkload(root) {
     await command(root, ["--filter", "@workspace/api-server", "exec", "tsx", "--test",
       ...files.map((file) => path.join(root, file))]);
   }
+  // The canonical package owns its private fixture supervisor and includes core
+  // and stage-specific clock-reversal cases. Do not filter or wrap it in the
+  // application's shared lease: its temporary resources are independent.
+  await command(root, ["exec", "node", portAuthorityPackage, "--supervised"]);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

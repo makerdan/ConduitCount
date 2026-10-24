@@ -1,0 +1,59 @@
+{
+  "scope": "Port Authority core runtime delivery",
+  "sourceDelivery": "PARTIAL_STAGED",
+  "validationState": "BLOCKED",
+  "independentReview": "not selected",
+  "taskCompletionIsNotRuntimeActivation": true,
+  "sourceParsing": {
+    "kind": "syntax only, no imported code or test workload",
+    "result": "PASSED",
+    "evidence": "source-parse.log"
+  },
+  "package": {
+    "result": "RECONCILED",
+    "payloadFiles": 39,
+    "restoredFiles": 19,
+    "unchangedExistingFiles": 20,
+    "evidence": "package-reconciliation.json",
+    "hostActivationEvidence": false
+  },
+  "apiHealth": {
+    "result": "HEALTHY_OBSERVED",
+    "rawExit": 0,
+    "evidence": "health-observation.log",
+    "tierPass": false
+  },
+  "inventory": {
+    "result": "EXPECTED_PRODUCTION_DENIAL_OBSERVED",
+    "rawExit": 2,
+    "evidence": "inventory-observation.log",
+    "positiveHostInventoryVerified": false
+  },
+  "regressions": {
+    "canonicalSuite": "NOT_RUN_BLOCKED",
+    "owningBoundarySuite": "NOT_RUN_BLOCKED",
+    "reason": "The adopted runner cannot dispatch host task validation; no sealed UUID binding or adequate registered regression workload exists for this native task. No direct bypass, new tier or retrofit ID is introduced."
+  },
+  "hostAcceptanceRuns": [
+    {
+      "sequence": 1,
+      "result": "BLOCKED",
+      "executed": false,
+      "rawExit": null,
+      "reason": "Existing validation dispatch unavailable; regression coverage not registered; core templates deny the actual production marker; conflicting caller cutover and verified outer supervision unavailable."
+    },
+    {
+      "sequence": 2,
+      "result": "BLOCKED",
+      "executed": false,
+      "rawExit": null,
+      "reason": "Same unresolved prerequisites; no retry or manual lease/port/process intervention."
+    }
+  ],
+  "liveLeaseActivation": false,
+  "signalsToPreExistingProcesses": false,
+  "leaseRecoveryOrDeletion": false,
+  "advancedControlsEnabled": false,
+  "productionChanges": false,
+  "coreVerified": false
+}

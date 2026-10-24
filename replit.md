@@ -194,3 +194,4 @@ _Populate as you build — sharp edges, "always run X before Y" rules._
 
 - See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
 - Port Authority source, staging/activation limits, caller map and raw evidence: `docs/validation/port-authority/handoff.md`.
+- The registered `test-standard-plus` tier includes Port Authority owning-boundary and canonical package regressions, without increasing its 600000 ms limit. Expected production-denial tests are not host activation; shared callers remain staged until coordinated cutover and outer containment are verified.

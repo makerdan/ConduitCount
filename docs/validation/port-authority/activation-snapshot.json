@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "scope": "Historical pre-merge activation executable source (plan revision 1), not certification of merged revision 2; reporting-only documents are outside the frozen executable manifest",
+  "baseCommit": "5871e784ae9a4ef9adcdbcfc6f20b79b23cae5fc",
+  "taskId": "74d5eb68-c724-4286-8540-3e64988a1de6",
+  "planRevision": 1,
+  "planSha256": "2d1ff41bb701ba0bb14a9fc229e5c92f191be21078870f654a24c0b935a7d6cc",
+  "fullExecutableManifest": {
+    "path": ".local/port-authority-activation/executable-snapshot.sha256",
+    "sha256": "9a47cd328000af86175170cef7051ddeb300a7ebb80057de430a5403fc7b8975",
+    "retention": "environment-local, not committed; covers canonical Port Authority package, Failure Gate and runtime scripts, tier/baseline catalogs and root package.json"
+  },
+  "sha256": {
+    ".agents/skills/port-authority/SKILL.md": "bc34d35fc1857494af968719a702bc3f257557a4e30d8e604d7d155b42098c7a",
+    ".agents/skills/port-authority/reference/runtime-contract.md": "1a382010faf25d7b10dabf4fa0fb166f46d4957f2d0a3c2f35d32cc850981009",
+    ".agents/skills/failure-gate-unified/SKILL.md": "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd",
+    ".agents/skills/regression-guard/SKILL.md": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+    "docs/validation/tiers.json": "21c46608f0f48fa7605d64eaebdde717f47f6de1ffad110db613844881a212aa",
+    "docs/validation/failure-baseline.json": "7060c267c912e3156b87c646e3bc970eac1ac8bdd964cf0a794b83e6f1250614",
+    "scripts/failure-gate/count-entry-workload.mjs": "06d1d5be60c8c6011cf5d06531329eb96eb9b18cf1e593e83f1cc2e44f6fa185",
+    "scripts/failure-gate/count-entry-workload.test.mjs": "fc34edc7773be63929d7c8b86afa17e11dd2927e15e1ed2832a488d5743d7f1e",
+    "scripts/failure-gate/workload.mjs": "edb3835abc2372cb234fd8e6d86c7c7a0b96c619b16aec1b0c60d110798dbf38",
+    "scripts/port-authority/tests/runtime.test.mjs": "af91cde5f4f283d5d7d7b234643e4ad3f2840c802125e339f56444f335f159f1",
+    "scripts/port-authority/tests/health.test.mjs": "d435e8e704925d4e1f18955b5e11c4d0034ae72ee41b4736347431a3dd903965",
+    "scripts/port-authority/validation-step.mjs": "ebd5c5f8626c055ba45619765c77e166492c23218b9eaaf734cf039716167b73",
+    "scripts/port-authority/api-health.mjs": "0bdec55e2df453dd52b9f87c3d98bd885ded47e52e2c2a3333dbeb74cb6b2bce",
+    ".agents/skills/port-authority/tests/core.test.mjs": "2590751747ebc92f10eab53f6ccca429cd05fd3cee113a51e1d3d31c605c1a56",
+    ".agents/skills/port-authority/tests/hardening.test.mjs": "6482b2aa3277a99d40404e404363d8afac790a9e510803ff17bb37ec9a0f3ddc",
+    "artifacts/api-server/src/lib/runtimePort.ts": "4b68cd28bcae9450e30797f8899888ca4268ae4bc3d5e510214fce6b2c0408b8",
+    "artifacts/api-server/src/index.ts": "2fa94a98bfb533859ba45ddeb975a257d8e53629dd1db981224323cede5ec74e",
+    "artifacts/pipeyard-count/runtimePort.ts": "03c1dd1dfe3d6b64a7d6012100398d132cf93d94c98694be04c5613535c5e5bd",
+    "artifacts/pipeyard-count/vite.config.ts": "fcfd6d64a7ece94f6c38e3c6469da0add9c18bd32e04341de9f9b69f0adc5771"
+  }
+}

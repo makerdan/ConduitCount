@@ -348,6 +348,23 @@ The current policy delta, production-route evidence and limitations are in
 
 The registered `test-standard-plus` workload is now
 `pnpm run validate:count-entry`, still bounded by the sealed 600000 ms timeout.
+The Port Authority activation follow-up additionally includes the owning-boundary
+`scripts/port-authority/tests/health.test.mjs` and `runtime.test.mjs`, then the
+unfiltered canonical `.agents/skills/port-authority/tests/hardening.test.mjs
+--supervised` suite (which imports core and stage-specific clock-reversal cases).
+Missing any of these anchors or the imported core suite fails closed before
+building. All previous checks and the timeout are preserved. Existing sealed
+plans must reassess the changed coverage via `amend-plan.mjs --why ...` before
+dispatch; no historical plan or binding was rewritten by this amendment.
+
+These suites are independent private fixtures, not shared-output lease callers.
+The owning-boundary suite also emits `port-authority-host-observation` records
+for actual inventory, routed API health, and production-denied lease admission.
+A passing expected-denial assertion is **not successful host acceptance**.
+The record explicitly retains `activation: BLOCKED` and `coreVerified: false`;
+unmarked admission alone does not prove coordinated caller cutover or containment.
+No validation alias or managed service is silently switched to the staged lease.
+
 It runs maintenance checks, the complete workspace build, and recursively
 discovered `.test.mjs`, `.test.ts`, and `.test.tsx` files under API `test/` and
 `src/routes/`, and Pipeyard UI `tests/` and `src/lib/`. Missing roots, empty roots,

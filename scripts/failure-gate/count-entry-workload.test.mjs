@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { provisionTask } from "./core.mjs";
-import { discoverSuites, requiredSuites } from "./count-entry-workload.mjs";
+import { discoverSuites, requiredSuites, portAuthoritySuites, portAuthorityPackage } from "./count-entry-workload.mjs";
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -28,7 +28,8 @@ async function fixture(t) {
     await mkdir(path.dirname(path.join(root, file)), { recursive: true });
     await copyFile(path.join(project, file), path.join(root, file));
   }
-  for (const file of requiredSuites) {
+  for (const file of [...requiredSuites, ...portAuthoritySuites, portAuthorityPackage,
+    ".agents/skills/port-authority/tests/core.test.mjs"]) {
     await mkdir(path.dirname(path.join(root, file)), { recursive: true });
     await writeFile(path.join(root, file), "import test from 'node:test'; test('fixture anchor', () => {});\n");
   }
@@ -46,6 +47,10 @@ if (args.join(' ') === 'run validate:count-entry') {
   process.exit(result.status ?? 1);
 }
 if (args.join(' ') === 'run build') process.exit(0);
+if (args.join(' ') === 'exec node ${portAuthorityPackage} --supervised') {
+  const result = spawnSync(process.execPath, [args[2], args[3]], {stdio:'inherit'});
+  process.exit(result.status ?? 1);
+}
 if (args.slice(0, 5).join(' ') !== '--filter @workspace/api-server exec tsx --test') process.exit(2);
 const result = spawnSync(process.execPath, ['--test', ...args.slice(5)], {stdio:'inherit'});
 process.exit(result.status ?? 1);
@@ -106,7 +111,34 @@ test("recursive discovery includes future API/UI focused regressions", async (t)
   assert.match(steps, /--test .*supplied-catalog.test.mjs/);
   assert.match(steps, /--test .*scripts\/port-authority\/tests\/health.test.mjs/);
   assert.match(steps, /--test .*scripts\/port-authority\/tests\/runtime.test.mjs/);
+  assert.match(steps, /--test .*port-authority\/tests\/health.test.mjs .*runtime.test.mjs/);
+  assert.match(steps, /hardening.test.mjs --supervised/);
 });
+
+for (const file of [...portAuthoritySuites, portAuthorityPackage,
+  ".agents/skills/port-authority/tests/core.test.mjs"]) {
+  test(`missing Port Authority anchor cannot pass: ${file}`, async t => {
+    const { root, run } = await fixture(t);
+    await rm(path.join(root, file));
+    const result = run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr,
+      portAuthoritySuites.includes(file) ? /Required regression suite is absent/ : /ENOENT/);
+  });
+}
+
+for (const file of [...portAuthoritySuites, portAuthorityPackage]) {
+  test(`Port Authority failure propagates through bound dispatch: ${file}`, async t => {
+    const { root, run, id } = await fixture(t);
+    await writeFile(path.join(root, file), "throw Error('Port Authority failure sentinel');");
+    const result = run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, /Port Authority failure sentinel/);
+    const record = JSON.parse(await readFile(path.join(root,
+      `.local/failure-gate/records/${id}.json`), "utf8"));
+    assert.equal(record.latestCompletionState, "FAIL");
+  });
+}
 
 test("missing anchor, empty root and absent root are non-passing", async (t) => {
   const { root, run } = await fixture(t);

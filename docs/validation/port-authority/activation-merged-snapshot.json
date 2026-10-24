@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "scope": "Merged activation executable source, plan revision 2; only reporting documents changed after this code commit",
+  "testedCodeCommit": "aa8bfaeba079f297d017dcaa4a19cf8ace40d294",
+  "taskId": "74d5eb68-c724-4286-8540-3e64988a1de6",
+  "planRevision": 2,
+  "planSha256": "89ff6dd9a4e55910cc007768a80ec2c169e016f66e2406bfd295ac536b7450ce",
+  "fullExecutableManifest": {
+    "path": ".local/port-authority-activation/r2/executable-snapshot.sha256",
+    "sha256": "06c31c94c8c6c3865e6c52ed60c6b9f62ff29a3aa8dd60eab591c3c3d8394e6e",
+    "files": 66,
+    "retention": "environment-local; canonical Port Authority, Failure Gate and runtime scripts, catalog and root package plus actual API/web bind entry points"
+  },
+  "sha256": {
+    ".agents/skills/port-authority/SKILL.md": "bc34d35fc1857494af968719a702bc3f257557a4e30d8e604d7d155b42098c7a",
+    ".agents/skills/port-authority/reference/runtime-contract.md": "1a382010faf25d7b10dabf4fa0fb166f46d4957f2d0a3c2f35d32cc850981009",
+    ".agents/skills/failure-gate-unified/SKILL.md": "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd",
+    ".agents/skills/regression-guard/SKILL.md": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+    "docs/validation/tiers.json": "a40c2d01e3201e8972ed309275e668fad2072f0998920e10b9124d394d99c3dd",
+    "scripts/failure-gate/count-entry-workload.mjs": "0da6c8122830464f8c9321af0283749edde0b3665907e88fedcc05455d406ea2",
+    "scripts/failure-gate/count-entry-workload.test.mjs": "9bef04139be4c26bd330c6f8d16b46a8865a3fe4875e84fabb375fe933762840",
+    "scripts/port-authority/tests/runtime.test.mjs": "af91cde5f4f283d5d7d7b234643e4ad3f2840c802125e339f56444f335f159f1"
+  }
+}
