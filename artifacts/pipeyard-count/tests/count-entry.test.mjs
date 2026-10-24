@@ -18,9 +18,11 @@ import {
 } from "../src/lib/count-entry.ts";
 import {
   addSuppliedCatalogBatch,
+  clearVisibleSuppliedCatalogItems,
   filterAvailableSuppliedItems,
   filterCatalogItems,
   groupSuppliedCatalogByVendor,
+  selectVisibleSuppliedCatalogItems,
   suppliedCatalogKey,
   toggleSuppliedCatalogSelection,
 } from "../src/lib/supplied-catalog.ts";
@@ -112,7 +114,8 @@ test("first-item search filters supplied fields, preserves vendor groups, clears
   ]);
   assert.deepEqual(entries.map(entry => entry.sku), ["R-10", "EMT-20", "S-30"]);
 
-  assert.match(app, /groupSuppliedCatalogByVendor\(filterCatalogItems\(availableSuppliedItems, suppliedSearch\)\)/);
+  assert.match(app, /const visibleSuppliedItems = useMemo\(\s*\(\) => filterCatalogItems\(availableSuppliedItems, suppliedSearch\)/);
+  assert.match(app, /groupSuppliedCatalogByVendor\(visibleSuppliedItems\)/);
   assert.match(suppliedChooser, /<label htmlFor="supplied-item-search"/);
   assert.match(suppliedChooser, /onChange=\{event => setSuppliedSearch\(event\.target\.value\)\}/);
   assert.match(suppliedChooser, /aria-label="Clear supplied item search"/);
@@ -220,6 +223,52 @@ test("supplied chooser selections are explicit and batch addition continues afte
   assert.deepEqual(result.failed.map(value => value.entry.sku), ["R-10 duplicate", "R-10"]);
   assert.equal(result.added[0].result.id, "created-EMT-20", "the first successful item is selected even when an earlier item fails");
   assert.deepEqual(selectedOnce, new Set([key]), "selection state changes without adding an item");
+});
+
+test("visible supplied selection controls preserve hidden selections and never create items", () => {
+  const acmeRigid = { vendor: "Acme", sku: "R-10" };
+  const acmeStrut = { vendor: "Acme", sku: "S-30" };
+  const northEmt = { vendor: "North", sku: "EMT-20" };
+  const existing = { vendor: "North", sku: "ALREADY-COUNTED" };
+  const available = filterAvailableSuppliedItems(
+    [acmeRigid, acmeStrut, northEmt, existing],
+    [existing],
+  );
+  const hiddenNorthKey = suppliedCatalogKey(northEmt);
+  const selected = new Set([hiddenNorthKey]);
+  const visibleAcme = filterCatalogItems(available, "Acme");
+
+  assert.deepEqual(visibleAcme, [acmeRigid, acmeStrut]);
+  const selectedWithVisible = selectVisibleSuppliedCatalogItems(selected, visibleAcme);
+  assert.deepEqual([...selectedWithVisible], [
+    hiddenNorthKey,
+    suppliedCatalogKey(acmeRigid),
+    suppliedCatalogKey(acmeStrut),
+  ], "select-visible adds only the current filtered available rows and keeps hidden selections");
+  assert.deepEqual([...selected], [hiddenNorthKey], "selection helpers do not mutate the prior selection");
+
+  const clearedVisible = clearVisibleSuppliedCatalogItems(selectedWithVisible, visibleAcme);
+  assert.deepEqual([...clearedVisible], [hiddenNorthKey], "clear-visible leaves hidden selections intact");
+  const visibleAfterSearchChange = filterCatalogItems(available, "North");
+  assert.deepEqual(visibleAfterSearchChange, [northEmt], "a matching existing vendor/SKU row remains unavailable");
+  assert.ok(clearedVisible.has(suppliedCatalogKey(northEmt)), "the hidden selection remains selected after search changes");
+
+  const selectVisibleButton = suppliedChooser.match(/<Button[\s\S]*?data-testid="button-select-visible-supplied-items"[\s\S]*?<\/Button>/)?.[0];
+  const clearVisibleButton = suppliedChooser.match(/<Button[\s\S]*?data-testid="button-clear-visible-supplied-items"[\s\S]*?<\/Button>/)?.[0];
+  assert.ok(selectVisibleButton, "the chooser has a select-visible control");
+  assert.ok(clearVisibleButton, "the chooser has a clear-visible control");
+  assert.match(selectVisibleButton, /selectVisibleSuppliedCatalogItems\(current, visibleSuppliedItems\)/);
+  assert.match(clearVisibleButton, /clearVisibleSuppliedCatalogItems\(current, visibleSuppliedItems\)/);
+  for (const control of [selectVisibleButton, clearVisibleButton]) {
+    assert.doesNotMatch(control, /countSuppliedItem|createItem\.mutate|addSelectedSuppliedItems|suppliedEntryToCatalogInput/);
+  }
+  assert.match(sessionPage, /filterCatalogItems\(availableSuppliedItems, suppliedSearch\)/);
+
+  const searchInput = suppliedChooser.match(/<input id="supplied-item-search"[\s\S]*?\/>/)?.[0];
+  assert.ok(searchInput);
+  assert.match(searchInput, /onChange=\{event => setSuppliedSearch\(event\.target\.value\)\}/);
+  assert.doesNotMatch(searchInput, /setSelectedSuppliedKeys|countSuppliedItem|createItem\.mutate/);
+  assert.match(suppliedChooser, /onClick=\{addSelectedSuppliedItems\}/, "creation remains behind the separate batch-add action");
 });
 
 test("count arithmetic adds damaged singles and excludes disabled or unselected bundles", () => {

@@ -45,6 +45,24 @@ export function toggleSuppliedCatalogSelection(selectedKeys: Set<string>, key: s
   return next;
 }
 
+export function selectVisibleSuppliedCatalogItems<T extends { vendor: string; sku: string }>(
+  selectedKeys: Set<string>,
+  visibleEntries: T[],
+) {
+  const next = new Set(selectedKeys);
+  for (const entry of visibleEntries) next.add(suppliedCatalogKey(entry));
+  return next;
+}
+
+export function clearVisibleSuppliedCatalogItems<T extends { vendor: string; sku: string }>(
+  selectedKeys: Set<string>,
+  visibleEntries: T[],
+) {
+  const next = new Set(selectedKeys);
+  for (const entry of visibleEntries) next.delete(suppliedCatalogKey(entry));
+  return next;
+}
+
 export async function addSuppliedCatalogBatch<T, R>(
   entries: T[],
   addEntry: (entry: T) => Promise<R>,

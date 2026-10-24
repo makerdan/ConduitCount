@@ -35,8 +35,8 @@ import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { AdminRouter } from './Admin';
 import {
-  addSuppliedCatalogBatch, filterAvailableSuppliedItems, filterCatalogItems,
-  groupSuppliedCatalogByVendor, suppliedCatalogKey, suppliedEntryToCatalogInput,
+  addSuppliedCatalogBatch, clearVisibleSuppliedCatalogItems, filterAvailableSuppliedItems, filterCatalogItems,
+  groupSuppliedCatalogByVendor, selectVisibleSuppliedCatalogItems, suppliedCatalogKey, suppliedEntryToCatalogInput,
   toggleSuppliedCatalogSelection,
 } from '@/lib/supplied-catalog';
 import { calculateCountEntryPieces, countAfterBundleToggle, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
@@ -804,9 +804,13 @@ function SessionPage() {
     () => availableSuppliedItems.filter(entry => selectedSuppliedKeys.has(suppliedCatalogKey(entry))),
     [availableSuppliedItems, selectedSuppliedKeys],
   );
-  const suppliedGroups = useMemo(
-    () => groupSuppliedCatalogByVendor(filterCatalogItems(availableSuppliedItems, suppliedSearch)),
+  const visibleSuppliedItems = useMemo(
+    () => filterCatalogItems(availableSuppliedItems, suppliedSearch),
     [availableSuppliedItems, suppliedSearch],
+  );
+  const suppliedGroups = useMemo(
+    () => groupSuppliedCatalogByVendor(visibleSuppliedItems),
+    [visibleSuppliedItems],
   );
   const activeLocationId = selectedLocationId === undefined
     ? detail.data?.currentLocationId !== null && detail.data?.currentLocationId !== undefined
@@ -1092,6 +1096,14 @@ function SessionPage() {
             <input id="supplied-item-search" type="text" value={suppliedSearch} onChange={event => setSuppliedSearch(event.target.value)} placeholder="Vendor, SKU or description" autoComplete="off" className="form-field !mt-0 !pl-10 !pr-12" data-testid="input-supplied-item-search"/>
             {suppliedSearch && <button type="button" aria-label="Clear supplied item search" onClick={() => setSuppliedSearch('')} className="absolute right-3 top-2.5 rounded p-1 text-[#647168]" data-testid="button-clear-supplied-item-search"><X size={17}/></button>}
           </div>
+        </div>
+        <div className="mb-4 flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setSelectedSuppliedKeys(current => selectVisibleSuppliedCatalogItems(current, visibleSuppliedItems))}
+            disabled={!visibleSuppliedItems.length || createItem.isPending || isAddingSuppliedBatch}
+            data-testid="button-select-visible-supplied-items">Select visible</Button>
+          <Button type="button" variant="outline" onClick={() => setSelectedSuppliedKeys(current => clearVisibleSuppliedCatalogItems(current, visibleSuppliedItems))}
+            disabled={!visibleSuppliedItems.length || createItem.isPending || isAddingSuppliedBatch}
+            data-testid="button-clear-visible-supplied-items">Clear visible</Button>
         </div>
         {suppliedQuery.isLoading ? <p className="py-6 text-sm text-[#69736d]" role="status">Loading supplied items…</p> :
           suppliedQuery.isError ? <ErrorState message="The supplied catalog could not be loaded." retry={() => suppliedQuery.refetch()}/> :
