@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer as createHttpServer } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { createServer as createViteServer } from "vite";
 import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
 import {
   canMoveToCountLocation,
@@ -36,6 +44,215 @@ const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
 const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
+
+test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
+  const entry = `${root}tests/fixtures/mobile-entry.tsx`;
+  const sessionId = "custom-item-retry-session";
+  const session = {
+    id: sessionId,
+    title: "Custom item retry count",
+    status: "in_progress",
+    countMethod: "primary_only",
+    currentLocationId: "primary",
+    countDate: "2026-10-24",
+    createdAt: "2026-10-24T12:00:00.000Z",
+    updatedAt: "2026-10-24T12:00:00.000Z",
+    lines: [],
+    locations: [{ id: "primary", name: "Primary location", kind: "primary", position: 0 }],
+  };
+  const createdItem = {
+    id: "custom-item-retry-created",
+    vendor: "North Supply",
+    sku: "CUSTOM-RETRY-42",
+    description: "Schedule 40 conduit for the retry fixture",
+    expandedDescription: "Fixture detail retained through a rejected save",
+    unitLength: 20,
+    liftSizes: [50],
+    idNotes: "Fixture identification note",
+    images: [],
+    createdAt: "2026-10-24T12:00:00.000Z",
+    updatedAt: "2026-10-24T12:00:00.000Z",
+  };
+  const oldPort = process.env.PORT;
+  const oldBase = process.env.BASE_PATH;
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "pipeyard-custom-item-retry-"));
+  process.env.PORT = "5001";
+  process.env.BASE_PATH = "/";
+  let vite;
+  let browser;
+  let createAttempts = 0;
+  const submittedPayloads = [];
+  const fixtureErrors = [];
+  const server = createHttpServer(async (req, res) => {
+    if (req.url?.startsWith("/api/")) {
+      res.writeHead(500);
+      res.end("API requests must be handled by the controlled browser fixture");
+    } else if (req.headers.accept?.includes("text/html")) {
+      res.setHeader("Content-Type", "text/html");
+      res.end(await vite.transformIndexHtml(
+        req.url,
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>',
+      ));
+    } else {
+      vite.middlewares(req, res);
+    }
+  });
+
+  try {
+    vite = await createViteServer({
+      root,
+      cacheDir,
+      configFile: `${root}vite.config.ts`,
+      logLevel: "error",
+      resolve: {
+        alias: [
+          { find: /^@clerk\/react(?:\/internal)?$/, replacement: clerkFixture },
+          { find: "@", replacement: `${root}src` },
+        ],
+      },
+      server: { middlewareMode: { server }, hmr: { server } },
+      optimizeDeps: { entries: [entry] },
+      appType: "custom",
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (existsSync("/repl/tools/bin/chromium") ? "/repl/tools/bin/chromium" : undefined);
+    browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
+
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await context.addInitScript(() => localStorage.setItem("layout.signedIn", "yes"));
+    await page.route("**/api/**", async route => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      try {
+        if (request.method() === "GET" && pathname === "/api/yard/me") {
+          await route.fulfill({ json: { role: "member", userId: "custom-item-retry-fixture" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/items") {
+          await route.fulfill({ json: createAttempts > 1 ? [createdItem] : [] });
+        } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}`) {
+          await route.fulfill({ json: session });
+        } else if (request.method() === "GET" && pathname === "/api/yard/items/supplied") {
+          await route.fulfill({ json: [] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
+          await route.fulfill({ json: [] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
+          await route.fulfill({ json: { catalogItemCount: 0, activeSessionCount: 1, totalPieces: 0, totalLinearFeet: 0, latestSession: null } });
+        } else if (request.method() === "POST" && pathname === "/api/yard/items") {
+          createAttempts += 1;
+          submittedPayloads.push(request.postDataJSON());
+          if (createAttempts === 1) {
+            await route.fulfill({ status: 500, json: { error: "Controlled create rejection" } });
+          } else {
+            await route.fulfill({ status: 201, json: createdItem });
+          }
+        } else {
+          throw new Error(`Unexpected custom-item retry fixture request: ${request.method()} ${pathname}`);
+        }
+      } catch (error) {
+        fixtureErrors.push(error.message);
+        await route.fulfill({ status: 500, json: { error: error.message } });
+      }
+    });
+
+    try {
+      await page.goto(`${origin}/sessions/${sessionId}`);
+      await page.getByRole("heading", { name: session.title, exact: true }).waitFor();
+      // This is the returnTo destination used by the count's "Add a custom
+      // item" action; start from the real session and keep its ID in the flow.
+      await page.goto(`${origin}/catalog?returnTo=${encodeURIComponent(sessionId)}`);
+
+      const form = page.getByRole("dialog", { name: "Add catalog item", exact: true });
+      await form.waitFor({ state: "visible" });
+      assert.equal(new URL(page.url()).pathname, "/catalog");
+      assert.equal(new URL(page.url()).searchParams.get("returnTo"), sessionId);
+
+      const values = {
+        vendor: "North Supply",
+        sku: "CUSTOM-RETRY-42",
+        description: "Schedule 40 conduit for the retry fixture",
+        expandedDescription: "Fixture detail retained through a rejected save",
+        liftSizes: "50",
+        idNotes: "Fixture identification note",
+      };
+      await page.getByTestId("input-item-vendor").fill(values.vendor);
+      await page.getByTestId("input-item-sku").fill(values.sku);
+      await page.getByTestId("input-item-description").fill(values.description);
+      await page.getByTestId("input-item-expanded-description").fill(values.expandedDescription);
+      await page.getByTestId("select-item-length").selectOption("20");
+      await page.getByTestId("input-item-lift-sizes").fill(values.liftSizes);
+      await page.getByTestId("input-item-id-notes").fill(values.idNotes);
+
+      const save = page.getByTestId("button-save-item");
+      await save.click();
+      const error = page.getByRole("alert");
+      await error.getByText("Could not add this item. Please try again.", { exact: true }).waitFor();
+
+      assert.equal(await form.isVisible(), true, "the custom-item form remains open after the failed create");
+      assert.equal(new URL(page.url()).pathname, "/catalog", "failure does not navigate away from the catalog form");
+      assert.equal(new URL(page.url()).searchParams.get("returnTo"), sessionId);
+      assert.equal(await page.getByTestId("input-item-vendor").inputValue(), values.vendor);
+      assert.equal(await page.getByTestId("input-item-sku").inputValue(), values.sku);
+      assert.equal(await page.getByTestId("input-item-description").inputValue(), values.description);
+      assert.equal(await page.getByTestId("input-item-expanded-description").inputValue(), values.expandedDescription);
+      assert.equal(await page.getByTestId("select-item-length").inputValue(), "20");
+      assert.equal(await page.getByTestId("input-item-lift-sizes").inputValue(), values.liftSizes);
+      assert.equal(await page.getByTestId("input-item-id-notes").inputValue(), values.idNotes);
+      assert.equal(await save.isEnabled(), true, "the explicit retry action remains available");
+      assert.equal(createAttempts, 1, "the first failure does not trigger an automatic retry");
+
+      await save.click();
+      await page.waitForURL(url =>
+        new URL(url).pathname === `/sessions/${sessionId}` &&
+        new URL(url).searchParams.get("selectItem") === createdItem.id,
+      );
+      await page.getByTestId(`card-count-item-${createdItem.id}`).waitFor({ state: "visible" });
+      assert.equal(await page.getByTestId("input-session-item-search").count(), 1);
+      assert.equal(createAttempts, 2, "one explicit retry produced the successful create");
+      assert.deepEqual(submittedPayloads, [
+        {
+          vendor: values.vendor,
+          sku: values.sku,
+          description: values.description,
+          expandedDescription: values.expandedDescription,
+          unitLength: 20,
+          liftSizes: [50],
+          idNotes: values.idNotes,
+          images: [],
+        },
+        {
+          vendor: values.vendor,
+          sku: values.sku,
+          description: values.description,
+          expandedDescription: values.expandedDescription,
+          unitLength: 20,
+          liftSizes: [50],
+          idNotes: values.idNotes,
+          images: [],
+        },
+      ]);
+    } finally {
+      await context.close();
+      assert.deepEqual(pageErrors, [], "the real application renders without uncaught browser errors");
+      assert.deepEqual(fixtureErrors, [], "all requests use the local controlled API fixture");
+    }
+  } finally {
+    await browser?.close();
+    await vite?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(cacheDir, { recursive: true, force: true });
+    if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
+    if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
+  }
+});
 
 test("catalog search matches vendor, SKU, and description without creating selections", () => {
   const items = [
