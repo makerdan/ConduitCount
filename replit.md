@@ -74,9 +74,11 @@ disposable fixtures, not bulk migration of real ledgers. No remote
 synchronization is provided. See the Failure Gate README's storage boundary.
 
 The current canonical contract pin is
-`1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52`; preserve
-the previous exact snapshot and all historical records when updating it. Before
-implementation or validation, inspect the current native task lifecycle,
+`97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd`; preserve
+the previous exact snapshot at
+`docs/validation/failure-gate/contracts/1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52.md`
+and all historical records when updating it. Before implementation or
+validation, inspect the current native task lifecycle,
 authorization, visible plan revision, and local sealed plan. This Agent-first
 preflight is cooperative, not a host hook. Ordinary task approval authorizes the
 Agent's work; the Agent must respect cancellation and scope changes. There is no
