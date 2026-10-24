@@ -24,6 +24,7 @@ import {
   searchCountCatalogItems,
   validateCountEntryForm,
 } from "../src/lib/count-entry.ts";
+import { filterAdminCatalogItems } from "../src/lib/admin-catalog.ts";
 import {
   addSuppliedCatalogBatch,
   clearVisibleSuppliedCatalogItems,
@@ -269,6 +270,34 @@ test("catalog search matches vendor, SKU, and description without creating selec
   assert.match(app, /selectCatalogItem\(item\)/);
   assert.match(app, /onKeyDown=\{event => \{/);
   assert.match(app, /onChange=\{event => \{setItemSearch\(event\.target\.value\)/);
+});
+
+test("administrator catalog search matches expanded descriptions without changing account scoping", () => {
+  const items = [
+    {
+      id: "expanded-only",
+      vendor: "Acme",
+      sku: "R-10",
+      description: "Rigid conduit",
+      expandedDescription: "Hot-dip galvanized steel",
+    },
+    {
+      id: "other",
+      vendor: "North",
+      sku: "EMT-20",
+      description: "Electrical tubing",
+      expandedDescription: "Thin wall",
+    },
+  ];
+
+  assert.deepEqual(filterAdminCatalogItems(items, "galvanized"), [items[0]]);
+  assert.deepEqual(filterAdminCatalogItems(items, "acme"), [items[0]]);
+  assert.deepEqual(filterAdminCatalogItems(items, "emt-20"), [items[1]]);
+  assert.deepEqual(filterAdminCatalogItems(items, "electrical tubing"), [items[1]]);
+  assert.deepEqual(filterAdminCatalogItems(items, ""), items);
+  assert.deepEqual(filterAdminCatalogItems(items, "not present"), []);
+  assert.match(admin, /useListYardItems\(q\(userId\)/);
+  assert.match(admin, /filterAdminCatalogItems\(items\.data \?\? \[\], search\)/);
 });
 
 test("session progress uses saved lines for the active location and distinguishes saved zero from uncounted", () => {

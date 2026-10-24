@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useRoute } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
+import { filterAdminCatalogItems } from './lib/admin-catalog';
 import {
   AlertTriangle, ArrowLeft, Check, ChevronRight, ClipboardList, Image as ImageIcon,
   LoaderCircle, Package, Plus, Search, ShieldCheck, Trash2, UserRound, X
@@ -99,7 +100,7 @@ function AdminCatalog({ userId }: { userId: string }) {
   const items = useListYardItems(q(userId), { query: { queryKey: getListYardItemsQueryKey(q(userId)) } });
   const create = useCreateYardItem(), update = useUpdateYardItemForAccount(), remove = useDeleteYardItemForAccount(), upload = useRequestImageUploadUrl();
   const [search, setSearch] = useState(''), [target, setTarget] = useState<CatalogItem | null | 'new'>(null), [draft, setDraft] = useState<Draft>(emptyDraft()), [confirm, setConfirm] = useState<CatalogItem | null>(null), [imageToRemove, setImageToRemove] = useState<number | null>(null), [feedback, setFeedback] = useState(''), [error, setError] = useState(''), [uploading, setUploading] = useState(false);
-  const filtered = useMemo(() => (items.data ?? []).filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLowerCase().includes(search.toLowerCase())), [items.data, search]);
+  const filtered = useMemo(() => filterAdminCatalogItems(items.data ?? [], search), [items.data, search]);
   const invalidate = async () => Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey(q(userId)) }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey(q(userId)) })]);
   const open = (item?: CatalogItem) => { setTarget(item ?? 'new'); setDraft(itemDraft(item)); setError(''); };
   const save = () => {
