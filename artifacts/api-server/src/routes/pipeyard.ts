@@ -164,6 +164,32 @@ function sessionScope(scope: DataScope) {
     : and(isNull(countSessionsTable.workspaceId), eq(countSessionsTable.userId, scope.userId));
 }
 
+// Completion takes this same row lock. Keep external work (including photo
+// verification) outside, but hold the lock from the fresh status read through
+// the line write and commit.
+async function mutateInProgressSession<T>(
+  scope: DataScope,
+  sessionId: string,
+  notFoundError: string,
+  mutate: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
+) {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select({ status: countSessionsTable.status })
+      .from(countSessionsTable)
+      .where(and(eq(countSessionsTable.id, sessionId), sessionScope(scope)))
+      .for("update")
+      .limit(1);
+    if (!session) {
+      return { ok: false as const, status: 404, error: notFoundError };
+    }
+    if (session.status !== "in_progress") {
+      return { ok: false as const, status: 409, error: "Completed count sessions are read-only" };
+    }
+    return { ok: true as const, value: await mutate(tx) };
+  });
+}
+
 function imageScope(scope: DataScope) {
   return scope.workspaceId
     ? eq(imageUploadsTable.workspaceId, scope.workspaceId)
@@ -1754,23 +1780,34 @@ router.put(
     ) {
       return;
     }
-    const [line] = await db
-      .insert(countLinesTable)
-      .values({
-        ...parsed.data,
-        sessionId: session.id,
-        itemId: item.id,
-        unitLengthSnapshot: item.unitLength,
-      })
-      .onConflictDoUpdate({
-        target: [countLinesTable.sessionId, countLinesTable.itemId],
-        set: {
-          ...parsed.data,
-          unitLengthSnapshot: sql`coalesce(${countLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
+    const result = await mutateInProgressSession(
+      scope, session.id, "Count session or catalog item not found",
+      async (tx) => {
+        const [line] = await tx
+          .insert(countLinesTable)
+          .values({
+            ...parsed.data,
+            sessionId: session.id,
+            itemId: item.id,
+            unitLengthSnapshot: item.unitLength,
+          })
+          .onConflictDoUpdate({
+            target: [countLinesTable.sessionId, countLinesTable.itemId],
+            set: {
+              ...parsed.data,
+              unitLengthSnapshot: sql`coalesce(${countLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+        return line;
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    const line = result.value;
     res.json(
       SaveCountLineForAccountResponse.parse({
         ...line,
@@ -1847,23 +1884,34 @@ router.put(
     ) {
       return;
     }
-    const [line] = await db
-      .insert(countLocationLinesTable)
-      .values({
-        ...parsed.data,
-        locationId: location.id,
-        itemId: item.id,
-        unitLengthSnapshot: item.unitLength,
-      })
-      .onConflictDoUpdate({
-        target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
-        set: {
-          ...parsed.data,
-          unitLengthSnapshot: sql`coalesce(${countLocationLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
+    const result = await mutateInProgressSession(
+      scope, session.id, "Count session, location, or catalog item not found",
+      async (tx) => {
+        const [line] = await tx
+          .insert(countLocationLinesTable)
+          .values({
+            ...parsed.data,
+            locationId: location.id,
+            itemId: item.id,
+            unitLengthSnapshot: item.unitLength,
+          })
+          .onConflictDoUpdate({
+            target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
+            set: {
+              ...parsed.data,
+              unitLengthSnapshot: sql`coalesce(${countLocationLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+        return line;
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    const line = result.value;
     res.json(
       SaveLocationCountLineForAccountResponse.parse({
         ...line,
@@ -1927,14 +1975,21 @@ router.delete(
       res.status(409).json({ error: "Completed count sessions are read-only" });
       return;
     }
-    await db
-      .delete(countLocationLinesTable)
-      .where(
-        and(
-          eq(countLocationLinesTable.locationId, location.id),
-          eq(countLocationLinesTable.itemId, item.id),
+    const result = await mutateInProgressSession(
+      scope, session.id, "Count session, location, or catalog item not found",
+      async (tx) => tx
+        .delete(countLocationLinesTable)
+        .where(
+          and(
+            eq(countLocationLinesTable.locationId, location.id),
+            eq(countLocationLinesTable.itemId, item.id),
+          ),
         ),
-      );
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
     res.sendStatus(204);
   },
 );
@@ -1981,14 +2036,21 @@ router.delete(
       res.status(404).json({ error: "Count session or catalog item not found" });
       return;
     }
-    await db
-      .delete(countLinesTable)
-      .where(
-        and(
-          eq(countLinesTable.sessionId, params.data.sessionId),
-          eq(countLinesTable.itemId, params.data.itemId),
+    const result = await mutateInProgressSession(
+      scope, session.id, "Count session or catalog item not found",
+      async (tx) => tx
+        .delete(countLinesTable)
+        .where(
+          and(
+            eq(countLinesTable.sessionId, params.data.sessionId),
+            eq(countLinesTable.itemId, params.data.itemId),
+          ),
         ),
-      );
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
     res.sendStatus(204);
   },
 );

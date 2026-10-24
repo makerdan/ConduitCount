@@ -50,6 +50,214 @@ function responseRecorder() {
   return { result, response };
 }
 
+function deferredSignal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function within<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out: ${label}`)), 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("count saves and deletes serialize with completion on the real session row", { timeout: 90000 }, async (t) => {
+  assert.ok(process.env.DATABASE_URL, "DATABASE_URL is required for concurrency regression coverage");
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+  type PoolClient = NonNullable<Parameters<Parameters<typeof pool.connect>[0]>[1]>;
+  const actorId = `count-race-${randomUUID()}`;
+  const workspaceId = randomUUID();
+  const itemId = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: actorId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const request = async (path: string, method: string, body?: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api${path}`, {
+        method,
+        headers: { "content-type": "application/json", "x-workspace-id": workspaceId },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text && response.status !== 204 ? JSON.parse(text) : null };
+    };
+    await pool.query("INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Count race fixture')", [workspaceId]);
+    await pool.query(
+      "INSERT INTO yard_workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+      [workspaceId, actorId],
+    );
+    await pool.query(
+      `INSERT INTO yard_items (id, user_id, workspace_id, vendor, sku, description, unit_length)
+       VALUES ($1, $2, $3, 'Race fixture', $4, 'Race pipe', 20)`,
+      [itemId, actorId, workspaceId, `RACE-${itemId}`],
+    );
+
+    for (const located of [false, true]) {
+      for (const method of ["PUT", "DELETE"]) {
+        for (const completionFirst of [true, false]) {
+          await t.test(`${located ? "location" : "primary"} ${method}: ${completionFirst ? "completion" : "mutation"} first`, async () => {
+            const sessionId = randomUUID();
+            const locationId = randomUUID();
+            await pool.query(
+              `INSERT INTO yard_count_sessions (id, user_id, workspace_id, title, count_date)
+               VALUES ($1, $2, $3, 'Race count', '2026-10-24')`,
+              [sessionId, actorId, workspaceId],
+            );
+            if (located) {
+              await pool.query(
+                `INSERT INTO yard_count_locations (id, session_id, name, kind, position)
+                 VALUES ($1, $2, 'Primary location', 'primary', 0)`,
+                [locationId, sessionId],
+              );
+            }
+            const lineTable = located ? "yard_count_location_lines" : "yard_count_lines";
+            const keyColumn = located ? "location_id" : "session_id";
+            const key = located ? locationId : sessionId;
+            await pool.query(
+              `INSERT INTO ${lineTable} (${keyColumn}, item_id, primary_singles, entry_note, unit_length_snapshot)
+               VALUES ($1, $2, 3, 'Before race', 16)`, [key, itemId],
+            );
+            const before = await pool.query(`SELECT * FROM ${lineTable} WHERE ${keyColumn} = $1`, [key]);
+            const firstLocked = deferredSignal();
+            const secondAttempted = deferredSignal();
+            const releaseFirst = deferredSignal();
+            const originals = new Map<PoolClient, PoolClient["query"]>();
+            const attempts: number[] = [];
+            let acquired = 0;
+
+            // Pause the actual first SELECT FOR UPDATE *after PostgreSQL grants
+            // it*, retaining its transaction/row lock. No fake mutex or sleeps
+            // decide the order. All route reads/writes still execute against PG.
+            const instrument = (client: PoolClient) => {
+              if (originals.has(client)) return;
+              const original = client.query;
+              originals.set(client, original);
+              client.query = new Proxy(original, {
+                apply(target, thisArg, args) {
+                  const config = args[0];
+                  const text = typeof config === "string" ? config : config?.text;
+                  const values = args[1] ?? config?.values;
+                  const matches = typeof text === "string" && /for update/i.test(text)
+                    && text.includes("yard_count_sessions") && Array.isArray(values) && values.includes(sessionId);
+                  if (matches) {
+                    attempts.push((client as PoolClient & { processID: number }).processID);
+                    if (attempts.length === 2) secondAttempted.resolve();
+                  }
+                  const pending = Reflect.apply(target, thisArg, args);
+                  if (!matches) return pending;
+                  assert.ok(pending instanceof Promise, "Drizzle session-lock query must return a promise");
+                  return pending.then(async (result: unknown) => {
+                    acquired += 1;
+                    if (acquired === 1) {
+                      firstLocked.resolve();
+                      await releaseFirst.promise;
+                    }
+                    return result;
+                  });
+                },
+              });
+            };
+            pool.on("acquire", instrument);
+            const path = `/yard/sessions/${sessionId}`;
+            const linePath = `${path}${located ? `/locations/${locationId}` : ""}/items/${itemId}`;
+            const saveBody = {
+              primarySingles: 9, primaryBundleCount: 0, primaryBundleSize: 5,
+              overstockSingles: 0, overstockLifts: [], damagedSingles: 0,
+              entryNote: "After race", entryPhotos: [],
+            };
+            const complete = () => request(path, "PATCH", { title: "Race count", status: "completed" });
+            const mutate = () => request(linePath, method, method === "PUT" ? saveBody : undefined);
+            const pending: ReturnType<typeof request>[] = [];
+            try {
+              pending.push(completionFirst ? complete() : mutate());
+              await within(firstLocked.promise, "first request acquiring the session lock");
+              pending.push(completionFirst ? mutate() : complete());
+              await within(secondAttempted.promise, "second request reaching the session lock");
+              await within((async () => {
+                const deadline = Date.now() + 4000;
+                while (Date.now() < deadline) {
+                  const blocked = await pool.query(
+                    "SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked", attempts,
+                  );
+                  if (blocked.rows[0].blocked) return;
+                  // Observe PG's wait graph, not elapsed time, to prove overlap.
+                  await new Promise((resolve) => setTimeout(resolve, 10));
+                }
+                assert.fail("second request did not wait on the first transaction");
+              })(), "PostgreSQL confirming the second transaction is blocked");
+              assert.equal(acquired, 1, "second request cannot pass the row lock before the first commits");
+              releaseFirst.resolve();
+              const [first, second] = await within(Promise.all(pending), "both overlapping requests completing");
+              assert.equal((completionFirst ? first : second).status, 200);
+              const mutation = completionFirst ? second : first;
+              assert.equal(mutation.status, completionFirst ? 409 : method === "PUT" ? 200 : 204);
+              if (completionFirst) {
+                assert.deepEqual(mutation.body, { error: "Completed count sessions are read-only" });
+              } else if (method === "PUT") {
+                assert.equal(mutation.body.totalPieces, 9);
+                assert.equal(mutation.body.totalLinearFeet, 144);
+                assert.equal(mutation.body.unitLengthSnapshot, 16);
+              }
+              const finalSession = await pool.query("SELECT status FROM yard_count_sessions WHERE id = $1", [sessionId]);
+              assert.equal(finalSession.rows[0].status, "completed");
+              const after = await pool.query(`SELECT * FROM ${lineTable} WHERE ${keyColumn} = $1`, [key]);
+              if (completionFirst) {
+                assert.deepEqual(after.rows, before.rows, "rejected mutation must not change any saved line fields");
+              } else if (method === "DELETE") {
+                assert.equal(after.rows.length, 0);
+              } else {
+                assert.equal(after.rows.length, 1);
+                assert.equal(after.rows[0].primary_singles, 9);
+                assert.equal(after.rows[0].entry_note, "After race");
+                assert.equal(after.rows[0].unit_length_snapshot, 16);
+              }
+            } finally {
+              releaseFirst.resolve();
+              await Promise.allSettled(pending);
+              pool.off("acquire", instrument);
+              for (const [client, original] of originals) client.query = original;
+            }
+          });
+        }
+      }
+    }
+  } finally {
+    await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+    if (server.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  }
+});
+
 async function callEndpoint(
   handler: ReturnType<typeof createCatalogImportEndpoint>,
   body: unknown,
