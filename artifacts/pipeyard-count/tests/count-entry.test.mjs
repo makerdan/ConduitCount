@@ -46,6 +46,7 @@ const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
 const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
+const sessionStatusRow = sessionPage.match(/<div className="mb-5 flex flex-wrap items-center justify-between[\s\S]*?<\/div>\s*<button onClick=\{\(\) => setCalculator/)?.[0];
 
 test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
@@ -360,6 +361,13 @@ test("session progress uses saved lines for the active location and distinguishe
   assert.match(selectItem, /card-count-item-\$\{item\.id\}/);
   assert.doesNotMatch(selectItem, /saveCount|saveLocationLine|setLines|setCount/);
   assert.match(sessionPage, /existing=\{existingLine\}/);
+});
+
+test("session status row identifies the count and last-saved dates", () => {
+  assert.ok(sessionStatusRow, "the count-session status row is present");
+  assert.match(sessionStatusRow, />Count Started: \{dateLabel\(detail\.data\.countDate\)\}<\/span>/);
+  assert.match(sessionStatusRow, />Last Saved: \{dateLabel\(detail\.data\.updatedAt\)\}<\/span>/);
+  assert.match(sessionStatusRow, /\{statusLabel\(detail\.data\.status\)\}/);
 });
 
 test("first-item search filters supplied fields, preserves vendor groups, clears, and requires explicit selection", () => {

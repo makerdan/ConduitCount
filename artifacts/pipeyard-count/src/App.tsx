@@ -1227,7 +1227,7 @@ function SessionPage() {
         </div>
       </section>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dedbd1] bg-[#fbfaf6] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className={cx('inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-bold', detail.data.status === 'completed' ? 'bg-[#e4eee3] text-[#3f6949]' : 'bg-[#f4ead4] text-[#866125]')}><span className="h-1.5 w-1.5 rounded-full bg-current"/>{statusLabel(detail.data.status)}</span><span className="text-xs text-[#778078]">Count date · {dateLabel(detail.data.countDate)}</span><span className="mono text-xs text-[#778078]">Saved {dateLabel(detail.data.updatedAt)}</span></div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><span className={cx('inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-bold', detail.data.status === 'completed' ? 'bg-[#e4eee3] text-[#3f6949]' : 'bg-[#f4ead4] text-[#866125]')}><span className="h-1.5 w-1.5 rounded-full bg-current"/>{statusLabel(detail.data.status)}</span><span className="text-xs text-[#778078]">Count Started: {dateLabel(detail.data.countDate)}</span><span className="mono text-xs text-[#778078]">Last Saved: {dateLabel(detail.data.updatedAt)}</span></div>
         <button onClick={() => setCalculator(!calculator)} className="inline-flex items-center gap-2 rounded-lg border border-[#d8d5ca] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]" aria-expanded={calculator} aria-controls="session-calculator" data-testid="button-toggle-calculator"><Calculator size={15}/>Calculator</button>
       </div>
       {calculator && <div id="session-calculator"><CalculatorPanel onClose={() => setCalculator(false)}/></div>}
