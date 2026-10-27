@@ -25,10 +25,16 @@ import {
   useAcceptYardWorkspaceInvitation, useCreateYardWorkspace, useCreateYardWorkspaceInvitation,
   useListMyYardWorkspaceInvitations, useListYardWorkspaceInvitations,
   useListYardWorkspaceMembers, useListYardWorkspaces, useRemoveYardWorkspaceMember,
-  useRevokeYardWorkspaceInvitation
+  useRevokeYardWorkspaceInvitation,
+  useGetPersonalYardName, getGetPersonalYardNameQueryKey,
+  useSavePersonalYardName, useRenameYardWorkspace
 } from '@workspace/api-client-react';
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu';
 import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
@@ -150,7 +156,7 @@ function ClerkRoutes() {
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
-  if (!isLoaded) return <LoadingScreen label="Checking your workspace"/>
+  if (!isLoaded) return <LoadingScreen label="Checking your Yard"/>
   const invitationId = new URLSearchParams(window.location.search).get('workspaceInvitation');
   return isSignedIn
     ? <Redirect to={invitationId ? `/sessions?workspaceInvitation=${encodeURIComponent(invitationId)}` : '/sessions'}/>
@@ -185,7 +191,7 @@ function Welcome() {
         <div className="relative max-w-[780px] entrance">
           <div className="mono mb-6 inline-flex items-center gap-2 rounded-full border border-white/20 px-3 py-1.5 text-[11px] uppercase tracking-[.15em] text-[#e1b45f]"><span className="h-2 w-2 rounded-full bg-[#e1b45f]"/>Inventory, without the guesswork</div>
           <h1 className="brand max-w-[760px] text-5xl font-bold leading-[1.03] tracking-[-.055em] sm:text-7xl">Every length.<br/><span className="text-[#e1ad56]">Every count.</span><br/>Accounted for.</h1>
-          <p className="mt-7 max-w-[510px] text-base leading-7 text-[#d1dad3] sm:text-lg">A straightforward counting workspace for pipe and strut yards. Count singles, bundles and vendor lifts; leave with exact pieces and linear feet.</p>
+          <p className="mt-7 max-w-[510px] text-base leading-7 text-[#d1dad3] sm:text-lg">A straightforward inventory tool for pipe and strut Yards. Count singles, bundles and vendor lifts; leave with exact pieces and linear feet.</p>
           <div className="mt-9 flex flex-wrap gap-3"><Link href="/sign-up" className="inline-flex min-h-12 items-center gap-3 rounded-lg bg-[#e1ad56] px-5 font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-start-counting">Set up your yard <ArrowRight size={17}/></Link><Link href="/sign-in" className="inline-flex min-h-12 items-center rounded-lg border border-white/25 px-5 font-semibold text-white hover:bg-white/10" data-testid="link-existing-account">I have an account</Link></div>
           <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-xs text-[#b8c4bd]"><span className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#e1ad56]"/>Saved as you work</span><span className="flex items-center gap-2"><Package size={15} className="text-[#e1ad56]"/>Singles, bundles & lifts</span><span className="flex items-center gap-2"><ClipboardList size={15} className="text-[#e1ad56]"/>Print or export totals</span></div>
         </div>
@@ -221,7 +227,7 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col bg-[#202f2d] p-5 md:flex">
       <div className="mb-10"><Brand/></div>{nav}
       <div className="mt-auto border-t border-white/10 pt-5">
-        <div className="mb-4 flex items-center gap-2 text-xs text-[#aebbb2]"><span className="h-2 w-2 rounded-full bg-[#e0ad56]"/>Yard workspace</div>
+        <div className="mb-4 flex items-center gap-2 text-xs text-[#aebbb2]"><span className="h-2 w-2 rounded-full bg-[#e0ad56]"/>Yard inventory</div>
         <button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-[#c4cec6] hover:bg-white/5" data-testid="button-sign-out"><LogOut size={16}/>Sign out</button>
       </div>
     </aside>
@@ -244,7 +250,7 @@ const helpTopics = [
   { key: 'sessions-start-resume', title: 'Start or resume a count', tags: 'count session start resume saved work', body: 'Count sessions keeps yard work together. Start a session for a new count, or open an in-progress session to continue where the crew left off. Your entries save as you work.', href: '/sessions', link: 'Open count sessions' },
   { key: 'areas-numbered', title: 'Count numbered areas', tags: 'areas numbered locations area first', body: 'For an areas-first count, name the yard areas in the order the crew will walk them. New areas can follow the numbered pattern Area 1, Area 2, and so on. Record the stock in the matching area to keep the walk-through clear.', href: '/sessions', link: 'View sessions' },
   { key: 'totals-saved', title: 'Check saved totals', tags: 'saved totals pieces linear feet complete', body: 'Session totals reflect saved count lines. Pieces and linear feet are calculated from each item’s stock length. Finish the session when the count is checked and ready to keep as complete.', href: '/sessions', link: 'Review saved sessions' },
-  { key: 'workspaces', title: 'Switch workspaces', tags: 'workspace company shared private invite', body: 'Use the workspace selector in the header to switch between your private yard and a company workspace. Workspace membership controls which shared inventory the crew sees.', href: '/sessions', link: 'Open your yard' },
+  { key: 'workspaces', title: 'Switch Yards', tags: 'yard company shared private invite rename', body: 'The selected Yard is your inventory context: its catalog, counts, and history. Open the Yard dropdown in the header to switch, create, rename, or open Yard settings for invitations, members, and private-copy tools. Company Yard is your personal, private Yard by default; its name never grants shared access. Shared Yard membership controls which inventory the crew sees.', href: '/sessions', link: 'Open your Yard' },
   { key: 'export-guidance', title: 'Print or export a count', tags: 'export print spreadsheet pdf xlsx ods', body: 'Open a saved count session and use its export menu to print or download the available count sheets. Review the session totals before sharing a file outside the yard.', href: '/sessions', link: 'Open count sessions' },
   { key: 'accessibility', title: 'Use Pipeyard on your device', tags: 'keyboard assistive technology screen reader touch mobile reduced motion accessibility', body: 'Controls are available by keyboard and are labeled for assistive technology. On touch screens, use the full-size controls and scroll the page rather than relying on hover. The layout adapts to mobile screens. Reduced-motion settings are respected; status changes are announced where needed.', href: '/sessions', link: 'Return to your yard' },
   { key: 'feedback-contact', title: 'Feedback and contact', tags: 'feedback contact support email help', body: 'Feedback and contact are not configured in this app. No message can be sent from this page.' },
@@ -269,7 +275,7 @@ function HelpPage() {
           </article>) : <div className="rounded-xl border border-dashed border-[#cbc8bd] bg-[#f8f7f1] p-8 text-center" data-testid="empty-help-search"><h3 className="font-bold">No matching guidance</h3><p className="mt-1 text-sm text-[#737d75]">Try a shorter term, such as catalog, areas, or totals.</p><button type="button" onClick={() => setSearch('')} className="mt-3 min-h-10 font-bold text-[#315e45] underline" data-testid="button-clear-help-search">Clear search</button></div>}
         </section>
         <aside className="h-fit rounded-xl border border-[#d9d6cc] bg-[#e9ece4] p-5">
-          <p className="mono text-[10px] uppercase tracking-[.16em] text-[#657566]">Keep it dependable</p><h3 className="brand mt-2 text-lg font-bold">Save the count, not a guess.</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">Check the selected workspace before recording inventory. Resume the saved session if the crew needs to pause.</p><Link href="/sessions" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-[#315e45] px-4 text-sm font-bold text-white" data-testid="link-help-sessions">Go to count sessions<ArrowRight size={15} className="ml-2"/></Link>
+          <p className="mono text-[10px] uppercase tracking-[.16em] text-[#657566]">Keep it dependable</p><h3 className="brand mt-2 text-lg font-bold">Save the count, not a guess.</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">Check the selected Yard before recording inventory. Resume the saved session if the crew needs to pause.</p><Link href="/sessions" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-[#315e45] px-4 text-sm font-bold text-white" data-testid="link-help-sessions">Go to count sessions<ArrowRight size={15} className="ml-2"/></Link>
         </aside>
       </div>
       <p className="mt-7 border-t border-[#d9d6cc] pt-4 text-xs leading-5 text-[#7b827b]" data-testid="text-help-revision">Help content revision {helpRevision}. Feedback and contact are not configured.</p>
@@ -318,6 +324,20 @@ function WorkspaceSwitcher() {
   const client = useQueryClient();
   const [activeId, setActiveId] = useState<string | null>(() => window.localStorage.getItem('pipeyard.activeWorkspaceId'));
   const [manage, setManage] = useState(false);
+  const [createOnly, setCreateOnly] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameName, setRenameName] = useState('');
+  const [renameError, setRenameError] = useState('');
+  const saveLock = useRef(false);
+  const createLock = useRef(false);
+  const pendingYardDialog = useRef<(() => void) | null>(null);
+  const [openingYardDialog, setOpeningYardDialog] = useState(false);
+  const yardTrigger = useRef<HTMLButtonElement>(null);
+  const hadYardDialog = useRef(false);
+  const personalName = useGetPersonalYardName({ query: { queryKey: getGetPersonalYardNameQueryKey(), refetchInterval: 60000 } });
+  const savePersonalName = useSavePersonalYardName();
+  const renameWorkspace = useRenameYardWorkspace();
+  const savingName = savePersonalName.isPending || renameWorkspace.isPending;
   const [workspaceName, setWorkspaceName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [memberRole, setMemberRole] = useState<'member' | 'admin'>('member');
@@ -325,6 +345,10 @@ function WorkspaceSwitcher() {
   const [noticeIsError, setNoticeIsError] = useState(false);
   const workspaces = useListYardWorkspaces({ query: { queryKey: getListYardWorkspacesQueryKey(), refetchInterval: 60000 } });
   const active = (workspaces.data ?? []).find(workspace => workspace.id === activeId);
+  const selectedName = activeId
+    ? active?.name ?? (workspaces.isError ? 'Shared Yard · name unavailable' : 'Shared Yard · loading name…')
+    : personalName.data?.name ?? 'Company Yard';
+  const canRename = activeId ? active?.role === 'owner' || active?.role === 'admin' : personalName.isSuccess;
   const members = useListYardWorkspaceMembers(activeId ?? '', {
     query: {
       queryKey: getListYardWorkspaceMembersQueryKey(activeId ?? ''),
@@ -359,6 +383,18 @@ function WorkspaceSwitcher() {
   const removeMember = useRemoveYardWorkspaceMember();
 
   useEffect(() => {
+    const showingDialog = manage || renaming;
+    if (hadYardDialog.current && !showingDialog) yardTrigger.current?.focus({ preventScroll: true });
+    hadYardDialog.current = showingDialog;
+  }, [manage, renaming]);
+
+  const openYardDialog = (open: () => void) => {
+    if (pendingYardDialog.current) return;
+    pendingYardDialog.current = open;
+    setOpeningYardDialog(true);
+  };
+
+  useEffect(() => {
     const invitationId = new URLSearchParams(window.location.search).get('workspaceInvitation');
     if (invitationId) {
       setManage(true);
@@ -374,29 +410,37 @@ function WorkspaceSwitcher() {
     }
   }, [active, activeId, client, workspaces.isSuccess]);
 
-  const switchWorkspace = (workspaceId: string) => {
-    const nextId = workspaceId || null;
+  // Called only with listed choices or IDs returned by successful create/join.
+  const activateWorkspace = (nextId: string | null) => {
     if (nextId === activeId) return;
     if (nextId) window.localStorage.setItem('pipeyard.activeWorkspaceId', nextId);
     else window.localStorage.removeItem('pipeyard.activeWorkspaceId');
     client.clear();
     window.location.reload();
   };
+  const switchWorkspace = (workspaceId: string) => {
+    const nextId = workspaceId || null;
+    // Only actual choices (never menu action values) may become inventory context.
+    if (nextId && !(workspaces.data ?? []).some(workspace => workspace.id === nextId)) return;
+    activateWorkspace(nextId);
+  };
 
   const createWorkspace = (event: FormEvent) => {
     event.preventDefault();
     const name = workspaceName.trim();
-    if (!name) return;
+    if (!name || name.length > 120 || createLock.current) return;
+    createLock.current = true;
     create.mutate({ data: { name } }, {
       onSuccess: workspace => {
         setWorkspaceName('');
         setManage(false);
-        switchWorkspace(workspace.id);
+        activateWorkspace(workspace.id);
       },
       onError: () => {
         setNoticeIsError(true);
-        setNotice('Could not create the company workspace. Try again.');
-      }
+        setNotice('Could not create the shared Yard. Try again.');
+      },
+      onSettled: () => { createLock.current = false; }
     });
   };
 
@@ -430,7 +474,7 @@ function WorkspaceSwitcher() {
           client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(workspace.id) }),
           client.invalidateQueries({ queryKey: getListYardWorkspaceInvitationsQueryKey(workspace.id) })
         ]);
-        if (workspace.id !== activeId) switchWorkspace(workspace.id);
+        if (workspace.id !== activeId) activateWorkspace(workspace.id);
         else {
           setNoticeIsError(false);
           setNotice(`You joined ${workspace.name}.`);
@@ -459,11 +503,11 @@ function WorkspaceSwitcher() {
   };
 
   const revokeMember = (userId: string) => {
-    if (!activeId || !window.confirm(`Remove ${userId} from this company workspace? They will lose access to its catalog, counts, and images.`)) return;
+    if (!activeId || !window.confirm(`Remove ${userId} from this shared Yard? They will lose access to its catalog, counts, and images.`)) return;
     removeMember.mutate({ workspaceId: activeId, userId }, {
       onSuccess: async () => {
         setNoticeIsError(false);
-        setNotice('Workspace access removed.');
+        setNotice('Yard access removed.');
         await Promise.all([
           client.invalidateQueries({ queryKey: getListYardWorkspaceMembersQueryKey(activeId) }),
           client.invalidateQueries({ queryKey: getListYardWorkspacesQueryKey() })
@@ -471,7 +515,7 @@ function WorkspaceSwitcher() {
       },
       onError: () => {
         setNoticeIsError(true);
-        setNotice('Could not remove this workspace member.');
+        setNotice('Could not remove this Yard member.');
       }
     });
   };
@@ -480,7 +524,7 @@ function WorkspaceSwitcher() {
     if (!activeId || !privateCopy.data || privateCopy.data.imported || copyPrivateYard.isPending) return;
     const preview = privateCopy.data;
     const confirmed = window.confirm(
-      `Copy ${preview.items} catalog items, ${preview.sessions} count sessions, ${preview.countLines} count lines, and ${preview.photos} photos into ${active?.name ?? 'this workspace'}? This copies the data and leaves your private yard unchanged. This private yard can only be copied here once.`,
+      `Copy ${preview.items} catalog items, ${preview.sessions} count sessions, ${preview.countLines} count lines, and ${preview.photos} photos into ${active?.name ?? 'this Yard'}? This copies the data and leaves your private Yard unchanged. This private Yard can only be copied here once.`,
     );
     if (!confirmed) return;
     setNoticeIsError(false);
@@ -499,30 +543,86 @@ function WorkspaceSwitcher() {
         const status = (error as { status?: number }).status;
         setNoticeIsError(true);
         setNotice(status === 409
-          ? 'The copy could not run because it was already completed, a matching vendor/SKU is already in this workspace, or a private photo is unavailable.'
+          ? 'The copy could not run because it was already completed, a matching vendor/SKU is already in this Yard, or a private photo is unavailable.'
           : 'The private yard could not be copied. Your private data was not changed. Please try again.');
       }
     });
   };
 
+  const saveName = (event: FormEvent) => {
+    event.preventDefault();
+    const name = renameName.trim();
+    if (!name || name.length > 120) { setRenameError('Yard name must be between 1 and 120 characters.'); return; }
+    if (saveLock.current || !canRename) return;
+    saveLock.current = true;
+    setRenameError('');
+    const callbacks = {
+      onSuccess: (result: { name: string }) => {
+        if (activeId) {
+          client.setQueryData(getListYardWorkspacesQueryKey(), (current: typeof workspaces.data) =>
+            current?.map(workspace => workspace.id === activeId ? { ...workspace, name: result.name } : workspace));
+        } else client.setQueryData(getGetPersonalYardNameQueryKey(), result);
+        // Do not clear inventory queries or reload: open count drafts are unrelated.
+        setRenaming(false);
+      },
+      onError: () => setRenameError('Could not rename this Yard. Your saved name is unchanged. Try again.'),
+      onSettled: () => { saveLock.current = false; },
+    };
+    if (activeId) renameWorkspace.mutate({ workspaceId: activeId, data: { name } }, callbacks);
+    else savePersonalName.mutate({ data: { name } }, callbacks);
+  };
+
   return <>
-    <label className="sr-only" htmlFor="select-active-workspace">Active yard workspace</label>
-    <select id="select-active-workspace" value={activeId ?? ''} onChange={event => switchWorkspace(event.target.value)}
-      className="max-w-[190px] rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-2 py-2 text-xs font-semibold text-[#35443b]"
-      data-testid="select-active-workspace">
-      <option value="">My private yard</option>
-      {(workspaces.data ?? []).map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-    </select>
-    <Button variant="outline" className="px-2 py-2 text-xs" onClick={() => { setNotice(''); setNoticeIsError(false); setManage(true); }} data-testid="button-manage-workspaces">Workspaces</Button>
-    {manage && <Modal title="Company workspaces" close={() => { if (!copyPrivateYard.isPending) setManage(false); }}>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button ref={yardTrigger} type="button" disabled={openingYardDialog} aria-busy={openingYardDialog} className="inline-flex min-h-11 max-w-[min(190px,calc(100vw-32px))] items-center gap-2 rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 text-xs font-semibold text-[#35443b]" aria-label={`Yard: ${selectedName}`} data-testid="button-yard-menu">
+          <span className="truncate">{selectedName}</span><ChevronDown size={15} className="shrink-0"/>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" collisionPadding={8} className="w-72 max-w-[calc(100vw-16px)]" data-testid="menu-yards"
+        onCloseAutoFocus={event => {
+          // Open only after the menu's focus scope has unmounted. Opening on
+          // item selection lets the exiting menu reclaim the dialog's focus.
+          const open = pendingYardDialog.current;
+          if (open) {
+            event.preventDefault();
+            pendingYardDialog.current = null;
+            open();
+            setOpeningYardDialog(false);
+          }
+        }}>
+        <DropdownMenuLabel>Yards · inventory context</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={activeId ?? ''} onValueChange={switchWorkspace}>
+          <DropdownMenuRadioItem value="" disabled={openingYardDialog} className="min-h-11" data-testid="yard-choice-personal"><span className="min-w-0 break-words [overflow-wrap:anywhere]">{personalName.data?.name ?? 'Company Yard'}<span className="block text-xs font-normal">Personal · private to you</span></span></DropdownMenuRadioItem>
+          {activeId && !active && <DropdownMenuRadioItem value={activeId} disabled className="min-h-11" data-testid={`yard-choice-${activeId}`}><span>{selectedName}<span className="block text-xs font-normal">Selected · shared inventory</span></span></DropdownMenuRadioItem>}
+          {(workspaces.data ?? []).map(workspace => <DropdownMenuRadioItem key={workspace.id} value={workspace.id} disabled={openingYardDialog} className="min-h-11" data-testid={`yard-choice-${workspace.id}`}><span className="min-w-0 break-words [overflow-wrap:anywhere]">{workspace.name}<span className="block text-xs font-normal">Shared · {workspace.role}</span></span></DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        {(workspaces.isError || personalName.isError) && <DropdownMenuItem className="min-h-11" data-testid="button-retry-yards" onSelect={() => { void workspaces.refetch(); void personalName.refetch(); }}>Yards unavailable · Retry</DropdownMenuItem>}
+        <DropdownMenuSeparator/>
+        <DropdownMenuItem disabled={openingYardDialog} className="min-h-11" onSelect={() => openYardDialog(() => { setNotice(''); setCreateOnly(true); setManage(true); })} data-testid="button-new-yard">Create new Yard</DropdownMenuItem>
+        {canRename && <DropdownMenuItem disabled={openingYardDialog} className="min-h-11" onSelect={() => openYardDialog(() => { setRenameName(selectedName); setRenameError(''); setRenaming(true); })} data-testid="button-rename-yard">Rename Yard</DropdownMenuItem>}
+        <DropdownMenuItem disabled={openingYardDialog} className="min-h-11" onSelect={() => openYardDialog(() => { setNotice(''); setCreateOnly(false); setManage(true); })} data-testid="button-yard-settings">Yard settings</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    {renaming && <Modal title="Rename Yard" close={() => { if (!saveLock.current) setRenaming(false); }} focusOnOpen>
+      <form onSubmit={saveName} className="space-y-4">
+        <p className="text-sm text-[#69736d]">{activeId ? 'This name is shared with all Yard members.' : 'This Yard is private to you, even when named Company Yard.'} Renaming does not move inventory or change access.</p>
+        <label className="block text-sm font-bold">Yard name<input autoFocus value={renameName} disabled={savingName} onChange={event => setRenameName(event.target.value)} maxLength={120} className="form-field mt-2" data-testid="input-rename-yard"/></label>
+        {renameError && <p role="alert" className="text-sm text-[#9b3d33]">{renameError}</p>}
+        <div className="flex flex-wrap gap-2"><Button type="submit" disabled={savingName || !renameName.trim() || renameName.trim().length > 120} data-testid="button-save-yard-name">{savingName ? 'Saving…' : 'Save'}</Button><Button type="button" variant="outline" disabled={savingName} onClick={() => setRenaming(false)}>Cancel</Button></div>
+      </form>
+    </Modal>}
+    {manage && <Modal title={createOnly ? 'Create new Yard' : 'Yard settings'} close={() => { if (!copyPrivateYard.isPending && !createLock.current) setManage(false); }} focusOnOpen>
       <div className="space-y-5">
         <form className="space-y-2 border-b border-[#e4e1d8] pb-5" onSubmit={createWorkspace}>
-          <p className="text-sm font-bold">Create a company workspace</p>
-          <label className="sr-only" htmlFor="input-workspace-name">Workspace name</label>
-          <input id="input-workspace-name" value={workspaceName} onChange={event => setWorkspaceName(event.target.value)} maxLength={120} placeholder="Company or yard name" className="form-field" data-testid="input-workspace-name"/>
-          <Button type="submit" disabled={create.isPending || !workspaceName.trim()} className="bg-[#315e45] text-white" data-testid="button-create-workspace">{create.isPending ? 'Creating…' : 'Create workspace'}</Button>
+          <p className="text-sm font-bold">Create new Yard</p>
+          <p className="text-xs text-[#69736d]">Creates a separate shared Yard. Your personal Yard stays private and unchanged.</p>
+          <label className="sr-only" htmlFor="input-workspace-name">Yard name</label>
+          <input id="input-workspace-name" autoFocus={createOnly} disabled={create.isPending} value={workspaceName} onChange={event => setWorkspaceName(event.target.value)} maxLength={120} placeholder="Company or Yard name" className="form-field" data-testid="input-workspace-name"/>
+          <Button type="submit" disabled={create.isPending || !workspaceName.trim()} className="bg-[#315e45] text-white" data-testid="button-create-workspace">{create.isPending ? 'Creating…' : 'Create new Yard'}</Button>
+          <Button type="button" variant="outline" disabled={create.isPending} onClick={() => setManage(false)}>Cancel</Button>
         </form>
-        {active && <>
+        {!createOnly && active && <>
           <section>
             <div className="flex items-center justify-between gap-3">
               <div><p className="font-bold">{active.name}</p><p className="text-xs text-[#68736c]">{active.role} · {active.memberCount} members</p></div>
@@ -532,7 +632,7 @@ function WorkspaceSwitcher() {
           {active.role === 'owner' && <section className="space-y-3 border-t border-[#e4e1d8] pt-4">
             <div>
               <p className="text-sm font-bold">Copy your private yard</p>
-              <p className="mt-1 text-xs leading-5 text-[#69736d]">Copying brings your catalog, saved count sessions, count lines, and protected photos into this company workspace. It does not move or change your private yard. This source can be copied here once; matching vendor/SKU items stop the copy rather than being overwritten.</p>
+              <p className="mt-1 text-xs leading-5 text-[#69736d]">Copying brings your catalog, saved count sessions, count lines, and protected photos into this shared Yard. It does not move or change your private Yard. This source can be copied here once; matching vendor/SKU items stop the copy rather than being overwritten.</p>
             </div>
             {privateCopy.isLoading ? <p className="text-sm text-[#69736d]">Checking your private yard…</p> : privateCopy.isError ? <p className="text-sm text-[#9b3d33]" role="alert">Your private yard copy status could not be loaded.</p> : privateCopy.data?.imported ? <p className="rounded-lg bg-[#e8eee5] px-3 py-2 text-sm text-[#315e45]" role="status">This private yard was already copied here: {privateCopy.data.items} items, {privateCopy.data.sessions} sessions, {privateCopy.data.countLines} count lines, and {privateCopy.data.photos} photos. Your private source remains intact.</p> : privateCopy.data ? <>
               <p className="text-xs text-[#69736d]">Ready to copy: {privateCopy.data.items} items · {privateCopy.data.sessions} sessions · {privateCopy.data.countLines} count lines · {privateCopy.data.photos} photos</p>
@@ -549,7 +649,7 @@ function WorkspaceSwitcher() {
               <Button type="submit" disabled={createInvitation.isPending || !inviteEmail.trim()} className="bg-[#315e45] text-white" data-testid="button-invite-workspace-member">{createInvitation.isPending ? 'Sending…' : 'Send invitation'}</Button>
             </form>
             <section className="border-t border-[#e4e1d8] pt-4">
-              <p className="mb-2 text-sm font-bold">Workspace invitations</p>
+              <p className="mb-2 text-sm font-bold">Yard invitations</p>
               {workspaceInvitations.isLoading ? <p className="text-sm text-[#69736d]">Loading invitations…</p> : workspaceInvitations.isError ? <p className="text-sm text-[#9b3d33]">Invitations could not be loaded.</p> :
                 (workspaceInvitations.data?.length ?? 0) === 0 ? <p className="text-sm text-[#69736d]">No invitations have been sent.</p> :
                   <ul className="max-h-44 space-y-2 overflow-y-auto">{workspaceInvitations.data?.map(invitation => <li key={invitation.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#f0efe8] px-3 py-2 text-xs">
@@ -562,7 +662,7 @@ function WorkspaceSwitcher() {
             </section>
           </>}
           <section className="border-t border-[#e4e1d8] pt-4">
-            <p className="mb-2 text-sm font-bold">Workspace members</p>
+            <p className="mb-2 text-sm font-bold">Yard members</p>
             {members.isLoading ? <p className="text-sm text-[#69736d]">Loading members…</p> : members.isError ? <p className="text-sm text-[#9b3d33]">Members could not be loaded.</p> :
               <ul className="max-h-44 space-y-2 overflow-y-auto">{(members.data ?? []).map(member => <li key={member.userId} className="flex items-center justify-between gap-2 rounded-lg bg-[#f0efe8] px-3 py-2 text-xs">
                 <span className="min-w-0 break-all">{member.userId}<span className="ml-2 text-[#69736d]">({member.role})</span></span>
@@ -581,7 +681,7 @@ function WorkspaceSwitcher() {
               </li>)}</ul>}
         </section>
         {notice && <p role={noticeIsError ? 'alert' : 'status'} className={cx('text-sm', noticeIsError ? 'text-[#9b3d33]' : 'text-[#315e45]')}>{notice}</p>}
-        {!active && (workspaces.data?.length ?? 0) > 0 && <p className="text-sm text-[#69736d]">Select a company workspace in the header to manage its members.</p>}
+        {!active && (workspaces.data?.length ?? 0) > 0 && <p className="text-sm text-[#69736d]">Select a shared Yard in the header to manage its members.</p>}
       </div>
     </Modal>}
   </>;
@@ -632,11 +732,11 @@ function SessionsPage() {
   };
   const active = (list.data ?? []).filter(s => s.status === 'in_progress');
   const complete = (list.data ?? []).filter(s => s.status === 'completed');
-  return <Shell eyebrow="Count workspace" title="Saved sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={openDialog} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
+  return <Shell eyebrow="Yard counts" title="Saved sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={openDialog} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
     {summary.isLoading ? <div className="grid gap-3 sm:grid-cols-3"><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
       summary.isError ? <ErrorState message="Yard summary is temporarily unavailable." retry={() => summary.refetch()}/> : <div className="grid gap-3 sm:grid-cols-3"><Metric label="Catalog items" value={fmt(summary.data?.catalogItemCount ?? 0)} icon={Package}/><Metric label="Sessions in progress" value={fmt(summary.data?.activeSessionCount ?? 0)} icon={Clock3}/><Metric label="Pieces counted" value={fmt(summary.data?.totalPieces ?? 0)} icon={Check} accent/></div>}
     <section className="mt-8">
-      <PageHeading detail="Counts are saved to the selected yard workspace. Open a session to continue where you left off.">In progress <span className="mono ml-2 text-sm text-[#8a918a]">{active.length}</span></PageHeading>
+      <PageHeading detail="Counts are saved to the selected Yard. Open a session to continue where you left off.">In progress <span className="mono ml-2 text-sm text-[#8a918a]">{active.length}</span></PageHeading>
       {list.isLoading ? <SessionSkeleton/> : list.isError ? <ErrorState message="Your saved sessions could not be reached." retry={() => list.refetch()}/> : active.length === 0 ? <EmptySessions onCreate={openDialog}/> :
         <div className="space-y-3">{active.map(s => <SessionRow key={s.id} session={s}/>)}</div>}
     </section>
@@ -810,10 +910,14 @@ function CatalogEmpty({ onAdd }: { onAdd: () => void }) {
   </div>;
 }
 
-function Modal({ title, children, close, wide = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean }) {
+function Modal({ title, children, close, wide = false, focusOnOpen = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean; focusOnOpen?: boolean }) {
+  const dialogElement = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focusOnOpen && !dialogElement.current?.contains(document.activeElement)) dialogElement.current?.focus({ preventScroll: true });
+  }, [focusOnOpen]);
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [close]);
   return createPortal(<div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17211f]/55 p-0 sm:items-center sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="dialog-title" className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#d8d5ca] bg-[#fbfaf6] p-5 shadow-2xl sm:rounded-2xl sm:p-6', wide ? 'max-w-[720px]' : 'max-w-[480px')}>
+    <section ref={dialogElement} tabIndex={focusOnOpen ? -1 : undefined} role="dialog" aria-modal="true" aria-labelledby="dialog-title" className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#d8d5ca] bg-[#fbfaf6] p-5 shadow-2xl sm:rounded-2xl sm:p-6', wide ? 'max-w-[720px]' : 'max-w-[480px')}>
       <div className="mb-5 flex items-start justify-between gap-4"><h2 id="dialog-title" className="brand text-xl font-bold">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-1.5 text-[#69736d] hover:bg-[#eeede5]" data-testid="button-close-dialog"><X size={19}/></button></div>{children}
     </section>
   </div>, document.body);

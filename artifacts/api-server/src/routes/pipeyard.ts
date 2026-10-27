@@ -38,6 +38,8 @@ import {
   ListYardWorkspacesResponse,
   CreateYardWorkspaceBody,
   CreateYardWorkspaceResponse,
+  SavePersonalYardNameBody,
+  RenameYardWorkspaceBody,
   ListYardWorkspaceMembersResponse,
   GetYardWorkspacePrivateCopyParams,
   GetYardWorkspacePrivateCopyResponse,
@@ -60,6 +62,7 @@ import {
   imageUploadsTable,
   yardItemsTable,
   yardWorkspacesTable,
+  yardPersonalPreferencesTable,
   yardWorkspaceMembersTable,
   yardWorkspacePrivateImportsTable,
   yardWorkspaceInvitationsTable,
@@ -132,7 +135,7 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
   const workspaceId = req.get("x-workspace-id") ?? queryWorkspaceId;
   if (!workspaceId) return { userId, workspaceId: null };
   if (!UUID_PATTERN.test(workspaceId)) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return null;
   }
   const [membership] = await db
@@ -146,7 +149,7 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
     )
     .limit(1);
   if (!membership) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return null;
   }
   return { userId, workspaceId };
@@ -427,6 +430,64 @@ async function getVerifiedEmails(userId: string): Promise<string[]> {
   return getVerifiedInvitationEmails(user.emailAddresses);
 }
 
+router.get("/yard/personal-name", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const [preference] = await db.select({ name: yardPersonalPreferencesTable.name })
+    .from(yardPersonalPreferencesTable).where(eq(yardPersonalPreferencesTable.userId, userId)).limit(1);
+  res.json({ name: preference?.name ?? "Company Yard" });
+});
+
+router.put("/yard/personal-name", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const parsed = SavePersonalYardNameBody.safeParse(
+    { ...req.body, name: typeof req.body?.name === "string" ? req.body.name.trim() : req.body?.name },
+  );
+  if (!parsed.success) {
+    res.status(400).json({ error: "Yard name must be between 1 and 120 characters" });
+    return;
+  }
+  await db.insert(yardPersonalPreferencesTable).values({ userId, name: parsed.data.name })
+    .onConflictDoUpdate({ target: yardPersonalPreferencesTable.userId, set: { name: parsed.data.name } });
+  res.json(parsed.data);
+});
+
+router.patch("/yard/workspaces/:workspaceId", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const workspaceId = workspaceParam(req);
+  if (!UUID_PATTERN.test(workspaceId)) {
+    res.status(404).json({ error: "Yard not found" });
+    return;
+  }
+  const parsed = RenameYardWorkspaceBody.safeParse(
+    { ...req.body, name: typeof req.body?.name === "string" ? req.body.name.trim() : req.body?.name },
+  );
+  if (!parsed.success) {
+    res.status(400).json({ error: "Yard name must be between 1 and 120 characters" });
+    return;
+  }
+  // Lock membership through the write so concurrent removal cannot authorize a
+  // rename after the caller has lost their shared Yard permissions.
+  const result = await db.transaction(async tx => {
+    const [member] = await tx.select({ role: yardWorkspaceMembersTable.role })
+      .from(yardWorkspaceMembersTable)
+      .where(and(eq(yardWorkspaceMembersTable.workspaceId, workspaceId), eq(yardWorkspaceMembersTable.userId, userId)))
+      .for("update").limit(1);
+    if (!member) return 404;
+    if (member.role !== "owner" && member.role !== "admin") return 403;
+    const [updated] = await tx.update(yardWorkspacesTable).set({ name: parsed.data.name })
+      .where(eq(yardWorkspacesTable.id, workspaceId)).returning({ name: yardWorkspacesTable.name });
+    return updated ?? 404;
+  });
+  if (typeof result === "number") {
+    res.status(result).json({ error: result === 404 ? "Yard not found" : "Only Yard owners and admins can rename this Yard" });
+    return;
+  }
+  res.json(result);
+});
+
 router.get("/yard/workspaces", async (req, res): Promise<void> => {
   const userId = requireUserId(req, res);
   if (!userId) return;
@@ -459,14 +520,14 @@ router.get("/yard/workspaces", async (req, res): Promise<void> => {
 router.post("/yard/workspaces", async (req, res): Promise<void> => {
   const userId = requireUserId(req, res);
   if (!userId) return;
-  const parsed = CreateYardWorkspaceBody.safeParse(req.body);
+  const parsed = CreateYardWorkspaceBody.safeParse({ ...req.body, name: typeof req.body?.name === "string" ? req.body.name.trim() : req.body?.name });
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.message });
+    res.status(400).json({ error: "Yard name must be between 1 and 120 characters" });
     return;
   }
   const name = parsed.data.name.trim();
   if (!name) {
-    res.status(400).json({ error: "Workspace name cannot be blank" });
+    res.status(400).json({ error: "Yard name cannot be blank" });
     return;
   }
   const workspace = await db.transaction(async (tx) => {
@@ -495,11 +556,11 @@ router.get("/yard/workspaces/:workspaceId/members", async (req, res): Promise<vo
   if (!userId) return;
   const workspaceId = workspaceParam(req);
   if (!UUID_PATTERN.test(workspaceId)) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return;
   }
   if (!workspaceId || !(await getWorkspaceRole(userId, workspaceId))) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return;
   }
   const members = await db
@@ -519,16 +580,16 @@ router.get("/yard/workspaces/:workspaceId/invitations", async (req, res): Promis
   if (!userId) return;
   const workspaceId = workspaceParam(req);
   if (!UUID_PATTERN.test(workspaceId)) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return;
   }
   const role = workspaceId ? await getWorkspaceRole(userId, workspaceId) : null;
   if (!role) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return;
   }
   if (role !== "owner" && role !== "admin") {
-    res.status(403).json({ error: "Workspace owner or admin access required" });
+    res.status(403).json({ error: "Yard owner or admin access required" });
     return;
   }
   const invitations = await db
@@ -554,16 +615,16 @@ router.post("/yard/workspaces/:workspaceId/invitations", async (req, res): Promi
   if (!userId) return;
   const workspaceId = workspaceParam(req);
   if (!UUID_PATTERN.test(workspaceId)) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return;
   }
   const role = await getWorkspaceRole(userId, workspaceId);
   if (!role) {
-    res.status(404).json({ error: "Workspace not found" });
+    res.status(404).json({ error: "Yard not found" });
     return;
   }
   if (role !== "owner" && role !== "admin") {
-    res.status(403).json({ error: "Workspace owner or admin access required" });
+    res.status(403).json({ error: "Yard owner or admin access required" });
     return;
   }
   const parsed = CreateYardWorkspaceInvitationBody.safeParse(req.body);
@@ -572,7 +633,7 @@ router.post("/yard/workspaces/:workspaceId/invitations", async (req, res): Promi
     return;
   }
   if (parsed.data.role === "admin" && role !== "owner") {
-    res.status(403).json({ error: "Only the workspace owner can assign admin access" });
+    res.status(403).json({ error: "Only the Yard owner can assign admin access" });
     return;
   }
   const email = normalizeInvitationEmail(parsed.data.email);
@@ -597,7 +658,7 @@ router.post("/yard/workspaces/:workspaceId/invitations", async (req, res): Promi
     : [];
   const existingMember = matchingMembers[0];
   if (existingMember) {
-    res.status(409).json({ error: "This email already belongs to a workspace member" });
+    res.status(409).json({ error: "This email already belongs to a Yard member" });
     return;
   }
   const [pendingInvitation] = await db
@@ -778,11 +839,11 @@ router.delete(
     }
     const role = await getWorkspaceRole(userId, workspaceId);
     if (!role) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
     if (role !== "owner" && role !== "admin") {
-      res.status(403).json({ error: "Workspace owner or admin access required" });
+      res.status(403).json({ error: "Yard owner or admin access required" });
       return;
     }
     const [invitation] = await db
@@ -805,7 +866,7 @@ router.delete(
       return;
     }
     if (role === "admin" && invitation.role !== "member") {
-      res.status(403).json({ error: "Only the workspace owner can revoke admin invitations" });
+      res.status(403).json({ error: "Only the Yard owner can revoke admin invitations" });
       return;
     }
     if (invitation.status !== "pending") {
@@ -843,23 +904,23 @@ router.delete(
     if (!actorId) return;
     const workspaceId = workspaceParam(req);
     if (!UUID_PATTERN.test(workspaceId)) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
     const rawTargetId = req.params.userId;
     const targetId = Array.isArray(rawTargetId) ? rawTargetId[0] ?? "" : rawTargetId ?? "";
     const actorRole = workspaceId ? await getWorkspaceRole(actorId, workspaceId) : null;
     if (!actorRole) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
     if (actorRole !== "owner" && actorRole !== "admin") {
-      res.status(403).json({ error: "Workspace owner or admin access required" });
+      res.status(403).json({ error: "Yard owner or admin access required" });
       return;
     }
     const targetRole = await getWorkspaceRole(targetId, workspaceId);
     if (!targetRole) {
-      res.status(404).json({ error: "Workspace member not found" });
+      res.status(404).json({ error: "Yard member not found" });
       return;
     }
     if (targetRole === "owner" || (actorRole === "admin" && targetRole !== "member")) {
@@ -890,11 +951,11 @@ router.get(
     }
     const role = await getWorkspaceRole(userId, params.data.workspaceId);
     if (!role) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
     if (role !== "owner") {
-      res.status(403).json({ error: "Only the workspace owner can copy a private yard" });
+      res.status(403).json({ error: "Only the Yard owner can copy a private Yard" });
       return;
     }
     const [existingImport] = await db
@@ -937,11 +998,11 @@ router.post(
     const workspaceId = params.data.workspaceId;
     const role = await getWorkspaceRole(userId, workspaceId);
     if (!role) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
     if (role !== "owner") {
-      res.status(403).json({ error: "Only the workspace owner can copy a private yard" });
+      res.status(403).json({ error: "Only the Yard owner can copy a private Yard" });
       return;
     }
 

@@ -2093,6 +2093,242 @@ export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getP
 
 
 
+export const getGetPersonalYardNameUrl = () => {
+
+
+
+
+  return `/api/yard/personal-name`
+}
+
+export const getPersonalYardName = async ( options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInput> => {
+
+  return customFetch<YardWorkspaceInput>(getGetPersonalYardNameUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPersonalYardNameQueryKey = () => {
+    return [
+    `/api/yard/personal-name`
+    ] as const;
+    }
+
+
+export const getGetPersonalYardNameQueryOptions = <TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPersonalYardNameQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPersonalYardName>>> = ({ signal }) => getPersonalYardName({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPersonalYardNameQueryResult = NonNullable<Awaited<ReturnType<typeof getPersonalYardName>>>
+export type GetPersonalYardNameQueryError = ErrorType<unknown>
+
+
+
+export function useGetPersonalYardName<TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPersonalYardNameQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSavePersonalYardNameUrl = () => {
+
+
+
+
+  return `/api/yard/personal-name`
+}
+
+export const savePersonalYardName = async (yardWorkspaceInput: YardWorkspaceInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInput> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardWorkspaceInput>(getSavePersonalYardNameUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardWorkspaceInput)
+  }
+);}
+
+
+
+
+
+export const getSavePersonalYardNameMutationKey = () => ['savePersonalYardName'] as const;
+
+export const getSavePersonalYardNameMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePersonalYardName>>, TError,SavePersonalYardNameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof savePersonalYardName>>, TError,SavePersonalYardNameMutationVariables, TContext> => {
+
+const mutationKey = getSavePersonalYardNameMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof savePersonalYardName>>, SavePersonalYardNameMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  savePersonalYardName(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SavePersonalYardNameMutationResult = NonNullable<Awaited<ReturnType<typeof savePersonalYardName>>>
+    export type SavePersonalYardNameMutationBody = BodyType<YardWorkspaceInput>
+    export type SavePersonalYardNameMutationError = ErrorType<unknown>
+    export type SavePersonalYardNameMutationVariables = {data: BodyType<YardWorkspaceInput>}
+
+    export const useSavePersonalYardName = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePersonalYardName>>, TError,SavePersonalYardNameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof savePersonalYardName>>,
+        TError,
+        SavePersonalYardNameMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSavePersonalYardNameMutationOptions(options));
+    }
+
+export const getRenameYardWorkspaceUrl = (workspaceId: string,) => {
+
+
+
+
+  return `/api/yard/workspaces/${workspaceId}`
+}
+
+export const renameYardWorkspace = async (workspaceId: string,
+    yardWorkspaceInput: YardWorkspaceInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInput> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardWorkspaceInput>(getRenameYardWorkspaceUrl(workspaceId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardWorkspaceInput)
+  }
+);}
+
+
+
+
+
+export const getRenameYardWorkspaceMutationKey = () => ['renameYardWorkspace'] as const;
+
+export const getRenameYardWorkspaceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameYardWorkspace>>, TError,RenameYardWorkspaceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renameYardWorkspace>>, TError,RenameYardWorkspaceMutationVariables, TContext> => {
+
+const mutationKey = getRenameYardWorkspaceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renameYardWorkspace>>, RenameYardWorkspaceMutationVariables> = (props) => {
+          const {workspaceId,data} = props ?? {};
+
+          return  renameYardWorkspace(workspaceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenameYardWorkspaceMutationResult = NonNullable<Awaited<ReturnType<typeof renameYardWorkspace>>>
+    export type RenameYardWorkspaceMutationBody = BodyType<YardWorkspaceInput>
+    export type RenameYardWorkspaceMutationError = ErrorType<unknown>
+    export type RenameYardWorkspaceMutationVariables = {workspaceId: string;data: BodyType<YardWorkspaceInput>}
+
+    export const useRenameYardWorkspace = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameYardWorkspace>>, TError,RenameYardWorkspaceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof renameYardWorkspace>>,
+        TError,
+        RenameYardWorkspaceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRenameYardWorkspaceMutationOptions(options));
+    }
+
 export const getListYardWorkspacesUrl = () => {
 
 

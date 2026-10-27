@@ -907,6 +907,53 @@ export const GetProtectedImageAssetHeader = zod.object({
 export const GetProtectedImageAssetResponse = zod.unknown()
 
 
+export const getPersonalYardNameResponseNameMax = 120;
+
+
+
+export const GetPersonalYardNameResponse = zod.object({
+  "name": zod.string().min(1).max(getPersonalYardNameResponseNameMax)
+})
+
+
+export const savePersonalYardNameBodyNameMax = 120;
+
+
+
+export const SavePersonalYardNameBody = zod.object({
+  "name": zod.string().min(1).max(savePersonalYardNameBodyNameMax)
+})
+
+export const savePersonalYardNameResponseNameMax = 120;
+
+
+
+export const SavePersonalYardNameResponse = zod.object({
+  "name": zod.string().min(1).max(savePersonalYardNameResponseNameMax)
+})
+
+
+export const RenameYardWorkspaceParams = zod.object({
+  "workspaceId": zod.coerce.string().uuid()
+})
+
+export const renameYardWorkspaceBodyNameMax = 120;
+
+
+
+export const RenameYardWorkspaceBody = zod.object({
+  "name": zod.string().min(1).max(renameYardWorkspaceBodyNameMax)
+})
+
+export const renameYardWorkspaceResponseNameMax = 120;
+
+
+
+export const RenameYardWorkspaceResponse = zod.object({
+  "name": zod.string().min(1).max(renameYardWorkspaceResponseNameMax)
+})
+
+
 /**
  * @summary List company workspaces the signed-in user belongs to
  */

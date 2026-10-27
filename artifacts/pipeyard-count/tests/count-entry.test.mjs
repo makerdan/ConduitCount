@@ -143,6 +143,8 @@ test("custom-item create failure keeps the form recoverable until a successful r
           await route.fulfill({ json: session });
         } else if (request.method() === "GET" && pathname === "/api/yard/items/supplied") {
           await route.fulfill({ json: [] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
+          await route.fulfill({ json: { name: "Company Yard" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/summary") {

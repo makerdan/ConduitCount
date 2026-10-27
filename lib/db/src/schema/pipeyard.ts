@@ -12,6 +12,12 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
+// Display preference only: a personal Yard still uses workspaceId = null.
+export const yardPersonalPreferencesTable = pgTable("yard_personal_preferences", {
+  userId: text("user_id").primaryKey(),
+  name: text("name").notNull(),
+});
+
 export const yardWorkspacesTable = pgTable(
   "yard_workspaces",
   {

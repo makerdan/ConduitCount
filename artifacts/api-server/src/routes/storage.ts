@@ -64,7 +64,7 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
   }
   if (workspaceId) {
     if (!UUID_PATTERN.test(workspaceId)) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
     const [membership] = await db
@@ -78,7 +78,7 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
       )
       .limit(1);
     if (!membership) {
-      res.status(404).json({ error: "Workspace not found" });
+      res.status(404).json({ error: "Yard not found" });
       return;
     }
   }

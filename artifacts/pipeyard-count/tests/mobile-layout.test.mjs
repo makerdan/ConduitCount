@@ -75,6 +75,7 @@ function analyticsData(days) {
 function responseFor(url) {
   const path = new URL(url).pathname;
   if (path === '/api/yard/me') return { role: currentAccessRole, userId: 'layout-admin' };
+  if (path === '/api/yard/personal-name') return { name: 'Company Yard' };
   if (path === '/api/yard/admin/analytics') {
     return analyticsData(Number(new URL(url).searchParams.get('days') || 30));
   }
@@ -223,7 +224,24 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await reachable(page, id('button-new-session'), { touch: true });
           await click(id('button-new-session'));
           await dialogChecks('button-create-session');
-          await click(id('button-manage-workspaces'));
+          assert.equal(await id('button-yard-menu').count(), 1);
+          assert.equal(await id('button-manage-workspaces').count(), 0);
+          await page.setViewportSize({ width, height: 320 });
+          await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+          await click(id('button-yard-menu'));
+          assert.equal(await id('yard-choice-layout-workspace').getAttribute('aria-checked'), 'true');
+          assert.equal(await id('yard-choice-personal').getAttribute('aria-checked'), 'false');
+          await noPageOverflow(page);
+          for (const action of ['button-new-yard', 'button-rename-yard', 'button-yard-settings']) {
+            await reachable(page, id(action), { touch: true });
+          }
+          await click(id('button-rename-yard'));
+          await id('input-rename-yard').fill('workspace '.repeat(12));
+          await noPageOverflow(page);
+          await reachable(page, id('button-save-yard-name'), { touch: true });
+          await click(page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }));
+          await click(id('button-yard-menu'));
+          await click(id('button-yard-settings'));
           await id('input-workspace-name').fill('Layout test yard');
           await dialogChecks('button-create-workspace');
           await page.setViewportSize({ width, height: 320 });
@@ -362,6 +380,8 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
               'help-topic-workspaces',
               'help-topic-export-guidance',
             ]) await id(topic).waitFor();
+            assert.match(await id('help-topic-workspaces').innerText(), /Switch Yards/);
+            assert.doesNotMatch(await page.locator('body').innerText(), /\bworkspaces?\b/i);
             const search = id('input-help-search');
             assert.equal(await search.getAttribute('aria-label'), 'Search help topics');
             const helpLayout = await page.evaluate(() => ({
@@ -401,6 +421,7 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             await id('status-analytics-error').waitFor();
             await id('button-retry-analytics').click();
             await id('metric-analytics-countSessionsCreated').waitFor();
+            assert.match(await id('metric-analytics-workspacesCreated').innerText(), /Yards created/i);
             assert.equal(await id('value-analytics-countSessionsCreated').innerText(), '143');
             await page.goto(`${origin}/help`, { waitUntil: 'domcontentloaded' });
             await page.getByRole('heading', { name: 'Help & workflow' }).waitFor();

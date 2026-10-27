@@ -29,7 +29,7 @@ function AdminGate({ children }: { children: ReactNode }) {
   const access = useGetPipeyardAccess();
   if (access.isLoading) return <div className="min-h-[100dvh] bg-[#f0efe8] p-6"><div className="mx-auto mt-20 max-w-xl animate-pulse rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-7"><div className="h-5 w-40 rounded bg-[#e2e0d7]"/><div className="mt-4 h-3 w-full rounded bg-[#e2e0d7]"/></div></div>;
   if (access.isError) return <AdminMessage title="Access could not be checked" text="The server did not confirm your Pipeyard access. Try again before continuing." action={<button className={`${button} bg-[#315e45] text-white`} onClick={() => access.refetch()} data-testid="button-retry-admin-access">Check access again</button>}/>;
-  if (access.data?.role !== 'admin') return <AdminMessage title="Administrator access required" text="This workspace is restricted to Pipeyard administrators. Your regular yard workspace remains available." action={<Link href="/sessions" className={`${button} bg-[#315e45] text-white`} data-testid="link-return-yard">Return to your yard</Link>}/>;
+  if (access.data?.role !== 'admin') return <AdminMessage title="Administrator access required" text="This administrator area is restricted to Pipeyard administrators. Your regular Yard remains available." action={<Link href="/sessions" className={`${button} bg-[#315e45] text-white`} data-testid="link-return-yard">Return to your Yard</Link>}/>;
   return <>{children}</>;
 }
 
@@ -51,7 +51,7 @@ export function AdminRouter() {
 }
 
 const analyticsMetrics = [
-  ['workspacesCreated', 'Workspaces created'],
+  ['workspacesCreated', 'Yards created'],
   ['invitationsCreated', 'Invitations created'],
   ['catalogItemsCreated', 'Catalog items created'],
   ['countSessionsCreated', 'Count sessions created'],
@@ -99,7 +99,7 @@ function AnalyticsContent() {
                 </li>;
               })}
             </ol>
-            <p className="mt-6 border-t border-[#e7e4dc] pt-4 text-xs leading-5 text-[#69736d]">Daily combined totals include workspaces, invitations, catalog items, and count sessions created.</p>
+            <p className="mt-6 border-t border-[#e7e4dc] pt-4 text-xs leading-5 text-[#69736d]">Daily combined totals include Yards, invitations, catalog items, and count sessions created.</p>
           </section>
         </>}
     </main>
@@ -121,7 +121,7 @@ function AdminFrame({ userId, selected, children, title }: { userId: string; sel
         <Link href={`/admin/${encodeURIComponent(userId)}/catalog`} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold ${selected === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5'}`} data-testid="nav-admin-catalog"><Package size={17}/>Catalog</Link>
         <Link href={`/admin/${encodeURIComponent(userId)}/sessions`} className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold ${selected === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5'}`} data-testid="nav-admin-sessions"><ClipboardList size={17}/>Count sessions</Link>
       </nav>
-      <div className="mt-auto border-t border-white/10 pt-4"><Link href="/admin" className="inline-flex items-center gap-2 px-3 py-2 text-sm text-[#c4cec6] hover:text-white" data-testid="link-change-account"><ArrowLeft size={15}/>Choose another account</Link><Link href="/sessions" className="mt-2 block px-3 py-2 text-xs text-[#9eaaa1] hover:text-white" data-testid="link-self-service">Open personal workspace</Link></div>
+      <div className="mt-auto border-t border-white/10 pt-4"><Link href="/admin" className="inline-flex items-center gap-2 px-3 py-2 text-sm text-[#c4cec6] hover:text-white" data-testid="link-change-account"><ArrowLeft size={15}/>Choose another account</Link><Link href="/sessions" className="mt-2 block px-3 py-2 text-xs text-[#9eaaa1] hover:text-white" data-testid="link-self-service">Open personal Yard</Link></div>
     </aside>
     <div className="md:pl-[242px]"><header className="sticky top-0 z-10 border-b border-[#dcd9ce] bg-[#f8f7f1]/95 backdrop-blur"><div className="flex min-h-[74px] items-center justify-between gap-3 px-4 sm:px-7"><div><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">Administrator workbench · {profile.data?.email ?? 'Account context loading'}</p><h1 className="brand text-xl font-bold sm:text-2xl">{title}</h1></div>{profile.data && <span className="hidden rounded-full border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-1.5 text-xs font-semibold text-[#53645a] sm:inline-flex"><UserRound size={14} className="mr-1.5"/>{profile.data.name || profile.data.userId}</span>}</div><nav className="flex gap-2 overflow-x-auto px-4 pb-3 md:hidden" aria-label="Admin navigation"><Link href={`/admin/${encodeURIComponent(userId)}/catalog`} className="rounded-lg border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-2 text-xs font-bold" data-testid="mobile-nav-admin-catalog">Catalog</Link><Link href={`/admin/${encodeURIComponent(userId)}/sessions`} className="rounded-lg border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-2 text-xs font-bold" data-testid="mobile-nav-admin-sessions">Count sessions</Link><Link href="/admin" className="rounded-lg border border-[#d8d5ca] px-3 py-2 text-xs font-bold text-[#526459]" data-testid="mobile-nav-admin-accounts">Choose account</Link></nav></header>
       <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-7 sm:py-8">{profile.isError ? <p className="mb-4 rounded-lg border border-[#d9b8ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#7d352d]" role="alert" data-testid="status-account-context-error">Account details could not be loaded. The server still enforces access to every operation.</p> : null}{children}</main>
@@ -135,7 +135,7 @@ function AdminAccounts({ onSelect }: { onSelect: (account: PipeyardAccount) => v
   const searchParams = { query: query.trim() || '  ' };
   const results = useSearchPipeyardUsers(searchParams, { query: { enabled, queryKey: getSearchPipeyardUsersQueryKey(searchParams) } });
   return <div className="min-h-[100dvh] bg-[#f0efe8] text-[#26332f]">
-      <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-3 bg-[#202f2d] px-5 sm:px-9"><Link href="/" className="brand text-xl font-bold text-[#f7f2e7]" data-testid="link-admin-brand">pipeyard<span className="text-[#e4ae58]">.</span><span className="mono ml-3 text-[10px] font-normal uppercase tracking-[.15em] text-[#a6b2aa]">admin</span></Link><nav className="flex flex-wrap gap-2"><Link href="/admin/analytics" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/20 px-3 text-sm font-semibold text-[#d0d8d1] hover:bg-white/10" data-testid="link-admin-analytics"><BarChart3 size={16}/>Global activity</Link><Link href="/sessions" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#d0d8d1] hover:text-white" data-testid="link-exit-admin">Personal workspace</Link></nav></header>
+      <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-3 bg-[#202f2d] px-5 sm:px-9"><Link href="/" className="brand text-xl font-bold text-[#f7f2e7]" data-testid="link-admin-brand">pipeyard<span className="text-[#e4ae58]">.</span><span className="mono ml-3 text-[10px] font-normal uppercase tracking-[.15em] text-[#a6b2aa]">admin</span></Link><nav className="flex flex-wrap gap-2"><Link href="/admin/analytics" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/20 px-3 text-sm font-semibold text-[#d0d8d1] hover:bg-white/10" data-testid="link-admin-analytics"><BarChart3 size={16}/>Global activity</Link><Link href="/sessions" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#d0d8d1] hover:text-white" data-testid="link-exit-admin">Personal Yard</Link></nav></header>
     <main className="yard-grid min-h-[calc(100dvh-76px)] px-4 py-10 sm:px-8 sm:py-16"><div className="mx-auto max-w-[960px]">
       <div className="mb-9 max-w-2xl"><p className="mono text-xs uppercase tracking-[.17em] text-[#55705e]">Verified role · administrator</p><h1 className="brand mt-3 text-4xl font-bold leading-tight sm:text-5xl">Choose a yard.</h1><p className="mt-4 max-w-xl text-base leading-7 text-[#68736c]">Search server-managed Pipeyard accounts, then inspect one customer’s catalog or count history. Every change is scoped to the selected account.</p></div>
       <section className="overflow-hidden rounded-2xl border border-[#d9d6cc] bg-[#fbfaf6] shadow-sm">

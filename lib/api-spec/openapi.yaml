@@ -514,6 +514,50 @@ paths:
             image/*: {}
         "404":
           description: Image not found
+  /yard/personal-name:
+    get:
+      operationId: getPersonalYardName
+      tags: [pipeyard]
+      responses:
+        "200":
+          description: Signed-in user's private Yard display name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
+    put:
+      operationId: savePersonalYardName
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
+      responses:
+        "200":
+          description: Saved private Yard display name
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
+  /yard/workspaces/{workspaceId}:
+    parameters:
+      - name: workspaceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: renameYardWorkspace
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
+      responses:
+        "200":
+          description: Saved shared Yard name; requires owner or admin membership
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
   /yard/workspaces:
     get:
       operationId: listYardWorkspaces

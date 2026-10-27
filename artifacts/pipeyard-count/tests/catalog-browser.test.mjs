@@ -61,6 +61,7 @@ function responseFor(request) {
     case '/api/yard/me': return { role: 'member', userId: 'catalog-fixture' };
     case '/api/yard/items': return items;
     case '/api/yard/workspaces': return [];
+    case '/api/yard/personal-name': return { name: 'Company Yard' };
     default: throw new Error(`Unexpected catalog fixture request: ${pathname}`);
   }
 }
