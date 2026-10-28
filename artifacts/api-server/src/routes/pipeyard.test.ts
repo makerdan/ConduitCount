@@ -754,8 +754,14 @@ test("personal count settings persist per authenticated user and ignore cross-us
     });
     const address = server.address();
     assert.ok(address && typeof address !== "string");
-    const request = async (user: "user-a" | "user-b" | null, method: string, body?: unknown, query = "") => {
-      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard/personal-settings${query}`, {
+    const request = async (
+      user: "user-a" | "user-b" | null,
+      method: string,
+      body?: unknown,
+      query = "",
+      path: "personal-settings" | "personal-name" = "personal-settings",
+    ) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard/${path}${query}`, {
         method,
         headers: {
           "content-type": "application/json",
@@ -786,6 +792,39 @@ test("personal count settings persist per authenticated user and ignore cross-us
       assert.deepEqual((await request("user-b", "GET")).body, { defaultCountMethod: "primary_only" });
       assert.equal((await request("user-a", "PUT", { defaultCountMethod: "unsupported" })).status, 400);
       assert.deepEqual((await request("user-b", "GET")).body, { defaultCountMethod: "primary_only" });
+    });
+    await t.test("saving the default counting method preserves custom Yard names and other users' preferences", async () => {
+      const names = { "user-a": "North Storage Yard", "user-b": "South Receiving Yard" } as const;
+      for (const user of ["user-a", "user-b"] as const) {
+        assert.deepEqual(await request(user, "PUT", { name: names[user] }, "", "personal-name"), {
+          status: 200,
+          body: { name: names[user] },
+        });
+      }
+      assert.deepEqual(await request("user-a", "PUT", { defaultCountMethod: "areas_first" }), {
+        status: 200,
+        body: { defaultCountMethod: "areas_first" },
+      });
+      assert.deepEqual(await request("user-b", "PUT", { defaultCountMethod: "areas_first" }), {
+        status: 200,
+        body: { defaultCountMethod: "areas_first" },
+      });
+
+      assert.deepEqual(await request("user-a", "PUT", { defaultCountMethod: "primary_only" }), {
+        status: 200,
+        body: { defaultCountMethod: "primary_only" },
+      });
+
+      for (const user of ["user-a", "user-b"] as const) {
+        assert.deepEqual(await request(user, "GET", undefined, "", "personal-name"), {
+          status: 200,
+          body: { name: names[user] },
+        });
+        assert.deepEqual(await request(user, "GET"), {
+          status: 200,
+          body: { defaultCountMethod: user === "user-a" ? "primary_only" : "areas_first" },
+        });
+      }
     });
     await t.test("unauthenticated callers cannot read or write preferences", async () => {
       assert.equal((await request(null, "GET")).status, 401);
