@@ -48,7 +48,6 @@ const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
 const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
-const sessionStatusRow = sessionPage.match(/<div className="mb-5 flex flex-wrap items-center justify-between[\s\S]*?<\/div>\s*<button onClick=\{\(\) => setCalculator/)?.[0];
 
 test("a second tab cannot retarget a dirty count; keep, review and discard are recoverable", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, second, origin, select, requests, errors }) => {
@@ -269,6 +268,8 @@ test("custom-item create failure keeps the form recoverable until a successful r
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
           await route.fulfill({ json: { name: "Company Yard" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/personal-settings") {
+          await route.fulfill({ json: { defaultCountMethod: "primary_only" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
@@ -532,8 +533,12 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
           await route.fulfill({ json: items });
         } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}`) {
           await route.fulfill({ json: session });
+        } else if (request.method() === "GET" && pathname === "/api/yard/sessions") {
+          await route.fulfill({ json: [session] });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
           await route.fulfill({ json: { name: "Company Yard" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/personal-settings") {
+          await route.fulfill({ json: { defaultCountMethod: "primary_only" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
@@ -552,6 +557,7 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
       await page.getByRole("heading", { name: session.title, exact: true }).waitFor();
       const chooser = page.getByLabel("Choose a catalog item", { exact: true });
       const areas = page.locator('[aria-label="Location totals"]');
+      const countingMethod = page.locator('[aria-label="Counting method"]');
       const disclosure = page.getByTestId("session-items-disclosure");
       const summary = disclosure.locator("summary");
       const itemProgress = page.getByTestId("session-item-progress");
@@ -569,7 +575,9 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
       assert.equal(await chooser.evaluate(element => {
         const chooserSection = element.closest(".relative.mb-5");
         return chooserSection?.nextElementSibling?.getAttribute("aria-label");
-      }), "Location totals", "Count Areas immediately follows the catalog chooser");
+      }), "Counting method", "Choose how to count follows the catalog chooser");
+      assert.equal(await countingMethod.evaluate(element => element.nextElementSibling?.getAttribute("aria-label")),
+        "Location totals", "Count areas immediately follows Choose how to count");
       assert.equal(await disclosure.evaluate(element => {
         const actions = document.querySelector('[aria-label="Session actions"]');
         return Boolean(actions && (actions.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -577,10 +585,42 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
 
       for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
         await page.setViewportSize(viewport);
+        await page.evaluate(() => window.scrollTo(0, 0));
         assert.equal(await chooser.isVisible(), true, "the catalog chooser remains visible at each viewport");
         assert.equal(await areas.isVisible(), true, "Count Areas remains visible at each viewport");
         assert.equal(await chooser.evaluate(element => element.getBoundingClientRect().width > 0), true);
         assert.equal(await areas.evaluate(element => element.getBoundingClientRect().width > 0), true);
+        assert.equal(await page.getByTestId("session-header-status").innerText(), "In progress");
+        const startedDate = await page.evaluate(value => new Date(value).toLocaleDateString(undefined, {
+          month: "short", day: "numeric", year: "numeric",
+        }), session.countDate);
+        const savedDate = await page.evaluate(value => new Date(value).toLocaleDateString(undefined, {
+          month: "short", day: "numeric", year: "numeric",
+        }), session.updatedAt);
+        assert.equal(await page.getByTestId("session-header-count-started").innerText(), `Count Started: ${startedDate}`);
+        assert.equal(await page.getByTestId("session-header-last-saved").innerText(), `Last Saved: ${savedDate}`);
+
+        const backLink = page.getByRole("link", { name: "All sessions", exact: true });
+        const calculatorButton = page.getByRole("button", { name: "Calculator", exact: true });
+        assert.equal((await backLink.innerText()).trim(), "", "All sessions is icon-only");
+        assert.equal(await backLink.locator("svg").count(), 1, "All sessions uses its navigation icon");
+        assert.equal(await calculatorButton.locator("svg").count(), 1, "Calculator is an icon control with an accessible name");
+        assert.equal(await backLink.evaluate(element => {
+          const group = element.parentElement;
+          return group?.getAttribute("aria-label") === "Session controls" &&
+            element.getBoundingClientRect().left < group.querySelector('[data-testid="button-toggle-calculator"]').getBoundingClientRect().left;
+        }), true, "All sessions and Calculator are grouped together on the header's left side");
+        for (const control of [backLink, calculatorButton]) {
+          const box = await control.boundingBox();
+          assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width,
+            `Header control stays within the ${viewport.width}px viewport`);
+          assert.ok(box.height >= 44, "Header controls provide a touch-sized target");
+        }
+        await calculatorButton.click();
+        assert.equal(await calculatorButton.getAttribute("aria-expanded"), "true", "the header Calculator control opens the existing calculator");
+        await page.getByTestId("calculator-key-=").waitFor({ state: "visible" });
+        await calculatorButton.click();
+        assert.equal(await calculatorButton.getAttribute("aria-expanded"), "false", "the header Calculator control closes the calculator");
         assert.equal(await disclosure.evaluate(element => element.open), false, "the disclosure stays collapsed while resizing");
 
         await summary.focus();
@@ -646,6 +686,9 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
         assert.equal(await disclosure.evaluate(element => element.open), false, "the disclosure can be collapsed again from the keyboard");
       }
       assert.deepEqual(mutations, [], "section navigation and filters do not write count data");
+      await page.getByRole("link", { name: "All sessions", exact: true }).click();
+      await page.waitForURL(`${origin}/sessions`);
+      assert.equal(new URL(page.url()).pathname, "/sessions", "All sessions keeps its existing destination");
     } finally {
       await context.close();
       assert.deepEqual(pageErrors, [], "the real session page renders without uncaught browser errors");
@@ -766,11 +809,15 @@ test("session progress uses saved lines for the active location and distinguishe
   assert.match(sessionPage, /existing=\{existingLine\}/);
 });
 
-test("session status row identifies the count and last-saved dates", () => {
-  assert.ok(sessionStatusRow, "the count-session status row is present");
-  assert.match(sessionStatusRow, />Count Started: \{dateLabel\(detail\.data\.countDate\)\}<\/span>/);
-  assert.match(sessionStatusRow, />Last Saved: \{dateLabel\(detail\.data\.updatedAt\)\}<\/span>/);
-  assert.match(sessionStatusRow, /\{statusLabel\(detail\.data\.status\)\}/);
+test("session header exposes status, dates, icon-only navigation, and calculator", () => {
+  assert.match(sessionPage, /headerMeta=\{detail\.data && <div[^>]*data-testid="session-header-metadata"/);
+  assert.match(sessionPage, /data-testid="session-header-status"[^>]*>[\s\S]*?\{statusLabel\(detail\.data\.status\)\}/);
+  assert.match(sessionPage, /data-testid="session-header-count-started">Count Started: \{dateLabel\(detail\.data\.countDate\)\}<\/span>/);
+  assert.match(sessionPage, /data-testid="session-header-last-saved">Last Saved: \{dateLabel\(detail\.data\.updatedAt\)\}<\/span>/);
+  assert.match(sessionPage, /<Link href="\/sessions" aria-label="All sessions"[^>]*data-testid="link-back-sessions"><ArrowLeft/);
+  assert.match(sessionPage, /aria-label="Calculator"[^>]*aria-expanded=\{calculator\}[^>]*data-testid="button-toggle-calculator"/);
+  assert.doesNotMatch(sessionPage, /Count Started: \{dateLabel\(detail\.data\.countDate\)\}<\/span>[\s\S]*?data-testid="button-toggle-calculator"/,
+    "session metadata and calculator are no longer in the in-page action row");
 });
 
 test("session item cards show the SKU first with twice-sized bold text", () => {

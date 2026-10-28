@@ -303,6 +303,8 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await go('/sessions/mobile-session');
           await id('button-complete-session').waitFor();
           await noPageOverflow(page);
+          await reachable(page, id('link-back-sessions'), { touch: true });
+          await reachable(page, id('button-toggle-calculator'), { touch: true });
           await reachable(page, id('button-complete-session'), { touch: true });
           await click(id('button-export-menu'));
           for (const format of ['pdf', 'xlsx', 'ods']) await reachable(page, id(`button-export-${format}`), { touch: true });
