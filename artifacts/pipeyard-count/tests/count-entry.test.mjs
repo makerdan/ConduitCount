@@ -1024,3 +1024,188 @@ test("entry photos report upload progress and numeric inputs suppress browser sp
   assert.match(styles, /input\[type=number\]\s*\{\s*appearance:textfield;\s*-moz-appearance:textfield;/);
   assert.match(app, /text-\[1\.75rem\] font-bold/);
 });
+
+test("catalog update failure keeps edited fields available for an explicit retry", { timeout: 180_000 }, async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
+  const entry = `${root}tests/fixtures/mobile-entry.tsx`;
+  const itemId = "catalog-update-retry-item";
+  const originalItem = {
+    id: itemId,
+    vendor: "Original Supply",
+    sku: "ORIGINAL-10",
+    description: "Original conduit description",
+    expandedDescription: "Original fixture details",
+    unitLength: 10,
+    liftSizes: [40],
+    idNotes: "Original identification note",
+    images: [],
+    createdAt: "2026-10-24T12:00:00.000Z",
+    updatedAt: "2026-10-24T12:00:00.000Z",
+  };
+  const updatedItem = {
+    ...originalItem,
+    vendor: "Updated Supply",
+    sku: "UPDATED-42",
+    description: "Revised conduit description",
+    expandedDescription: "Revised fixture details",
+    unitLength: 16,
+    liftSizes: [25, 75],
+    idNotes: "Revised identification note",
+    updatedAt: "2026-10-25T12:00:00.000Z",
+  };
+  const values = {
+    vendor: updatedItem.vendor,
+    sku: updatedItem.sku,
+    description: updatedItem.description,
+    expandedDescription: updatedItem.expandedDescription,
+    liftSizes: "25, 75",
+    idNotes: updatedItem.idNotes,
+  };
+  const submittedPayload = {
+    vendor: values.vendor,
+    sku: values.sku,
+    description: values.description,
+    expandedDescription: values.expandedDescription,
+    unitLength: 16,
+    liftSizes: [25, 75],
+    idNotes: values.idNotes,
+    images: [],
+  };
+  const oldPort = process.env.PORT;
+  const oldBase = process.env.BASE_PATH;
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "pipeyard-catalog-update-retry-"));
+  process.env.PORT = "5001";
+  process.env.BASE_PATH = "/";
+  let vite;
+  let browser;
+  let updateAttempts = 0;
+  const submittedPayloads = [];
+  const fixtureErrors = [];
+  const server = createHttpServer(async (req, res) => {
+    if (req.url?.startsWith("/api/")) {
+      res.writeHead(500);
+      res.end("API requests must be handled by the controlled browser fixture");
+    } else if (req.headers.accept?.includes("text/html")) {
+      res.setHeader("Content-Type", "text/html");
+      res.end(await vite.transformIndexHtml(
+        req.url,
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>',
+      ));
+    } else {
+      vite.middlewares(req, res);
+    }
+  });
+
+  try {
+    vite = await createViteServer({
+      root,
+      cacheDir,
+      configFile: `${root}vite.config.ts`,
+      logLevel: "error",
+      resolve: {
+        alias: [
+          { find: /^@clerk\/react(?:\/internal)?$/, replacement: clerkFixture },
+          { find: "@", replacement: `${root}src` },
+        ],
+      },
+      server: { middlewareMode: { server }, hmr: { server } },
+      optimizeDeps: { entries: [entry] },
+      appType: "custom",
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (existsSync("/repl/tools/bin/chromium") ? "/repl/tools/bin/chromium" : undefined);
+    browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
+
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await context.addInitScript(() => localStorage.setItem("layout.signedIn", "yes"));
+    await page.route("**/api/**", async route => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      try {
+        if (request.method() === "GET" && pathname === "/api/yard/me") {
+          await route.fulfill({ json: { role: "member", userId: "catalog-update-retry-fixture" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/items") {
+          await route.fulfill({ json: updateAttempts > 1 ? [updatedItem] : [originalItem] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/items/supplied") {
+          await route.fulfill({ json: [] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
+          await route.fulfill({ json: { name: "Company Yard" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
+          await route.fulfill({ json: [] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
+          await route.fulfill({ json: { catalogItemCount: 1, activeSessionCount: 0, totalPieces: 0, totalLinearFeet: 0, latestSession: null } });
+        } else if (request.method() === "PATCH" && pathname === `/api/yard/items/${itemId}`) {
+          updateAttempts += 1;
+          submittedPayloads.push(request.postDataJSON());
+          if (updateAttempts === 1) {
+            await route.fulfill({ status: 500, json: { error: "Controlled update rejection" } });
+          } else {
+            await route.fulfill({ status: 200, json: updatedItem });
+          }
+        } else {
+          throw new Error(`Unexpected catalog update retry fixture request: ${request.method()} ${pathname}`);
+        }
+      } catch (error) {
+        fixtureErrors.push(error.message);
+        await route.fulfill({ status: 500, json: { error: error.message } });
+      }
+    });
+
+    try {
+      await page.goto(`${origin}/catalog`);
+      await page.getByRole("heading", { name: "Item catalog", exact: true }).waitFor();
+      await page.getByTestId(`button-edit-item-${itemId}`).click();
+
+      const form = page.getByRole("dialog", { name: "Edit catalog item", exact: true });
+      await form.waitFor({ state: "visible" });
+      await page.getByTestId("input-item-vendor").fill(values.vendor);
+      await page.getByTestId("input-item-sku").fill(values.sku);
+      await page.getByTestId("input-item-description").fill(values.description);
+      await page.getByTestId("input-item-expanded-description").fill(values.expandedDescription);
+      await page.getByTestId("select-item-length").selectOption("16");
+      await page.getByTestId("input-item-lift-sizes").fill(values.liftSizes);
+      await page.getByTestId("input-item-id-notes").fill(values.idNotes);
+
+      const save = page.getByTestId("button-save-item");
+      await save.click();
+      await form.getByRole("alert").getByText("Could not save this item. Please try again.", { exact: true }).waitFor();
+
+      assert.equal(await form.isVisible(), true, "the existing edit form remains open after the rejected update");
+      assert.equal(await page.getByTestId("input-item-vendor").inputValue(), values.vendor);
+      assert.equal(await page.getByTestId("input-item-sku").inputValue(), values.sku);
+      assert.equal(await page.getByTestId("input-item-description").inputValue(), values.description);
+      assert.equal(await page.getByTestId("input-item-expanded-description").inputValue(), values.expandedDescription);
+      assert.equal(await page.getByTestId("select-item-length").inputValue(), "16");
+      assert.equal(await page.getByTestId("input-item-lift-sizes").inputValue(), values.liftSizes);
+      assert.equal(await page.getByTestId("input-item-id-notes").inputValue(), values.idNotes);
+      assert.equal(await save.isEnabled(), true, "the explicit retry action remains available");
+      assert.equal(updateAttempts, 1, "the rejected update does not trigger an automatic retry");
+
+      await save.click();
+      await form.waitFor({ state: "hidden" });
+      await page.getByRole("status").getByText("Item details saved.", { exact: true }).waitFor();
+      assert.equal(updateAttempts, 2, "one explicit retry completed the update");
+      assert.deepEqual(submittedPayloads, [submittedPayload, submittedPayload]);
+    } finally {
+      await context.close();
+      assert.deepEqual(pageErrors, [], "the real application renders without uncaught browser errors");
+      assert.deepEqual(fixtureErrors, [], "all requests use the local controlled API fixture");
+    }
+  } finally {
+    await browser?.close();
+    await vite?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(cacheDir, { recursive: true, force: true });
+    if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
+    if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
+  }
+});
