@@ -109,7 +109,6 @@ import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUp
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const personalNameSaveTails = new Map<string, Promise<void>>();
 
 function currentUserId(req: Request) {
   return getAuth(req).userId ?? null;
@@ -160,23 +159,15 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
 }
 
 async function savePersonalNameInOrder(userId: string, name: string): Promise<void> {
-  const previous = personalNameSaveTails.get(userId) ?? Promise.resolve();
-  let release!: () => void;
-  const tail = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  personalNameSaveTails.set(userId, tail);
-
-  await previous;
-  try {
-    await db.insert(yardPersonalPreferencesTable).values({ userId, name })
+  // Admit saves at the shared database, before writing (including the first
+  // preference, when there is no row to lock yet). PostgreSQL queues contenders
+  // for this user across API processes. Use the same transaction connection for
+  // the lock and upsert; commit/rollback releases it even when a write fails.
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`yard-personal-name:${userId}`}, 0))`);
+    await tx.insert(yardPersonalPreferencesTable).values({ userId, name })
       .onConflictDoUpdate({ target: yardPersonalPreferencesTable.userId, set: { name } });
-  } finally {
-    release();
-    if (personalNameSaveTails.get(userId) === tail) {
-      personalNameSaveTails.delete(userId);
-    }
-  }
+  });
 }
 
 function itemScope(scope: DataScope) {

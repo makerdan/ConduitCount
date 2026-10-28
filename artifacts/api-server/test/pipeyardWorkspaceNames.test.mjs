@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import test from 'node:test';
+import { fork } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import test, { after } from 'node:test';
+
+after(async () => {
+  const { pool } = await import('@workspace/db');
+  await pool.end();
+});
 
 // Actual Express/Clerk handler and PostgreSQL persistence boundary. All rows are
 // uniquely scoped disposable fixtures, never existing account/catalog records.
@@ -13,17 +20,8 @@ test('authenticated Yard names persist without changing tenancy or inventory', {
   const actors = Object.fromEntries(['owner', 'admin', 'member', 'outsider'].map(role => [role, `${prefix}-${role}`]));
   const workspaceId = randomUUID(), itemId = randomUUID(), sessionId = randomUUID();
   let actor = actors.owner;
-  let expectedPersonalNameRequest = null;
-  let personalNameRequestSeenResolve = () => {};
   const app = express();
   app.use(express.json());
-  app.use((req, _res, next) => {
-    if (req.method === 'PUT' && req.path === '/api/yard/personal-name'
-      && req.body?.name === expectedPersonalNameRequest) {
-      personalNameRequestSeenResolve();
-    }
-    next();
-  });
   app.use((req, _res, next) => {
     req.auth = Object.assign(() => ({ userId: actor, tokenType: 'session_token' }),
       { [Symbol.for('@clerk/express.auth')]: true });
@@ -114,55 +112,6 @@ test('authenticated Yard names persist without changing tenancy or inventory', {
         { status: 200, body: { name: 'Outsider Yard' } });
       actor = actors.owner;
 
-      const olderName = 'Older owner choice';
-      const latestName = 'Latest owner choice';
-      let delayedQueryReachedResolve;
-      const delayedQueryReached = new Promise(resolve => { delayedQueryReachedResolve = resolve; });
-      let releaseDelayedQuery;
-      const delayedQueryGate = new Promise(resolve => { releaseDelayedQuery = resolve; });
-      const originalPoolQuery = pool.query;
-      let shouldDelayOlderQuery = true;
-      pool.query = function (...args) {
-        const queryText = typeof args[0] === 'string' ? args[0] : args[0]?.text;
-        const values = Array.isArray(args[1]) ? args[1] : args[0]?.values;
-        if (shouldDelayOlderQuery
-          && /yard_personal_preferences/i.test(queryText ?? '')
-          && values?.includes(olderName)) {
-          shouldDelayOlderQuery = false;
-          delayedQueryReachedResolve();
-          return delayedQueryGate.then(() => originalPoolQuery.apply(this, args));
-        }
-        return originalPoolQuery.apply(this, args);
-      };
-
-      let latestRequestArrivedResolve;
-      const latestRequestArrived = new Promise(resolve => { latestRequestArrivedResolve = resolve; });
-      expectedPersonalNameRequest = latestName;
-      personalNameRequestSeenResolve = latestRequestArrivedResolve;
-      try {
-        const olderSave = request('/personal-name', 'PUT', { name: olderName });
-        await delayedQueryReached;
-        const latestSave = request('/personal-name', 'PUT', { name: latestName });
-        await latestRequestArrived;
-        releaseDelayedQuery();
-
-        assert.deepEqual(await olderSave, { status: 200, body: { name: olderName } });
-        assert.deepEqual(await latestSave, { status: 200, body: { name: latestName } });
-        assert.equal((await request('/personal-name')).body.name, latestName,
-          'the most recently received save remains stored after the older write is released');
-        assert.equal((await pool.query(
-          'SELECT name FROM yard_personal_preferences WHERE user_id=$1', [actors.owner],
-        )).rows[0].name, latestName);
-        actor = actors.outsider;
-        assert.equal((await request('/personal-name')).body.name, 'Outsider Yard',
-          'another user keeps their own preference');
-        actor = actors.owner;
-      } finally {
-        releaseDelayedQuery();
-        pool.query = originalPoolQuery;
-        expectedPersonalNameRequest = null;
-      }
-
       assert.equal((await request(`/workspaces/${workspaceId}`, 'PATCH', { name: maxName })).status, 200);
       actor = null;
       assert.equal((await request('/personal-name')).status, 401);
@@ -174,6 +123,143 @@ test('authenticated Yard names persist without changing tenancy or inventory', {
     await new Promise(resolve => server.close(resolve));
     await pool.query('DELETE FROM yard_workspaces WHERE id=$1', [workspaceId]);
     await pool.query('DELETE FROM yard_personal_preferences WHERE user_id = ANY($1::text[])', [Object.values(actors)]);
-    await pool.end();
   }
+});
+
+function waitForMessage(child, type) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error(`Timed out waiting for ${type}`)), 10000);
+    const onMessage = message => {
+      if (message.type === type) finish(null, message);
+    };
+    const onExit = (code, signal) => finish(new Error(`Fixture exited: ${code ?? signal}`));
+    function finish(error, message) {
+      clearTimeout(timer);
+      child.off('message', onMessage);
+      child.off('exit', onExit);
+      child.off('error', finish);
+      if (error) reject(error);
+      else resolve(message);
+    }
+    child.on('message', onMessage);
+    child.once('exit', onExit);
+    child.once('error', finish);
+  });
+}
+
+async function startNameServer(t, applicationName) {
+  const env = { ...process.env, PGAPPNAME: applicationName };
+  delete env.NODE_TEST_CONTEXT;
+  const child = fork(new URL('./fixtures/personalNameServer.mjs', import.meta.url), [], {
+    execArgv: ['--import', 'tsx'], env, stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+  });
+  let stderr = '';
+  child.stderr.on('data', data => { stderr = (stderr + data).slice(-4000); });
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    const killTimer = setTimeout(() => child.kill('SIGKILL'), 3000);
+    try {
+      if (child.connected) child.send({ type: 'stop' });
+      else child.kill('SIGTERM');
+      await exited;
+    } finally {
+      clearTimeout(killTimer);
+    }
+  });
+  let ready;
+  try {
+    ready = await waitForMessage(child, 'ready');
+  } catch (error) {
+    throw new Error(`${error.message}\n${stderr}`);
+  }
+  return {
+    child,
+    async arm(type, name) {
+      const armed = waitForMessage(child, 'armed');
+      child.send({ type, name });
+      await armed;
+    },
+    async request(userId, name) {
+      const response = await fetch(`http://127.0.0.1:${ready.port}/api/yard/personal-name`, {
+        method: name === undefined ? 'GET' : 'PUT',
+        headers: { 'content-type': 'application/json', 'x-test-user': userId },
+        ...(name === undefined ? {} : { body: JSON.stringify({ name }) }),
+        signal: AbortSignal.timeout(20000),
+      });
+      return { status: response.status, body: await response.json() };
+    },
+  };
+}
+
+test('personal Yard saves are ordered across independent API processes', { timeout: 60000 }, async t => {
+  const { pool } = await import('@workspace/db');
+  const prefix = `yard-order-${randomUUID()}`;
+  const owner = `${prefix}-owner`, other = `${prefix}-other`;
+  const first = await startNameServer(t, `${prefix}-first`);
+  const second = await startNameServer(t, `${prefix}-second`);
+  assert.notEqual(first.child.pid, second.child.pid);
+  t.after(async () => {
+    await pool.query('DELETE FROM yard_personal_preferences WHERE user_id = ANY($1::text[])', [[owner, other]]);
+  });
+
+  for (const initialName of [null, 'Previously saved Yard']) {
+    await t.test(initialName ? 'existing preference' : 'first-ever preference', async () => {
+      await pool.query('DELETE FROM yard_personal_preferences WHERE user_id=$1', [owner]);
+      if (initialName) {
+        // The name lock must not overwrite this separately stored setting.
+        await pool.query(`INSERT INTO yard_personal_preferences(user_id,name,default_count_method)
+          VALUES($1,$2,'bundles')`, [owner, initialName]);
+      }
+      await first.arm('hold', 'Older choice');
+      const held = waitForMessage(first.child, 'write-held');
+      const olderSave = first.request(owner, 'Older choice');
+      // Attach handlers immediately so a failed assertion cannot leave an
+      // unobserved in-flight request rejection during teardown.
+      const pending = [olderSave];
+      olderSave.catch(() => {});
+      try {
+        await held;
+        const latestSave = second.request(owner, 'Newest choice');
+        latestSave.catch(() => {});
+        pending.push(latestSave);
+        const deadline = Date.now() + 8000;
+        let waiting = false;
+        do {
+          const result = await pool.query(`SELECT 1 FROM pg_stat_activity
+            WHERE application_name=$1 AND wait_event_type='Lock'
+            AND query LIKE '%pg_advisory_xact_lock%'`, [`${prefix}-second`]);
+          waiting = result.rowCount > 0;
+          if (!waiting) await delay(20);
+        } while (!waiting && Date.now() < deadline);
+        assert.equal(waiting, true, 'newer save waits at the shared database lock, not a process-local queue');
+
+        assert.deepEqual(await second.request(other, 'Other user Yard'),
+          { status: 200, body: { name: 'Other user Yard' } },
+          'another user saves successfully while the owner lock is held');
+        first.child.send({ type: 'release' });
+        assert.deepEqual(await olderSave, { status: 200, body: { name: 'Older choice' } });
+        assert.deepEqual(await latestSave, { status: 200, body: { name: 'Newest choice' } });
+        for (const server of [first, second]) {
+          assert.deepEqual(await server.request(owner), { status: 200, body: { name: 'Newest choice' } });
+          assert.deepEqual(await server.request(other), { status: 200, body: { name: 'Other user Yard' } });
+        }
+        const persisted = await pool.query('SELECT name,default_count_method FROM yard_personal_preferences WHERE user_id=$1', [owner]);
+        assert.deepEqual(persisted.rows, [{ name: 'Newest choice', default_count_method: initialName ? 'bundles' : null }]);
+      } finally {
+        first.child.send({ type: 'release' });
+        await Promise.allSettled(pending);
+      }
+    });
+  }
+
+  await t.test('failed write rolls back and releases the cross-process lock', async () => {
+    await first.arm('fail', 'Rejected choice');
+    assert.equal((await first.request(owner, 'Rejected choice')).status, 500);
+    assert.deepEqual(await second.request(owner), { status: 200, body: { name: 'Newest choice' } });
+    assert.deepEqual(await second.request(owner, 'Recovered choice'),
+      { status: 200, body: { name: 'Recovered choice' } });
+    assert.deepEqual(await first.request(owner), { status: 200, body: { name: 'Recovered choice' } });
+    assert.deepEqual(await first.request(other), { status: 200, body: { name: 'Other user Yard' } });
+  });
 });
