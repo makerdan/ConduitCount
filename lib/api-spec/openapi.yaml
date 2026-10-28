@@ -538,6 +538,38 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/YardWorkspaceInput" }
+  /yard/personal-settings:
+    get:
+      operationId: getPersonalSettings
+      tags: [pipeyard]
+      summary: Get the authenticated user's personal counting settings
+      responses:
+        "200":
+          description: Personal count preference; null means use the existing default
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalSettings" }
+        "401":
+          description: Authentication required
+    put:
+      operationId: savePersonalSettings
+      tags: [pipeyard]
+      summary: Save the authenticated user's personal counting settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonalSettingsInput" }
+      responses:
+        "200":
+          description: Saved personal count preference
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalSettings" }
+        "400":
+          description: Unsupported count method
+        "401":
+          description: Authentication required
   /yard/workspaces/{workspaceId}:
     parameters:
       - name: workspaceId
@@ -1087,6 +1119,16 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
+    PersonalSettings:
+      type: object
+      required: [defaultCountMethod]
+      properties:
+        defaultCountMethod: { type: [string, "null"], enum: [primary_only, areas_first, null] }
+    PersonalSettingsInput:
+      type: object
+      required: [defaultCountMethod]
+      properties:
+        defaultCountMethod: { type: string, enum: [primary_only, areas_first] }
     YardWorkspaceMember:
       type: object
       required: [userId, role, createdAt]

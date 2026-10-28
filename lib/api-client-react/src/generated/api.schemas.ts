@@ -499,6 +499,34 @@ export interface YardWorkspaceInput {
   name: string;
 }
 
+/**
+ * @nullable
+ */
+export type PersonalSettingsDefaultCountMethod = typeof PersonalSettingsDefaultCountMethod[keyof typeof PersonalSettingsDefaultCountMethod] | null;
+
+
+export const PersonalSettingsDefaultCountMethod = {
+  primary_only: 'primary_only',
+  areas_first: 'areas_first',
+} as const;
+
+export interface PersonalSettings {
+  /** @nullable */
+  defaultCountMethod: PersonalSettingsDefaultCountMethod;
+}
+
+export type PersonalSettingsInputDefaultCountMethod = typeof PersonalSettingsInputDefaultCountMethod[keyof typeof PersonalSettingsInputDefaultCountMethod];
+
+
+export const PersonalSettingsInputDefaultCountMethod = {
+  primary_only: 'primary_only',
+  areas_first: 'areas_first',
+} as const;
+
+export interface PersonalSettingsInput {
+  defaultCountMethod: PersonalSettingsInputDefaultCountMethod;
+}
+
 export type YardWorkspaceMemberRole = typeof YardWorkspaceMemberRole[keyof typeof YardWorkspaceMemberRole];
 
 

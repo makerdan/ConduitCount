@@ -1,14 +1,14 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
+import { ClerkProvider, SignIn, SignUp, UserProfile, useClerk, useUser } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Link, Redirect, Route, Router as WouterRouter, Switch, useLocation, useRoute } from 'wouter';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
-  LogOut, Menu, Minus, Package, Plus, Printer, RotateCcw, Save, Search, ShieldCheck,
+  LogOut, Menu, Minus, Package, Plus, Printer, RotateCcw, Save, Search, Settings as SettingsIcon, ShieldCheck,
   Trash2, X
 } from 'lucide-react';
 import {
@@ -28,7 +28,8 @@ import {
   useListYardWorkspaceMembers, useListYardWorkspaces, useRemoveYardWorkspaceMember,
   useRevokeYardWorkspaceInvitation,
   useGetPersonalYardName, getGetPersonalYardNameQueryKey,
-  useSavePersonalYardName, useRenameYardWorkspace
+  useSavePersonalYardName, useRenameYardWorkspace,
+  useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings
 } from '@workspace/api-client-react';
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -145,6 +146,7 @@ function ClerkRoutes() {
         <Route path="/sessions" component={ProtectedSessions}/>
         <Route path="/sessions/:sessionId" component={ProtectedSession}/>
         <Route path="/help" component={ProtectedHelp}/>
+        <Route path="/settings" component={ProtectedSettings}/>
         <Route path="/admin" component={ProtectedAdmin}/>
         <Route path="/admin/analytics" component={ProtectedAdminAnalytics}/>
         <Route path="/admin/:userId/catalog" component={ProtectedAdmin}/>
@@ -175,6 +177,7 @@ function ProtectedSession() { return <Protect><SessionPage/></Protect>; }
 function ProtectedAdmin() { return <Protect><AdminRouter/></Protect>; }
 function ProtectedAdminAnalytics() { return <Protect><AdminAnalyticsPage/></Protect>; }
 function ProtectedHelp() { return <Protect><HelpPage/></Protect>; }
+function ProtectedSettings() { return <Protect><PersonalSettingsPage/></Protect>; }
 
 function Welcome() {
   return <div className="viewport-fill bg-[#f1f0e9] text-[#26332f]">
@@ -218,11 +221,12 @@ function Shell({ children, title, eyebrow, actions }: { children: ReactNode; tit
   const { signOut } = useClerk();
   const [mobileNav, setMobileNav] = useState(false);
   const access = useGetPipeyardAccess();
-  const active = path.startsWith('/catalog') ? 'catalog' : path.startsWith('/sessions') ? 'sessions' : 'home';
+  const active = path.startsWith('/catalog') ? 'catalog' : path.startsWith('/sessions') ? 'sessions' : path.startsWith('/settings') ? 'settings' : 'home';
   const nav = <nav className="space-y-1">
     <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count sessions</Link>
     <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item catalog</Link>
     <Link href="/help" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-help"><CircleHelp size={17}/>Help & workflow</Link>
+    <Link href="/settings" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'settings' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-settings"><SettingsIcon size={17}/>Personal settings</Link>
     {access.data?.role === 'admin' && <Link href="/admin" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-admin-workbench"><ShieldCheck size={17}/>Admin workbench</Link>}
   </nav>;
   return <div className="viewport-fill bg-[#f0efe8] text-[#26332f]">
@@ -281,6 +285,104 @@ function HelpPage() {
         </aside>
       </div>
       <p className="mt-7 border-t border-[#d9d6cc] pt-4 text-xs leading-5 text-[#7b827b]" data-testid="text-help-revision">Help content revision {helpRevision}. Feedback and contact are not configured.</p>
+    </div>
+  </Shell>;
+}
+
+function PersonalSettingsPage() {
+  const { user } = useUser();
+  const client = useQueryClient();
+  const settings = useGetPersonalSettings({ query: { queryKey: getGetPersonalSettingsQueryKey() } });
+  const save = useSavePersonalSettings();
+  const [countMethod, setCountMethod] = useState<'primary_only' | 'areas_first'>('primary_only');
+  const [savedMethod, setSavedMethod] = useState<'primary_only' | 'areas_first'>('primary_only');
+  const [dirty, setDirty] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (settings.data && !dirty) {
+      const method = settings.data.defaultCountMethod ?? 'primary_only';
+      setCountMethod(method);
+      setSavedMethod(method);
+    }
+  }, [settings.data, dirty]);
+
+  const chooseMethod = (method: 'primary_only' | 'areas_first') => {
+    setCountMethod(method);
+    setDirty(method !== savedMethod);
+    setNotice('');
+    setSaveError('');
+  };
+  const saveSettings = () => {
+    setSaveError('');
+    setNotice('');
+    save.mutate({ data: { defaultCountMethod: countMethod } }, {
+      onSuccess: result => {
+        setCountMethod(result.defaultCountMethod ?? 'primary_only');
+        setSavedMethod(result.defaultCountMethod ?? 'primary_only');
+        setDirty(false);
+        setNotice('Your personal counting preference is saved.');
+        client.setQueryData(getGetPersonalSettingsQueryKey(), result);
+      },
+      onError: () => setSaveError('Your preference could not be saved. Check your connection and try again.'),
+    });
+  };
+
+  return <Shell eyebrow="Your account" title="Personal settings">
+    <div className="mx-auto max-w-[1000px] space-y-7">
+      <header>
+        <p className="mono text-xs uppercase tracking-[.16em] text-[#6c806f]">Private to your account</p>
+        <h2 className="brand mt-2 text-3xl font-bold sm:text-4xl">Settings that follow you.</h2>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-[#69736d]">Manage your account and choose the default counting method for new sessions. These settings do not change Yard names, membership, or shared inventory.</p>
+      </header>
+      <section className="rounded-2xl border border-[#dedbd1] bg-[#fbfaf6] p-5 sm:p-7" aria-labelledby="account-settings-title" data-testid="section-account-settings">
+        <div className="mb-5">
+          <p className="mono text-[10px] uppercase tracking-[.15em] text-[#71816f]">Account and security</p>
+          <h3 id="account-settings-title" className="brand mt-1 text-xl font-bold">Your account</h3>
+          <p className="mt-1 text-sm text-[#69736d]" data-testid="text-account-email">{user?.primaryEmailAddress?.emailAddress ?? 'Your sign-in email'}</p>
+          <p className="mt-2 text-sm leading-6 text-[#69736d]">Update your profile, email addresses, password, and security using Clerk’s secure account controls.</p>
+        </div>
+        <div className="overflow-hidden rounded-xl border border-[#e2dfd5] bg-white p-3 sm:p-5" data-testid="clerk-user-profile">
+          <UserProfile routing="hash"/>
+        </div>
+      </section>
+      <section className="rounded-2xl border border-[#dedbd1] bg-[#fbfaf6] p-5 sm:p-7" aria-labelledby="count-settings-title">
+        <div className="mb-5">
+          <p className="mono text-[10px] uppercase tracking-[.15em] text-[#71816f]">Personal preference</p>
+          <h3 id="count-settings-title" className="brand mt-1 text-xl font-bold">New count default</h3>
+          <p className="mt-1 text-sm leading-6 text-[#69736d]">Choose the method preselected when you start a new count, in any Yard. Existing sessions keep their saved method.</p>
+        </div>
+        {settings.isLoading && <p className="mb-4 text-sm text-[#69736d]" role="status" data-testid="status-settings-loading">Loading your saved preference…</p>}
+        {settings.isError && <div className="mb-4 rounded-lg border border-[#d9b8ae] bg-[#fbf1ed] p-3 text-sm text-[#7d352d]" role="alert" data-testid="alert-settings-load-error">
+          <p>Your saved preference could not be loaded. You can retry or choose a method below.</p>
+          <button type="button" onClick={() => settings.refetch()} className="mt-2 font-bold underline" data-testid="button-retry-settings">Retry loading</button>
+        </div>}
+        <fieldset className="space-y-2" aria-describedby="count-method-help">
+          <legend className="mb-2 text-sm font-semibold">Default counting method</legend>
+          <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3">
+            <input type="radio" name="personal-count-method" checked={countMethod === 'primary_only'} onChange={() => chooseMethod('primary_only')} data-testid="settings-radio-primary-only"/>
+            <span><span className="block text-sm font-bold">Primary location</span><span className="mt-0.5 block text-xs text-[#69736d]">Count the main location, as usual.</span></span>
+          </label>
+          <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3">
+            <input type="radio" name="personal-count-method" checked={countMethod === 'areas_first'} onChange={() => chooseMethod('areas_first')} data-testid="settings-radio-areas-first"/>
+            <span><span className="block text-sm font-bold">Areas first, then primary</span><span className="mt-0.5 block text-xs text-[#69736d]">Record named areas before the primary location.</span></span>
+          </label>
+          <p id="count-method-help" className="pt-1 text-xs text-[#69736d]">This is your account default. It does not affect other Yard members.</p>
+        </fieldset>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <Button type="button" onClick={saveSettings} disabled={!dirty || save.isPending} className="bg-[#315e45] text-white" data-testid="button-save-personal-settings">
+            <Save size={16}/>{save.isPending ? 'Saving…' : 'Save preference'}
+          </Button>
+          {settings.isSuccess && !dirty && !notice && <span className="text-sm text-[#69736d]" data-testid="status-settings-saved">Saved preference loaded.</span>}
+          {notice && <span role="status" className="text-sm text-[#315e45]" data-testid="status-settings-save-success">{notice}</span>}
+          {saveError && <span role="alert" className="text-sm text-[#9b3d33]" data-testid="alert-settings-save-error">{saveError}</span>}
+        </div>
+      </section>
+      <aside className="rounded-xl border border-[#d7d5ca] bg-[#e9ece4] p-4 sm:p-5">
+        <p className="text-sm font-bold">Personal settings are separate from Yard settings</p>
+        <p className="mt-1 text-sm leading-6 text-[#69736d]">Use the Yard menu in the header for shared Yard names, invitations, members, and private-copy tools. Your count default here belongs only to your account.</p>
+      </aside>
     </div>
   </Shell>;
 }
@@ -787,6 +889,7 @@ function Metric({ label, value, icon: Icon, accent = false }: { label: string; v
 function SessionsPage() {
   const list = useListCountSessions();
   const summary = useGetYardSummary();
+  const personalSettings = useGetPersonalSettings({ query: { queryKey: getGetPersonalSettingsQueryKey() } });
   const create = useCreateCountSession();
   const client = useQueryClient();
   const [, setLocation] = useLocation();
@@ -795,11 +898,18 @@ function SessionsPage() {
   const [title, setTitle] = useState('');
   const [countDate, setCountDate] = useState(new Date().toISOString().slice(0, 10));
   const [countMethod, setCountMethod] = useState<'primary_only' | 'areas_first'>('primary_only');
+  const countMethodTouched = useRef(false);
   const [areaNames, setAreaNames] = useState<string[]>(['']);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (dialog && personalSettings.data && !countMethodTouched.current) {
+      setCountMethod(personalSettings.data.defaultCountMethod ?? 'primary_only');
+    }
+  }, [dialog, personalSettings.data]);
   const openDialog = () => {
     setTitle('');
-    setCountMethod('primary_only');
+    countMethodTouched.current = false;
+    setCountMethod(personalSettings.data?.defaultCountMethod ?? 'primary_only');
     setAreaNames(['']);
     setError('');
     setDialog(true);
@@ -834,16 +944,18 @@ function SessionsPage() {
     {dialog && <Modal title="Start a count" close={() => setDialog(false)} wide><div className="space-y-4">
       <label className="block text-sm font-semibold">Session name <span className="font-normal text-[#7b837c]">(optional)</span><input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. North yard — morning count" className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3 outline-none focus:border-[#537a5e] focus:ring-2 focus:ring-[#537a5e]/15" data-testid="input-session-title"/></label>
       <label className="block text-sm font-semibold">Count date<input type="date" value={countDate} onChange={e => setCountDate(e.target.value)} className="mt-2 w-full rounded-lg border border-[#d4d2c8] bg-[#fffefa] px-3 py-3" data-testid="input-session-date"/></label>
-      <fieldset className="space-y-2"><legend className="text-sm font-semibold">Counting method</legend>
-        <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'primary_only'} onChange={() => { setCountMethod('primary_only'); setAreaNames(['']); }} data-testid="radio-primary-only"/><span><span className="block text-sm font-bold">Primary location</span><span className="mt-0.5 block text-xs text-[#69736d]">Count the main location, as usual.</span></span></label>
-        <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'areas_first'} onChange={() => setCountMethod('areas_first')} data-testid="radio-areas-first"/><span><span className="block text-sm font-bold">Areas first, then primary</span><span className="mt-0.5 block text-xs text-[#69736d]">Record named staged areas before the primary location.</span></span></label>
+      {personalSettings.isLoading && <p className="text-sm text-[#69736d]" role="status" data-testid="status-count-default-loading">Loading your count default…</p>}
+      {personalSettings.isError && <p className="text-sm text-[#9b3d33]" role="alert" data-testid="alert-count-default-error">Your saved default could not be loaded. Choose a method for this count.</p>}
+      <fieldset className="space-y-2" disabled={personalSettings.isLoading}><legend className="text-sm font-semibold">Counting method</legend>
+        <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'primary_only'} onChange={() => { countMethodTouched.current = true; setCountMethod('primary_only'); setAreaNames(['']); }} data-testid="radio-primary-only"/><span><span className="block text-sm font-bold">Primary location</span><span className="mt-0.5 block text-xs text-[#69736d]">Count the main location, as usual.</span></span></label>
+        <label className="flex cursor-pointer gap-3 rounded-lg border border-[#dedbd1] bg-white p-3"><input type="radio" name="count-method" checked={countMethod === 'areas_first'} onChange={() => { countMethodTouched.current = true; setCountMethod('areas_first'); }} data-testid="radio-areas-first"/><span><span className="block text-sm font-bold">Areas first, then primary</span><span className="mt-0.5 block text-xs text-[#69736d]">Record named staged areas before the primary location.</span></span></label>
       </fieldset>
       {countMethod === 'areas_first' && <section className="space-y-2 rounded-lg border border-[#dedbd1] bg-[#f7f6f0] p-3" aria-label="Count areas">
         <div className="flex items-center justify-between gap-2"><p className="text-sm font-bold">Secondary areas</p><span className="text-xs text-[#69736d]">{areaNames.filter(name => name.trim()).length}/20</span></div>
         {areaNames.map((name, index) => <div key={index} className="flex gap-2"><input value={name} maxLength={80} onChange={event => setAreaNames(current => current.map((value, i) => i === index ? event.target.value : value))} placeholder={`Area ${index + 1} name`} className="form-field min-w-0 flex-1" data-testid={`input-area-name-${index}`}/><button type="button" aria-label={`Remove area ${index + 1}`} disabled={areaNames.length === 1} onClick={() => setAreaNames(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 text-[#86594d] disabled:opacity-40"><X size={16}/></button></div>)}
         <button type="button" disabled={areaNames.length >= 20} onClick={() => setAreaNames(current => [...current, ''])} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40"><Plus size={14}/>Add area</button>
       </section>}
-      {error && <p className="text-sm text-[#9b3d33]" role="alert">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button variant="outline" onClick={() => setDialog(false)}>Cancel</Button><Button onClick={start} disabled={create.isPending} className="bg-[#315e45] text-white" data-testid="button-create-session">{create.isPending ? 'Starting…' : 'Start counting'}</Button></div>
+      {error && <p className="text-sm text-[#9b3d33]" role="alert">{error}</p>}<div className="flex justify-end gap-2 pt-2"><Button variant="outline" onClick={() => setDialog(false)}>Cancel</Button><Button onClick={start} disabled={create.isPending || personalSettings.isLoading} className="bg-[#315e45] text-white" data-testid="button-create-session">{create.isPending ? 'Starting…' : personalSettings.isLoading ? 'Loading preference…' : 'Start counting'}</Button></div>
     </div></Modal>}
   </Shell>;
 }

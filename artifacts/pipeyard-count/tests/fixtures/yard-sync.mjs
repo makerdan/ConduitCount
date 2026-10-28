@@ -21,9 +21,10 @@ export async function yardSyncFixture(run) {
   process.env.PORT = '5001'; process.env.BASE_PATH = '/';
   let vite, browser;
   const requests = [], errors = [];
+  let personalSettings = { defaultCountMethod: null };
   const item = { id: itemId, vendor: 'Fixture vendor', sku: 'SYNC-1', description: 'Conduit',
     expandedDescription: null, idNotes: null, images: [], unitLength: 20, liftSizes: [50] };
-  const session = { id: sessionId, title: 'Saved sync count', status: 'in_progress',
+  let session = { id: sessionId, title: 'Saved sync count', status: 'in_progress',
     countDate: '2026-10-27', countMethod: 'primary_only', currentLocationId: 'primary',
     lines: [], locations: [{ id: 'primary', name: 'Primary location', kind: 'primary', position: 0 }],
     createdAt: '2026-10-27', updatedAt: '2026-10-27' };
@@ -52,7 +53,25 @@ export async function yardSyncFixture(run) {
       requests.push(entry);
       let json;
       if (method !== 'GET') {
-        if (pathname === '/api/yard/items') json = { ...item, ...entry.data };
+        if (pathname === '/api/yard/personal-settings') {
+          personalSettings = { defaultCountMethod: entry.data.defaultCountMethod };
+          json = personalSettings;
+        } else if (method === 'POST' && pathname === '/api/yard/sessions') {
+          const names = entry.data.areaNames ?? [];
+          session = {
+            ...session,
+            id: 'created-session',
+            title: entry.data.title ?? 'New count',
+            countDate: entry.data.countDate,
+            countMethod: entry.data.countMethod,
+            currentLocationId: names.length ? 'created-area-0' : 'created-primary',
+            locations: [
+              ...names.map((name, index) => ({ id: `created-area-${index}`, name, kind: 'area', position: index })),
+              { id: 'created-primary', name: 'Primary location', kind: 'primary', position: names.length },
+            ],
+          };
+          json = session;
+        } else if (pathname === '/api/yard/items') json = { ...item, ...entry.data };
         else if (pathname === `/api/yard/sessions/${sessionId}/locations/primary/items/${itemId}`) {
           json = { ...entry.data, id: 'saved-line', itemId, locationId: 'primary',
             totalPieces: entry.data.primarySingles, totalLinearFeet: entry.data.primarySingles * 20 };
@@ -63,13 +82,14 @@ export async function yardSyncFixture(run) {
         }
       } else if (pathname === '/api/yard/me') json = { role: 'user' };
       else if (pathname === '/api/yard/personal-name') json = { name: 'Company Yard' };
+      else if (pathname === '/api/yard/personal-settings') json = personalSettings;
       else if (pathname === '/api/yard/workspaces') json = [yardA, yardB].map((id, i) =>
         ({ id, name: `${i ? 'B' : 'A'} workspace exact`, role: 'owner', memberCount: 1 }));
       else if (pathname.endsWith('/members') || pathname.endsWith('/invitations')) json = [];
       else if (pathname.endsWith('/private-copy')) json = { imported: true };
       else if (pathname === '/api/yard/items') json = [item];
       else if (pathname === '/api/yard/items/supplied') json = [];
-      else if (pathname === `/api/yard/sessions/${sessionId}`) json = session;
+      else if (pathname === `/api/yard/sessions/${session.id}`) json = session;
       else if (pathname === '/api/yard/sessions') json = [{ ...session, title: scope === yardB ? 'B saved count' : 'A saved count' }];
       else if (pathname === '/api/yard/summary') json = { catalogItemCount: 1, activeSessionCount: 1, totalPieces: 0 };
       else {

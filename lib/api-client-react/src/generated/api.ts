@@ -43,6 +43,8 @@ import type {
   ListCountSessionsParams,
   ListYardItemsParams,
   MyYardWorkspaceInvitation,
+  PersonalSettings,
+  PersonalSettingsInput,
   PipeyardAccess,
   PipeyardAccount,
   PipeyardAdminAnalytics,
@@ -2244,6 +2246,171 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getSavePersonalYardNameMutationOptions(options));
+    }
+
+export const getGetPersonalSettingsUrl = () => {
+
+
+
+
+  return `/api/yard/personal-settings`
+}
+
+/**
+ * @summary Get the authenticated user's personal counting settings
+ */
+export const getPersonalSettings = async ( options?: Parameters<typeof customFetch>[1]): Promise<PersonalSettings> => {
+
+  return customFetch<PersonalSettings>(getGetPersonalSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPersonalSettingsQueryKey = () => {
+    return [
+    `/api/yard/personal-settings`
+    ] as const;
+    }
+
+
+export const getGetPersonalSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPersonalSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPersonalSettings>>> = ({ signal }) => getPersonalSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPersonalSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getPersonalSettings>>>
+export type GetPersonalSettingsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the authenticated user's personal counting settings
+ */
+
+export function useGetPersonalSettings<TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPersonalSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSavePersonalSettingsUrl = () => {
+
+
+
+
+  return `/api/yard/personal-settings`
+}
+
+/**
+ * @summary Save the authenticated user's personal counting settings
+ */
+export const savePersonalSettings = async (personalSettingsInput: PersonalSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<PersonalSettings> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PersonalSettings>(getSavePersonalSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(personalSettingsInput)
+  }
+);}
+
+
+
+
+
+export const getSavePersonalSettingsMutationKey = () => ['savePersonalSettings'] as const;
+
+export const getSavePersonalSettingsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePersonalSettings>>, TError,SavePersonalSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof savePersonalSettings>>, TError,SavePersonalSettingsMutationVariables, TContext> => {
+
+const mutationKey = getSavePersonalSettingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof savePersonalSettings>>, SavePersonalSettingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  savePersonalSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SavePersonalSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof savePersonalSettings>>>
+    export type SavePersonalSettingsMutationBody = BodyType<PersonalSettingsInput>
+    export type SavePersonalSettingsMutationError = ErrorType<void>
+    export type SavePersonalSettingsMutationVariables = {data: BodyType<PersonalSettingsInput>}
+
+    /**
+ * @summary Save the authenticated user's personal counting settings
+ */
+export const useSavePersonalSettings = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePersonalSettings>>, TError,SavePersonalSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof savePersonalSettings>>,
+        TError,
+        SavePersonalSettingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSavePersonalSettingsMutationOptions(options));
     }
 
 export const getRenameYardWorkspaceUrl = (workspaceId: string,) => {

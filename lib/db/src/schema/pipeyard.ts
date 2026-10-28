@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 export const yardPersonalPreferencesTable = pgTable("yard_personal_preferences", {
   userId: text("user_id").primaryKey(),
   name: text("name").notNull(),
+  defaultCountMethod: text("default_count_method"),
 });
 
 export const yardWorkspacesTable = pgTable(

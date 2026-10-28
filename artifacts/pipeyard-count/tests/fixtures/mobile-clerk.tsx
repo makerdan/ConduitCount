@@ -21,3 +21,4 @@ function AuthProbe() {
 }
 export const SignIn = AuthProbe;
 export const SignUp = AuthProbe;
+export const UserProfile = AuthProbe;

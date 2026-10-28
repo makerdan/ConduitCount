@@ -39,6 +39,9 @@ import {
   CreateYardWorkspaceBody,
   CreateYardWorkspaceResponse,
   SavePersonalYardNameBody,
+  GetPersonalSettingsResponse,
+  SavePersonalSettingsBody,
+  SavePersonalSettingsResponse,
   RenameYardWorkspaceBody,
   ListYardWorkspaceMembersResponse,
   GetYardWorkspacePrivateCopyParams,
@@ -451,6 +454,33 @@ router.put("/yard/personal-name", async (req, res): Promise<void> => {
   await db.insert(yardPersonalPreferencesTable).values({ userId, name: parsed.data.name })
     .onConflictDoUpdate({ target: yardPersonalPreferencesTable.userId, set: { name: parsed.data.name } });
   res.json(parsed.data);
+});
+
+router.get("/yard/personal-settings", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const [preference] = await db.select({ defaultCountMethod: yardPersonalPreferencesTable.defaultCountMethod })
+    .from(yardPersonalPreferencesTable).where(eq(yardPersonalPreferencesTable.userId, userId)).limit(1);
+  res.json(GetPersonalSettingsResponse.parse({ defaultCountMethod: preference?.defaultCountMethod ?? null }));
+});
+
+router.put("/yard/personal-settings", async (req, res): Promise<void> => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+  const parsed = SavePersonalSettingsBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Choose a supported default counting method" });
+    return;
+  }
+  await db.insert(yardPersonalPreferencesTable).values({
+    userId,
+    name: "Company Yard",
+    defaultCountMethod: parsed.data.defaultCountMethod,
+  }).onConflictDoUpdate({
+    target: yardPersonalPreferencesTable.userId,
+    set: { defaultCountMethod: parsed.data.defaultCountMethod },
+  });
+  res.json(SavePersonalSettingsResponse.parse(parsed.data));
 });
 
 router.patch("/yard/workspaces/:workspaceId", async (req, res): Promise<void> => {

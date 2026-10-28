@@ -933,6 +933,26 @@ export const SavePersonalYardNameResponse = zod.object({
 })
 
 
+/**
+ * @summary Get the authenticated user's personal counting settings
+ */
+export const GetPersonalSettingsResponse = zod.object({
+  "defaultCountMethod": zod.union([zod.literal('primary_only'),zod.literal('areas_first'),zod.literal(null)]).nullable()
+})
+
+
+/**
+ * @summary Save the authenticated user's personal counting settings
+ */
+export const SavePersonalSettingsBody = zod.object({
+  "defaultCountMethod": zod.enum(['primary_only', 'areas_first'])
+})
+
+export const SavePersonalSettingsResponse = zod.object({
+  "defaultCountMethod": zod.union([zod.literal('primary_only'),zod.literal('areas_first'),zod.literal(null)]).nullable()
+})
+
+
 export const RenameYardWorkspaceParams = zod.object({
   "workspaceId": zod.coerce.string().uuid()
 })

@@ -722,6 +722,85 @@ test("area edits preserve existing location IDs and keep primary location last",
   });
 });
 
+test("personal count settings persist per authenticated user and ignore cross-user targets", { timeout: 60_000 }, async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for personal settings persistence coverage");
+    return;
+  }
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+  const prefix = `personal-settings-${randomUUID()}`;
+  const userA = `${prefix}-a`;
+  const userB = `${prefix}-b`;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const header = req.get("x-test-user");
+    const userId = header === "user-b" ? userB : header === "user-a" ? userA : null;
+    const auth = Object.assign(
+      () => ({ userId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const request = async (user: "user-a" | "user-b" | null, method: string, body?: unknown, query = "") => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard/personal-settings${query}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          ...(user ? { "x-test-user": user } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      return { status: response.status, body: await response.json() as unknown };
+    };
+
+    await t.test("new users retain the current primary-location default", async () => {
+      assert.deepEqual(await request("user-a", "GET"), {
+        status: 200,
+        body: { defaultCountMethod: null },
+      });
+    });
+    await t.test("users read and save only their own value", async () => {
+      assert.deepEqual(await request("user-a", "PUT", {
+        defaultCountMethod: "areas_first",
+        userId: userB,
+      }), { status: 200, body: { defaultCountMethod: "areas_first" } });
+      assert.deepEqual(await request("user-b", "PUT", {
+        defaultCountMethod: "primary_only",
+      }), { status: 200, body: { defaultCountMethod: "primary_only" } });
+      assert.deepEqual((await request("user-a", "GET", undefined, `?userId=${encodeURIComponent(userB)}`)).body,
+        { defaultCountMethod: "areas_first" });
+      assert.deepEqual((await request("user-b", "GET")).body, { defaultCountMethod: "primary_only" });
+      assert.equal((await request("user-a", "PUT", { defaultCountMethod: "unsupported" })).status, 400);
+      assert.deepEqual((await request("user-b", "GET")).body, { defaultCountMethod: "primary_only" });
+    });
+    await t.test("unauthenticated callers cannot read or write preferences", async () => {
+      assert.equal((await request(null, "GET")).status, 401);
+      assert.equal((await request(null, "PUT", { defaultCountMethod: "areas_first" })).status, 401);
+    });
+  } finally {
+    if (server.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+    await pool.query("DELETE FROM yard_personal_preferences WHERE user_id = ANY($1::text[])", [[userA, userB]]);
+  }
+});
+
 test("new areas can be inserted between saved areas without changing their IDs", () => {
   const plan = planCountAreaUpdate([
     { id: "area-1", name: "Receiving", kind: "area", position: 0 },

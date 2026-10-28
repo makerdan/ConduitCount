@@ -95,6 +95,31 @@ test("a second tab cannot retarget a dirty count; keep, review and discard are r
   });
 });
 
+test("personal count defaults save to the account and start new sessions with that method", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, errors, requests }) => {
+    await first.goto(`${new URL(first.url()).origin}/settings`);
+    await first.getByRole("heading", { name: "Personal settings", exact: true }).waitFor();
+    await first.getByTestId("settings-radio-areas-first").check();
+    await first.getByTestId("button-save-personal-settings").click();
+    await first.getByTestId("status-settings-save-success").waitFor();
+    assert.ok(errors.length === 0, errors.join("\n"));
+
+    await first.goto(`${new URL(first.url()).origin}/sessions`);
+    await first.getByTestId("button-new-session").click();
+    await first.getByRole("dialog", { name: "Start a count", exact: true }).waitFor();
+    assert.equal(await first.getByTestId("radio-areas-first").isChecked(), true);
+    assert.equal(await first.getByTestId("radio-primary-only").isChecked(), false);
+    await first.getByTestId("input-area-name-0").waitFor();
+    await first.getByTestId("input-area-name-0").fill("North section");
+    await first.getByTestId("button-create-session").click();
+    await first.waitForURL(/\/sessions\/created-session$/);
+    const created = requests.find(request => request.method === "POST" && request.pathname === "/api/yard/sessions");
+    assert.equal(created?.data.countMethod, "areas_first");
+    assert.deepEqual(created?.data.areaNames, ["North section"]);
+    assert.ok(errors.length === 0, errors.join("\n"));
+  });
+});
+
 test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
