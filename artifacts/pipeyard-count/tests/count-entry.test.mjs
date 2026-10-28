@@ -181,6 +181,10 @@ test("custom-item create failure keeps the form recoverable until a successful r
   let vite;
   let browser;
   let createAttempts = 0;
+  let releaseFirstCreate;
+  let firstCreateStartedResolve;
+  const firstCreateResponse = new Promise(resolve => { releaseFirstCreate = resolve; });
+  const firstCreateStarted = new Promise(resolve => { firstCreateStartedResolve = resolve; });
   const submittedPayloads = [];
   const fixtureErrors = [];
   const server = createHttpServer(async (req, res) => {
@@ -249,7 +253,8 @@ test("custom-item create failure keeps the form recoverable until a successful r
           createAttempts += 1;
           submittedPayloads.push(request.postDataJSON());
           if (createAttempts === 1) {
-            await route.fulfill({ status: 500, json: { error: "Controlled create rejection" } });
+            firstCreateStartedResolve();
+            await route.fulfill(await firstCreateResponse);
           } else {
             await route.fulfill({ status: 201, json: createdItem });
           }
@@ -292,6 +297,21 @@ test("custom-item create failure keeps the form recoverable until a successful r
 
       const save = page.getByTestId("button-save-item");
       await save.click();
+      await firstCreateStarted;
+      assert.equal(await form.isVisible(), true, "the custom-item form remains open while create is unresolved");
+      await page.keyboard.press("Escape");
+      assert.equal(await form.isVisible(), true, "Escape cannot dismiss the form while create is pending");
+      await page.mouse.click(5, 5);
+      assert.equal(await form.isVisible(), true, "outside click cannot dismiss the form while create is pending");
+      assert.equal(await page.getByTestId("input-item-vendor").inputValue(), values.vendor);
+      assert.equal(await page.getByTestId("input-item-sku").inputValue(), values.sku);
+      assert.equal(await page.getByTestId("input-item-description").inputValue(), values.description);
+      assert.equal(await page.getByTestId("input-item-expanded-description").inputValue(), values.expandedDescription);
+      assert.equal(await page.getByTestId("select-item-length").inputValue(), "20");
+      assert.equal(await page.getByTestId("input-item-lift-sizes").inputValue(), values.liftSizes);
+      assert.equal(await page.getByTestId("input-item-id-notes").inputValue(), values.idNotes);
+      assert.equal(await save.isDisabled(), true, "another create cannot start while the request is pending");
+      releaseFirstCreate({ status: 500, json: { error: "Controlled create rejection" } });
       const error = page.getByRole("alert");
       await error.getByText("Could not add this item. Please try again.", { exact: true }).waitFor();
 
