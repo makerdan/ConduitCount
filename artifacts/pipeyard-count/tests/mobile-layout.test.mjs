@@ -76,6 +76,7 @@ function responseFor(url) {
   const path = new URL(url).pathname;
   if (path === '/api/yard/me') return { role: currentAccessRole, userId: 'layout-admin' };
   if (path === '/api/yard/personal-name') return { name: 'Company Yard' };
+  if (path === '/api/yard/personal-settings') return { defaultCountMethod: null };
   if (path === '/api/yard/admin/analytics') {
     return analyticsData(Number(new URL(url).searchParams.get('days') || 30));
   }

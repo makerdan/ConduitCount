@@ -178,6 +178,7 @@ test('combined Yard menu preserves identity through create, rename, errors and r
         let result;
         if (pathname === '/api/yard/me') result = { role: 'user' };
         else if (pathname === '/api/yard/personal-name') result = { name: names.get(actor) ?? 'Company Yard' };
+        else if (pathname === '/api/yard/personal-settings') result = { defaultCountMethod: null };
         else if (pathname === '/api/yard/workspaces') {
           if (deferList) await new Promise(resolve => { releaseList = resolve; });
           if (listFails) return await route.fulfill({ status: 503, json: { error: 'Yards unavailable' } });
