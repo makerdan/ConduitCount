@@ -22,6 +22,8 @@ export async function yardSyncFixture(run) {
   let vite, browser;
   const requests = [], errors = [];
   let personalSettings = { defaultCountMethod: null };
+  let shouldFailNextPersonalSettingsSave = false;
+  const failNextPersonalSettingsSave = () => { shouldFailNextPersonalSettingsSave = true; };
   const item = { id: itemId, vendor: 'Fixture vendor', sku: 'SYNC-1', description: 'Conduit',
     expandedDescription: null, idNotes: null, images: [], unitLength: 20, liftSizes: [50] };
   let session = { id: sessionId, title: 'Saved sync count', status: 'in_progress',
@@ -54,6 +56,11 @@ export async function yardSyncFixture(run) {
       let json;
       if (method !== 'GET') {
         if (pathname === '/api/yard/personal-settings') {
+          if (shouldFailNextPersonalSettingsSave) {
+            shouldFailNextPersonalSettingsSave = false;
+            await route.fulfill({ status: 503, json: { error: 'Personal settings service unavailable' } });
+            return;
+          }
           personalSettings = { defaultCountMethod: entry.data.defaultCountMethod };
           json = personalSettings;
         } else if (method === 'POST' && pathname === '/api/yard/sessions') {
@@ -117,7 +124,7 @@ export async function yardSyncFixture(run) {
       await page.getByTestId('button-yard-menu').click();
       await page.getByTestId(`yard-choice-${id ?? 'personal'}`).click();
     };
-    await run({ first, second, origin, select, requests, errors, context });
+    await run({ first, second, origin, select, requests, errors, context, failNextPersonalSettingsSave });
   } catch (error) {
     console.error('Yard synchronization fixture failure:', error, 'Browser errors:', errors);
     throw error;

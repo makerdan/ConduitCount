@@ -120,6 +120,29 @@ test("personal count defaults save to the account and start new sessions with th
   });
 });
 
+test("personal count preference remains selected and can be saved after a failed request", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, errors, requests, failNextPersonalSettingsSave }) => {
+    await first.goto(`${new URL(first.url()).origin}/settings`);
+    await first.getByRole("heading", { name: "Personal settings", exact: true }).waitFor();
+    await first.getByTestId("settings-radio-areas-first").check();
+    failNextPersonalSettingsSave();
+    await first.getByTestId("button-save-personal-settings").click();
+
+    const saveError = first.getByRole("alert").filter({ hasText: "Your preference could not be saved. Check your connection and try again." });
+    await saveError.waitFor();
+    assert.equal(await first.getByTestId("settings-radio-areas-first").isChecked(), true);
+    assert.equal(await first.getByTestId("settings-radio-primary-only").isChecked(), false);
+    assert.equal(await first.getByTestId("button-save-personal-settings").isEnabled(), true);
+
+    await first.getByTestId("button-save-personal-settings").click();
+    await first.getByTestId("status-settings-save-success").waitFor();
+    await saveError.waitFor({ state: "hidden" });
+    assert.deepEqual(requests.filter(request => request.method !== "GET" && request.pathname === "/api/yard/personal-settings")
+      .map(request => request.data.defaultCountMethod), ["areas_first", "areas_first"]);
+    assert.ok(errors.length === 0, errors.join("\n"));
+  });
+});
+
 test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
