@@ -398,18 +398,20 @@ test("custom-item create failure keeps the form recoverable until a successful r
   }
 });
 
-test("session workflow keeps the chooser and areas visible while collapsed progress stays available at phone and desktop widths", { timeout: 180_000 }, async () => {
+test("session workflow keeps expanded SKU-first progress labels correct at phone and desktop widths", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
   const entry = `${root}tests/fixtures/mobile-entry.tsx`;
   const sessionId = "session-sections-fixture";
   const selectedItemId = "session-sections-counted-item";
   const uncountedItemId = "session-sections-uncounted-item";
+  const longSkuItemId = "session-sections-long-sku-item";
+  const longSku = "B54SH120GLV-EXTREMELY-LONG-IDENTIFIER-1234567890-ABCDEF";
   const items = [
     {
       id: selectedItemId,
-      vendor: "North Supply",
-      sku: "R-10",
+      vendor: "BLI",
+      sku: "B54SH120GLV",
       description: "Saved conduit count",
       unitLength: 10,
       liftSizes: [],
@@ -422,6 +424,17 @@ test("session workflow keeps the chooser and areas visible while collapsed progr
       vendor: "North Supply",
       sku: "R-20",
       description: "Uncounted conduit",
+      unitLength: 20,
+      liftSizes: [],
+      images: [],
+      createdAt: "2026-10-24T12:00:00.000Z",
+      updatedAt: "2026-10-24T12:00:00.000Z",
+    },
+    {
+      id: longSkuItemId,
+      vendor: "BLI",
+      sku: longSku,
+      description: "Long identifier wrapping fixture",
       unitLength: 20,
       liftSizes: [],
       images: [],
@@ -544,7 +557,7 @@ test("session workflow keeps the chooser and areas visible while collapsed progr
       const itemProgress = page.getByTestId("session-item-progress");
       await chooser.waitFor({ state: "visible" });
       await areas.waitFor({ state: "visible" });
-      await page.getByTestId("input-session-item-search").fill("R-10");
+      await page.getByTestId("input-session-item-search").fill("B54SH120GLV");
       await page.getByTestId(`option-session-item-${selectedItemId}`).click();
       await page.getByTestId(`card-count-item-${selectedItemId}`).waitFor({ state: "visible" });
       const selectedCountInput = page.getByTestId(`input-primary-singles-${selectedItemId}`);
@@ -575,10 +588,44 @@ test("session workflow keeps the chooser and areas visible while collapsed progr
         assert.equal(await disclosure.evaluate(element => element.open), true, "the native disclosure opens from the keyboard");
         await page.getByTestId(`button-session-progress-${selectedItemId}`).waitFor({ state: "visible" });
         await page.getByTestId(`button-session-progress-${uncountedItemId}`).waitFor({ state: "visible" });
+        await page.getByTestId(`button-session-progress-${longSkuItemId}`).waitFor({ state: "visible" });
         await page.getByTestId("button-show-all-session-items").waitFor({ state: "visible" });
         await page.getByTestId("button-show-uncounted-session-items").waitFor({ state: "visible" });
         assert.equal(await page.getByTestId(`button-session-progress-${selectedItemId}`).getAttribute("aria-pressed"), "true");
         assert.equal(await page.getByTestId("button-session-progress-" + uncountedItemId).isVisible(), true);
+        const selectedProgressRow = page.getByTestId(`button-session-progress-${selectedItemId}`);
+        const uncountedProgressRow = page.getByTestId(`button-session-progress-${uncountedItemId}`);
+        assert.equal(await selectedProgressRow.getByText("Saved conduit count", { exact: true }).isVisible(), true, "progress-row descriptions remain visible");
+        assert.equal(await selectedProgressRow.getByText("Counted", { exact: true }).isVisible(), true, "counted status remains visible");
+        assert.equal(await selectedProgressRow.getByText("12 pcs", { exact: true }).isVisible(), true, "saved quantity remains visible");
+        assert.equal(await uncountedProgressRow.getByText("Not yet counted", { exact: true }).isVisible(), true, "uncounted status remains visible");
+
+        const skuLabel = page.getByTestId(`text-session-progress-label-${selectedItemId}`);
+        const skuText = page.getByTestId(`text-session-progress-sku-${selectedItemId}`);
+        const vendorText = page.getByTestId(`text-session-progress-vendor-${selectedItemId}`);
+        assert.equal(
+          (await skuLabel.innerText()).replace(/\s+/g, " ").trim(),
+          "B54SH120GLV - BLI",
+          "the expanded progress row itself presents SKU before vendor",
+        );
+        assert.equal(await skuLabel.evaluate(element => element.children[0].getAttribute("data-testid")), `text-session-progress-sku-${selectedItemId}`, "SKU is the first progress-row label");
+        assert.equal(await skuLabel.evaluate(element => element.children[1].getAttribute("data-testid")), `text-session-progress-vendor-${selectedItemId}`, "vendor follows the SKU in the progress-row label");
+        const typography = await Promise.all([
+          skuText.evaluate(element => ({ size: getComputedStyle(element).fontSize, weight: getComputedStyle(element).fontWeight })),
+          vendorText.evaluate(element => ({ size: getComputedStyle(element).fontSize, weight: getComputedStyle(element).fontWeight })),
+        ]);
+        assert.equal(parseFloat(typography[0].size), 22, "progress-row SKU uses the 22px count-card heading size");
+        assert.equal(parseFloat(typography[1].size), 11, "progress-row vendor uses the 11px secondary size");
+        assert.equal(parseFloat(typography[0].size) / parseFloat(typography[1].size), 2, "progress-row SKU is twice the vendor-code size");
+        assert.ok(Number(typography[0].weight) >= 700, "progress-row SKU is bold");
+        assert.equal(Number(typography[1].weight), 400, "progress-row vendor code remains normal weight");
+        const longSkuLabel = page.getByTestId(`text-session-progress-label-${longSkuItemId}`);
+        assert.equal(
+          (await longSkuLabel.innerText()).replace(/\s+/g, " ").trim(),
+          `${longSku} - BLI`,
+          "the full long identifier remains readable in the progress row",
+        );
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `expanded labels do not cause horizontal page overflow at ${viewport.width}px`);
 
         await page.getByTestId("button-show-uncounted-session-items").click();
         assert.equal(await page.getByTestId(`button-session-progress-${selectedItemId}`).isVisible(), false, "the existing uncounted filter still works");
@@ -591,7 +638,7 @@ test("session workflow keeps the chooser and areas visible while collapsed progr
         await page.getByTestId(`button-session-progress-${uncountedItemId}`).click();
         await page.getByTestId(`card-count-item-${uncountedItemId}`).waitFor({ state: "visible" });
         assert.equal(await page.getByTestId(`button-session-progress-${uncountedItemId}`).getAttribute("aria-pressed"), "true", "expanded progress items retain their selection action");
-        await page.getByTestId("input-session-item-search").fill("R-10");
+        await page.getByTestId("input-session-item-search").fill("B54SH120GLV");
         await page.getByTestId(`option-session-item-${selectedItemId}`).click();
         assert.equal(await page.getByTestId(`input-primary-singles-${selectedItemId}`).inputValue(), "12", "returning to a saved item restores its count");
 
