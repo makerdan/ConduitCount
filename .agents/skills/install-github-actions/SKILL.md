@@ -50,12 +50,10 @@ automatically. Require explicit authorization separately for any later remote
 
 ### Selected package inventory
 
-The package contains this `SKILL.md`, `application-prompt.txt`,
-`REVISION-NOTES.md` and `PACKAGE-MANIFEST.json`. The latter records current
-package files and hashes; it is not an authorization or installed-policy pin.
-Represent the supplied package completely; do not invent workflow templates or
-claim that a text revision installs enforcement. The canonical source is
-`.agents/skills/install-github-actions/`.
+The supplied Install GitHub Actions package contains only this `SKILL.md`.
+Represent every supplied package file under the canonical skill directory; do
+not silently omit files or invent scripts, references, assets, or workflow
+templates. The canonical source is `.agents/skills/install-github-actions/`.
 The runtime mirror, when present, is platform-managed and is not a source file.
 
 ## 0. Inventory before proposing edits
@@ -164,49 +162,11 @@ Hand off responsibilities rather than replacing adjacent guidance:
 
 - **CI Validation Parity** owns read-only mapping of local checks to actual
   remote commands and event scopes.
-- **Failure Gate Unified**, when explicitly adopted, owns local baselines,
-  provenance, admission, the task's one adequate assigned tier, amendments and
-  failure ownership. A tier is a binding, not permission to run any lesser tier.
-  Otherwise respect the verified existing host policy; do not install Unified
-  merely to configure CI or infer adoption from an installed definition.
+- **Failure Gate** owns local baselines, provenance, task-plan tier ceilings,
+  and failure ownership. Do not weaken it to fit CI.
 - **Port Authority** owns process, port, service, and generated-file concurrency
   hygiene. Use it when a runner or test service is unreliable.
 - Provider-specific security, deployment, and secret guidance remains separate.
-
-### Missing local workload coverage
-
-Before publishing the application plan or implementing affected work, map each
-required check to its actual command, assertions, dependencies and owning tier.
-A named test outside the registered workload is not covered. Prefer extending
-the lightest adequate existing tier; inspect inherited coverage and real costs.
-Under Unified, do not invent a fifth tier, switch tiers silently or lower
-coverage because a database/browser route is unavailable.
-
-Automatically prepare a concrete workload amendment when registration is missing.
-If an already-authorized discovery mechanism includes the check, demonstrate
-that inclusion instead of requiring a needless amendment. Registration changes
-use the host's actual owner-directed gate-maintenance route; ordinary app/CI
-implementation authorization alone is not permission to change protected policy.
-Reuse approval that explicitly covers the concrete amendment; ask only for
-uncovered scope. Never demand another bootstrap specification, allocator,
-machine-bound credential, universal reviewer or parallel approval registry.
-
-Separate registration and its gate-contract fixtures from the ordinary
-implementation they enable. Gate maintenance is not permission to execute
-application/CI workloads before admission, and its checks are not a tier PASS.
-After the amendment, use supported provisioning or amendment/reseal/approval
-and dispatch routes for the ordinary task's one assigned tier. Determine which
-current bindings actually changed under the host's hash scheme; do not edit
-sealed revisions or blanket-rebind unrelated work. Preserve historical
-contracts, IDs, tombstones, ledgers, baselines, prior evidence and unmodified
-checks, budgets, prerequisites and inheritance. Changes to those protections
-need their own explicit scope. Leave a scoped blocker only for genuinely
-unavailable authorization/capability; continue independent permitted analysis.
-
-Remote jobs mirror portable checks, not Replit-local approval or task identity.
-Do not mint or reconstruct a local ledger in CI or substitute a green remote
-job for local assigned-tier evidence. Keep local-only provenance exclusions
-explicit without silently dropping portable validation.
 
 ### Regression Guard contract
 
@@ -226,18 +186,10 @@ lifecycle, performance/reliability, or compatibility/contracts:
    valid exception and keep the risk visible as a gap; do not use "hard to test"
    or an unnamed existing test as the exception.
 
-Use the adopted canonical Regression Guard's actual declaration and amendment
-routes, including valid specific N/A, genuine self-satisfaction, documented
-deferral and wholly excluded work. Mixed material changes still need normal
-coverage for their material component; a test-oriented title or an exclusion
-elsewhere is not an exemption. Do not force normal-form fields onto a valid
-alternative or infer qualification solely from filenames.
-
-The Regression Guard and Unified plan sections remain separate contracts.
-Unified owns admission, baseline provenance, the single assigned tier and
-supported amendments; Regression Guard owns recurrence prevention. A declaration
-does not prove the test exists or runs in the bound workload. Do not weaken
-either contract to make a remote workflow green.
+The Regression Guard section in the task plan and the Failure Gate section
+remain separate contracts. Failure Gate owns baseline provenance, test
+ownership, and the validation ceiling. Regression Guard owns the recurrence
+signal. Do not weaken either contract to make a remote workflow green.
 
 ## 2. Choose the setup path
 
@@ -387,9 +339,6 @@ user to paste a credential into chat.
 
 Give the user this non-destructive checklist:
 
-- [ ] Create a Remix of this Application before authorized application edits;
-      verify the recovery point without claiming it backs up external data.
-      Read-only inventory does not require creating a backup.
 - [ ] Inventory and local-to-remote table reviewed.
 - [ ] One owner exists for every check; duplicates and intentional gaps are
       recorded.
@@ -404,12 +353,6 @@ Give the user this non-destructive checklist:
       and matrix leg ran and passed, and separately verifies policy status (or
       marks unavailable evidence as unknown).
 - [ ] User has separately approved any GitHub settings or remote run changes.
-
-Separate independent review is optional unless the owner selects it or an
-identifiable already-approved requirement calls for it. Cite that basis;
-otherwise record review as "not selected," not a blocker or pending approval.
-Distinct evidence for workflow execution and branch policy does not itself
-require a second Agent, platform-completion control or a live final-writer race.
 
 ## 7. Troubleshoot without weakening the contract
 

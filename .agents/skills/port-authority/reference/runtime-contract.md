@@ -215,3 +215,23 @@ any repair/run permission is separately scoped, not implied by review.
 Definition-only confirmation, resource verification and app integration are distinct.
 If a paired workflow is selected, follow its actual canonical full-plan/readback,
 dependency/readiness and uncertainty protocol instead of duplicating it here.
+
+
+## Applying the contract by capability
+
+Map C01–C12 by selected control and actual dependency. Discovery/health without a
+shared resource does not activate C05 lease coordination. Selected serialization
+must satisfy C05–C09 and applicable authority/activation outcomes; it cannot waive
+descendant cleanup or outer supervision by calling itself basic hygiene.
+Record specific justified non-applicability, never blanket exemptions.
+
+A read-only host inventory capability distinct from the bundled template may be
+used when actually permitted, but is not proof that template admission succeeded.
+Keep production flags and the template's denial unchanged. Unsupported hosts may
+use an authorized equivalent only with evidence for the same applicable outcomes.
+
+For host acceptance, identify the actual participating callers and test the selected
+control, not just its descriptor or isolated fixture. Two qualifying consecutive
+runs at the same delivered snapshot may be reused; they do not create new tiers,
+approvals or independent review. Missing positive activation evidence remains a
+scoped blocker even if the negative denial cases pass.

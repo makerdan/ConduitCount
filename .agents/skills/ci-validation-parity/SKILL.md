@@ -163,21 +163,6 @@ ownership even when remote CI runs a different subset. Remote coverage is an
 additional execution context, not permission to skip, weaken, or silently
 replace local validation.
 
-When Failure Gate Unified is explicitly adopted, the local task has exactly
-one adequate assigned tier, not a ceiling allowing any lower tier. Inspect
-the effective workload, including inheritance and selectors, before claiming
-coverage. A missing test registration is distinct from a tier that already
-discovers it, and both differ from a genuinely unavailable capability.
-
-For missing coverage, recommend a concrete requirement/test/assertion/command
-mapping and the smallest adequate existing-tier extension. If Unified governs,
-identify its owner-directed gate-maintenance and supported plan/binding
-amendment route; do not demand a new bootstrap specification or reviewer.
-This read-only skill may propose that amendment but cannot apply it, mint IDs,
-reseal plans, run local workloads or authorize a remote mutation. Reuse actual
-existing authorization without inventing it. Preserve protected history and
-report affected live-binding drift without automatically changing records.
-
 When a portable check is added to a canonical validation flow, make an
 explicit CI coverage decision for it:
 
@@ -233,12 +218,10 @@ ceiling, or ownership process.
 
 ## 6. Boundaries with other skills
 
-- **Failure Gate Unified**, when adopted, owns local test baselines, admission,
-  pre-existing-versus-regression classification, the one assigned tier,
-  supported amendments and task validation execution. Otherwise preserve the
-  verified governing host policy without requiring Unified installation. This
-  skill reports remote evidence and parity; it neither duplicates local
-  authority nor treats remote success as local admission or a tier PASS.
+- **Failure Gate** owns local test baselines, pre-existing-versus-regression
+  classification, validation ceilings, and task validation execution. Use this
+  skill to describe remote evidence and parity; do not duplicate Failure Gate
+  or weaken its rules.
 - **Port Authority** owns process, port, service, generated-file concurrency,
   and test-runtime hygiene. Use it for runtime failures or cleanup; do not
   turn CI parity analysis into a second process-management playbook.
@@ -249,8 +232,6 @@ ceiling, or ownership process.
 
 Before concluding, verify that the report:
 
-- Create a Remix of this Application before separately authorized edits;
-  read-only analysis itself requires no backup and authorizes no edits.
 - identifies the CI configuration inspected, or says why it was unavailable;
 - classifies each relevant event and conditional path;
 - maps every canonical local check, including shards and package-specific
@@ -268,8 +249,3 @@ Before concluding, verify that the report:
 
 Do not trigger or modify remote workflows unless the user explicitly asked for
 that operation and the task has been re-scoped accordingly.
-
-Separate independent review is optional unless explicitly selected or required
-by an identifiable already-approved requirement. Cite that basis when applicable;
-otherwise report it as "not selected." Missing optional review cannot block this
-read-only report or waive actual missing parity evidence.

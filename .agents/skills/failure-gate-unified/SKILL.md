@@ -15,19 +15,77 @@ before work is declared complete. It bridges repositories with legacy failures
 and technical debt with disciplined execution: no unmonitored test runs,
 unauthorized validation-tier escalation, or silent failures.
 
-Apply it to every task plan and validation execution in a project that adopts
-Failure Gate Unified. Govern both phases:
+Apply it to task planning and validation in adopting projects:
 
-1. **Execution admission:** provision a transactional task ID, inspect the baseline
-   catalog, establish known failures, and bind one validation tier.
-2. **Execution time:** run only the bound tier and classify failures using the
-   catalog and available evidence.
+1. **Proposal:** prepare a complete, explicitly unadmitted native draft without ledger writes.
+2. **Execution admission:** before implementation or validation, provision or reuse
+   the unique local identity, inspect baselines, bind one adequate tier, seal and guard.
+3. **Validation:** run the bound workload and classify failures from available evidence.
 
 If the project's required provisioning, binding, or runner protections are
 missing or broken, do not simulate them manually or claim the gate is enforced.
 Name the exact failing check and the smallest fix. When the gate itself is
 missing, incomplete or broken, follow "Installing, updating and repairing the
 gate" below.
+
+## Required references
+
+The linked references are normative parts of this skill, not optional examples.
+Read each in full when its stated trigger applies. If a required reference is
+missing or unreadable, report the affected operation as blocked rather than
+reconstructing its rules. Core and references form one revisioned contract;
+see Gate maintenance for package-aware revision pinning.
+
+## Project discovery and adaptation
+
+Keep the guarantees in this contract fixed; adapt their implementation to the
+host project rather than copying another project's architecture. Before installation
+or workflow changes, inspect and document these mappings in ordinary project guidance:
+
+- Canonical source and revision pin, baseline catalog and tier definitions.
+- Actual draft-publication, provisioning, guarding, amendment, execution and
+  maintenance routes, including each environment's read/write capabilities.
+- Generated-state locations, retention limits, historical formats and supported recovery.
+- Each tier's real command, coverage, dependencies, availability and finite timeout.
+- Adopted companion skills and any shared validation targets or output resources.
+
+This mapping is implementation documentation, not another approval receipt or
+admission authority. Reuse supported project mechanisms. Script names and invocation
+examples do not require a particular language, package manager, host service or
+remote ledger. Preserve the contract's tier identifiers and baseline declarations;
+workloads, storage mechanisms and supported tool routes are project-specific.
+
+Apply companion requirements when those skills are adopted or otherwise explicitly
+required. Do not automatically install Regression Guard, Port Authority, CI or
+follow-up infrastructure because another project used it. Existing adopted controls
+remain binding. Definition installation, executable enforcement and observed
+acceptance are distinct outcomes; report which was actually delivered.
+
+## Authorization and local enforcement boundary
+
+Ordinary applicable task approval authorizes the Agent's work within its actual
+scope and applicable revision. The Agent respects approval, cancellation, closure,
+supersession and scope changes. Start, a local guard PASS or a workload PASS is
+not independent approval. Stop affected work when actual permission is absent,
+uncertain, withdrawn or exceeded; ask only for genuinely uncovered decisions.
+
+The local gate validates sealed plans and local context and supervises the assigned
+workload. It neither authenticates native task state nor intercepts platform actions.
+Under no circumstances install, integrate, add, restore or enable custom native-host
+admission for Unified, including optional or dormant adapters, hooks, plugins,
+wrappers, callbacks, receipts or indirect dependencies that independently verify
+native lifecycle, approval, revision or association to authorize or veto local work.
+The prohibition follows function, not name or location. Do not propose such an
+integration as an upgrade, repair, compatibility fix or prerequisite. Ordinary Agent
+use of supported native tools, publication bookkeeping and local seal checks remain allowed.
+
+Neither CLI, exported runner nor another supported dispatch route may require that
+integration or return an equivalent native-integration-unavailable denial after valid
+local checks. Do not replace it with an environment override, caller-supplied approved
+flag, fabricated receipt or fixture callback. If a local result includes native
+authorization observation, report NOT_OBSERVED, not an authorization verdict.
+Native references are association/retry metadata, not Unified IDs or approval proof;
+do not require a reference before native creation.
 
 ## Non-negotiable contract
 
@@ -95,197 +153,70 @@ run, including isolated task environments when the host uses them.
   does not require is not weakening the gate. Never remove the contract's
   guarantees: unique IDs, single-tier binding, sealed and guarded plans,
   wrong-tier rejection, bounded execution and honest reporting.
-- Before calling an installation ready, confirm the provisioner, plan guards
-  and bound-tier runner work where ordinary tasks run and after a normal
-  workspace restart. Use bounded fixtures or non-destructive probes; do not
-  reboot a live host, restore live resources or provision infrastructure to
-  prove it. A single-session PASS alone is not proof.
+- Establish readiness for the actual execution environment, not every possible
+  host lifecycle. Confirm the provisioner, plan guards and bound-tier runner work
+  there through bounded maintenance fixtures or non-destructive probes.
+  Demonstrate durable identity/plan preservation and safe continuation across
+  supported lifecycle boundaries relevant to that environment. Fresh processes,
+  task-worker execution, workspace restart and restore are distinct observations;
+  label which was checked. Source-only or simulated checks do not establish
+  actual host behavior, and a single-session PASS does not prove restart safety.
+- A workspace restart/resume observation is not a universal admission prerequisite
+  when the host exposes no supported, non-disruptive way to obtain it. Record it
+  as unverified, not passed. Its absence alone does not block ordinary admission
+  when the applicable contract guarantees and actual execution-environment checks
+  are supported. If a required guarantee depends on an unverified boundary, block
+  that dependent operation or use a supported alternative that preserves it.
+  Do not reboot a live host, restore live resources or add infrastructure merely
+  to obtain an observation. Explicit owner-selected restart acceptance requirements
+  remain binding until specifically amended; do not silently waive them.
+
+### Stale task environments and execution handoff
+
+Main-workspace repairs do not prove an already-running isolated task received
+them. Check the execution environment's complete runner, selected contract,
+policy and required dependency outputs before admission. A readiness Boolean
+alone or native dependency status is insufficient. Use supported synchronization
+where available; never invent a main-to-task refresh operation.
+
+If synchronization is unavailable, an owner-authorized handoff may execute the
+same approved scope in a current supported environment. Establish one executor:
+use actual supported status/control evidence or explicit owner confirmation that
+the prior executor will remain idle. BLOCKED alone does not establish quiescence.
+Preserve its work and records; do not auto-cancel, merge stale files or create a
+replacement task merely to move execution.
+
+Reconcile accessible admissions, reservations, uncertain writes and shared-state
+ownership before retry. Native references are associations, not local Gate IDs.
+Do not copy an isolated ledger over another, reset identities or silently rebind
+existing seals. Use the destination's supported admission/transfer route and actual
+namespace; retain links to known prior records. A missing handoff document alone
+need not block an owner-authorized handoff when scope is available, the prior
+executor remains idle and no unresolved safety dependency requires that document.
+Disclose inaccessible state; absence in main is not proof of absence elsewhere.
+Unknown ownership or potentially conflicting operations still require resolution.
+
+Location changes do not waive scope, admission, tier or validation requirements.
+Record the execution location and any actual scope-specific exception. An exception
+for one task never automatically authorizes another. Report an unavailable transfer
+capability precisely rather than requiring another general approval ceremony.
 
 ## Installing, updating and repairing the gate
 
-The gate cannot admit changes to itself. Installing, completing, updating and
-repairing it is gate work. Gate work is done outside task admission on an
-authentic owner instruction, visible in the active conversation or verifiable
-in project records. No separate specification, reviewer, bootstrap route or
-task is required. All gate work:
-
-- is limited to gate scripts, gate policy and the skill revision pin, tier
-  definitions, the baseline catalog's structure, gate tests, the plan renderer
-  and guards, and gate instructions;
-- does not mint task IDs, edit or drop ledger records, tombstones or tier
-  bindings, reset the ledger, change application code, or add baseline entries
-  without evidence;
-- verifies itself with the gate's own tests, reported as setup or maintenance
-  checks, never as a tier PASS;
-- ends when the provisioner, single-tier binding, plan guards and bound-tier
-  runner work. The next implementation plan uses normal admission.
-
-### Skill revision pin
-
-The project records which revision of this skill is current, using a content
-fingerprint of the canonical skill file (for example, a SHA-256 hash) or an
-equivalent supported mechanism. Gate operations stop when the canonical file
-does not match the pin. Each task records the revision it was sealed under and
-is checked against that revision; a later pin update does not invalidate it.
-New tasks use the current pin. Apply a newer revision to an existing task only
-through a supported amendment.
-
-### Installing or completing the gate
-
-- Install this skill at the project's canonical skill location and record its
-  pin.
-- Retire older Failure Gate skills, instructions, hooks and scripts so exactly
-  one gate is active. Keep old reports and records as history, labelled as not
-  instructions. Do not merge older rules into Unified.
-- Define the four tiers from the project's actual checks. The owner approves
-  the workloads; a tier with no meaningful workload is reported, not invented.
-- Tasks created under an older gate keep their original IDs and records. Do not
-  rebind them; finish, cancel or close them under their original rules or by
-  owner direction.
-
-### Updating this skill
-
-Replace the canonical skill file as a whole and update the pin in the same
-change. In-flight tasks keep the revision they were sealed under.
-Preserve an exact before snapshot and all historical revision/template/preflight
-and adopted compatibility mappings. Add the new revision's necessary mappings
-together; do not rewrite old seals, bindings or results. Inspect and reconcile
-each adopting project's follow-up instructions and durable project guidance with
-the rule below, within owner-authorized scope. Installation and matching pins
-are source maintenance, not proof of runtime acceptance or propagation to other
-projects. Platform refreshes may replace local default instructions; disclose
-that limit and retain the reconciliation rule in durable project guidance.
-
-### Repairing the gate
-
-When admission or a plan guard fails:
-
-1. Find the exact failing check and its cause from current code, policy and
-   records. Retrieve evidence yourself; do not ask for original receipts.
-2. If the cause is task-specific, such as a wrong tier, a changed plan, stale
-   task context or an unmatched baseline, fix it through the supported plan,
-   amendment or retry route.
-3. If the gate's own code, policy, pin, renderer or instructions are missing or
-   defective, repair them as gate work under an owner instruction.
-4. Without that owner instruction, mark the task `BLOCKED`, name the failing
-   check and the smallest fix, and ask once for the instruction. Do not ask
-   again for work already authorized, and do not substitute a generic request
-   to "restore authority."
-
-Record what changed and what was verified in the project's records without
-exposing credentials. Gate work does not rebind tasks, waive a tier or turn
-historical results into a fresh validation PASS.
+Before installing, completing, updating or repairing the gate, read
+[Gate maintenance](references/gate-maintenance.md) in full. It is a required part
+of this contract: it defines owner-directed maintenance outside task admission,
+its limits, revision pinning, historical preservation and the repair decision path.
+The exception does not admit application work included in a mixed request.
 
 ## Plan-time procedure
 
-Native draft proposals are not admitted execution plans. This is an explicit
-policy change, not a reinterpretation of earlier contracts. Mark a draft
-`UNADMITTED_NATIVE_DRAFT`; include complete reviewable scope, baseline findings,
-one intended adequate tier and coverage rationale, Regression Guard declarations,
-and first-action execution admission instructions. No ID or binding is claimed.
-Use supported Planner task-file/publication tools without shell ledger writes.
-Do not redirect denied writes or require a mode switch just to propose work.
-Read-only preparation may validate inputs without reservation, snapshot or binding.
-Unknown prerequisites must be stated, not reported as successful admission.
-
-Complete the following before implementation or validation workloads. Follow the
-supported provisioner's input order, including supplying a tier/specification
-upfront when required; do not impose an impossible "no headings before a plan"
-sequence.
-
-1. **Establish scope and coverage.** Inspect the requested change, current
-   tier definitions and actual workloads. Choose the lightest adequate
-   registered tier and identify its supported invocation. Distinguish tier
-   registration, adequate coverage and current execution availability. An
-   unavailable required tier is not permission to select an inadequate one;
-   record any execution blocker without misrepresenting plan readiness.
-2. **Inspect the baseline catalog.** Read and validate
-   `docs/validation/failure-baseline.json`; look for exact suite, test, and
-   signature matches. Missing, unreadable or malformed data is not an empty
-   catalog and must not be reported as "None known." Resolve that prerequisite
-   through the supported route before declaring baseline admission complete.
-3. **Provision and bind safely.** Use the verified project script to mint the
-   unique ID and generate its plan/stubs with exactly one selected tier bound
-   through the supported mechanism. Do not fabricate an ID or binding.
-    Native references and custom host evidence are not provisioning prerequisites.
-    Keep permanent local identity separate from the platform's task reference.
-4. **Complete baseline declarations.** Include the following section in every plan,
-   including when no failures are known:
-
-   ```markdown
-   ## Pre-existing failures to ignore
-   None known at plan time. Treat every failure as a potential regression.
-
-   **Flaky-test rule:** A passing retry establishes intermittency, not pre-existing provenance.
-   ```
-
-   Replace the default statement with the exact known issues and their required
-   `**Ignored baseline:**` or `**Owned baseline repair:**` labels when
-   applicable. Do not treat a retry, by itself, as proof that a failure
-   predates the task. Use "None known" only after successful catalog inspection
-   establishes no applicable known entries, not when inspection is unavailable.
-5. **Complete, seal and guard.** Fill in scope, baseline declarations and the
-   validation section, then seal through the project's supported mechanism.
-   Run local plan guards against that revision and resolve admission errors.
-
-Before treating a draft as an admitted execution plan, confirm the provisioner
-generated its unique ID, exactly one adequate registered tier is bound, baseline
-declarations are complete, and the sealed plan passes local plan guards.
-A diagnostic or prerequisite record is not an admitted implementation plan.
-
-Every admitted plan must include this section, naming exactly one authorized tier.
-Native drafts name one intended tier, explicitly not yet bound:
-
-```markdown
-## Validation
-**Command:** `test-standard`
-**Why:** <one-line reason this tier covers the task>
-**Coverage evidence:** <current tier definition/workload reference and supported invocation>
-**Do not switch tiers:** This task ID is strictly bound to this tier. Other tiers will block execution; changes require a supported amendment.
-```
-
-Replace `test-standard` with the chosen registered tier. Keep the rationale
-specific to the task.
-
-### Publication and ordinary authorization
-
-A complete reviewable native draft may be published without local admission.
-An admitted plan must be allocated, bound, completed, sealed and guarded.
-Use the platform's actual supported route and payload limits.
-Retain complete local sealed content and revision context for execution and
-handoff; native task descriptions are not themselves local seals.
-
-Ordinary task approval authorizes the executing Agent's work. The Agent must
-respect native cancellation, approval and scope changes. The local gate does
-not independently authenticate native task state or intercept platform actions.
-There is no custom host-admission, publication-intent, full-readback, association,
-approval-evidence, receipt, signature, registry or environment opt-in requirement.
-Missing native integration alone does not block publication or local dispatch.
-Local JSON and a guard PASS establish neither approval nor test success.
-
-Do not invent unsupported API fields, publish incomplete plans, truncate required
-payloads, fabricate references, or blindly repeat uncertain writes. Preserve
-consumed identities and observed attempts; reconcile uncertainty using available
-platform capabilities and report unresolved outcomes without assuming success.
-
-### Follow-up compatibility in adopting projects
-
-Ordinary follow-ups obey all applicable Unified requirements from planning and
-publication through authorization, execution and closure. Owner-directed gate
-maintenance retains its exception; never force gate work through its own admission.
-Inspect the host's dedicated follow-up instructions, actual capabilities and
-limits. Keep its required route, parent linkage, categories, duplicate avoidance,
-one-shot/batch limits and standalone-session restrictions.
-
-Prepare every ordinary item as an explicitly unadmitted native draft or already
-admitted plan before a batch call and check each complete supported payload fits.
-Include complete reviewable content and retrieval context in the
-supported description. Partial or uncertain batches require per-item
-reconciliation without repeating the one-shot call. Missing the actual dedicated
-route or exceeding its real payload limits blocks that batch; absence of custom
-readback/association integration does not. Do not invent fields, truncate required
-content, or fall back to ordinary task creation. Platform constraints remain
-independent of local plan guards.
+Before drafting, publishing, admitting or proposing follow-up work, read
+[Planning and publication](references/planning-and-publication.md) in full.
+It is a required part of this contract, including the exact baseline and tier
+sections, safe provisioning order, unknown-write reconciliation and real host
+follow-up constraints. A complete UNADMITTED_NATIVE_DRAFT may be published;
+implementation and validation must wait for execution admission.
 
 ## Approval, revisions and amendments
 
@@ -310,11 +241,11 @@ unrelated changes or purely cosmetic edits into blanket reapproval requirements.
 
 ## Pre-implementation preflight and post-Start amendments
 
-For every task governed by this contract, automatically perform a preflight before
-implementation—not merely before tests. Use a verified host pre-dispatch hook when
-available; otherwise make it the executing Agent's first action after Start.
+For every governed task, perform preflight before implementation, not merely before
+tests. Make it the executing Agent's first action after Start; do not add a custom
+native-host admission hook or claim platform interception.
 Read-only inspection and supported plan preparation may precede admission;
-application edits, migrations, provider calls and validation workloads may not.
+application edits, migrations, state-changing provider calls and validation workloads may not.
 Starting a native task or changing its visible description is not gate admission.
 
 Inspect actual scope, governing contract and local plan revision, baseline
@@ -394,10 +325,15 @@ silently move historical seals to the current policy.
 - **Tier lock:** A top-level tier invocation that does not match the ID's bound
   tier must be blocked immediately. Supported workload steps supervised by that
   tier are not separate tier assignments.
-- **Bounded processes:** Use clean timeout bounds. Do not leave orphaned
-  daemons, unmanaged child processes, or unmonitored process trees.
-- **Single flight:** Do not start duplicate top-level validation runs
-  concurrently against the same target.
+- **Bounded processes:** Use host-supported supervision with finite timeout and
+  cleanup bounds. Do not leave orphaned daemons or unmanaged/unmonitored process
+  trees. Document actual containment limits rather than claiming control over
+  descendants or host actions the supervisor cannot govern.
+- **Single flight:** Do not start duplicate top-level validation runs concurrently
+  against the same target. A per-task lock protects one task identity; it does not
+  by itself coordinate different tasks writing shared outputs. Use the project's
+  supported resource coordination or isolated outputs for actual conflicts, without
+  serializing independent checks or requiring another skill by default.
 - **Honest reporting:** A command that was skipped, interrupted, timed out, or
   could not be observed to completion is not a passing check.
 
@@ -410,6 +346,8 @@ particular command shape. Supervised steps within the assigned tier remain
 allowed; do not change filters/skip flags to omit required checks or use another
 tier to evade admission. Separately authorized independent checks may inform
 diagnosis, but cannot substitute for assigned-tier validation or establish its PASS.
+No separate reviewer or independent-verifier task is required unless explicitly
+selected or already required by an identifiable applicable requirement.
 
 ## Failure classification and evidence gate
 
@@ -428,7 +366,9 @@ For each test failure, apply these rules in order:
 4. **Pragmatic evidence gate:** An unlisted failure may be self-classified as
    pre-existing only when strong contextual evidence supports that conclusion,
    such as relevant files being untouched by the task's diff or a documented
-   recent pattern. Record a brief agent note that names the observed evidence.
+   recent pattern. Untouched files are contextual evidence, not proof that changed
+   dependencies, configuration or shared state are unrelated. Record the observed
+   evidence and why it supports the classification.
    Use available project and run evidence; do not require the user to produce
    original receipts.
 5. **Insufficient evidence:** Treat any failure that cannot be verified as a
@@ -455,7 +395,10 @@ Conclude every task in exactly one of these states:
 - **INCOMPLETE:** Work is unfinished or the results are untrustworthy.
 
 Report the state with the validation command and its observed result. Do not
-report `PASS` when required checks were skipped, unverified, or failed.
+report `PASS` when required checks were skipped, unverified, or failed. Distinguish
+plan-guard validity, observed workload results, task acceptance and external
+activation. A merged native task or passing package test alone proves none of
+the other outcomes.
 
 Associate validation evidence with its task ID, admitted plan revision, assigned
 tier, applicable workload definition and tested implementation/target through
@@ -464,6 +407,19 @@ configuration or target changes does not automatically validate the current
 work. Reuse unaffected evidence when its applicability is supported; rerun
 affected required checks and disclose remaining gaps. Do not impose arbitrary
 expiry, a universal fingerprint format or blanket full-suite retesting.
+
+### Local completion and native task status
+
+Report local gate assessment, implementation delivery and native task-board status
+separately. Supported completion in an authorized destination can satisfy the same
+task's scope without rerunning implementation in its stale isolated environment.
+Native status reconciliation reads the actual delivery and bound validation evidence;
+it is not new application execution or another live admission. Use only supported
+Agent-native task interfaces with applicable authority, never project-code proxies.
+If unavailable, report the precise remaining task-board action without claiming a
+status change. Do not fabricate completion, duplicate the task or resume the old
+executor just to update a label. Relevant changed inputs still require applicable
+revalidation; reconciliation alone does not invalidate sound existing evidence.
 
 ### Owner-directed administrative closure
 
