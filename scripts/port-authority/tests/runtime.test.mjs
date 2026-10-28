@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { classifyRuntimeEnvironment } from "../../../.agents/skills/port-authority/scripts/runtime-environment.mjs";
@@ -7,6 +9,146 @@ import { probeApiHealth } from "../api-health.mjs";
 import { runtimePort as apiPort } from "../../../artifacts/api-server/src/lib/runtimePort.ts";
 import { runtimePort as webPort } from "../../../artifacts/pipeyard-count/runtimePort.ts";
 import { LEASE, ROOT, sharedCallers, validationStep } from "../validation-step.mjs";
+
+// Cooperative static caller audit, not shell analysis or arbitrary write detection.
+// Compare ALL scripts in these audited manifests, not just build-like names.
+// New/renamed/deleted aliases and changed commands require an explicit review.
+// Descriptors remain STAGED: this test never dispatches them or activates leases.
+// null means outside this finite descriptor inventory, NOT proven read-only.
+const reviewedScripts = {
+  "package.json": {
+    preinstall: ["sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'", null],
+    build: ["pnpm run typecheck && pnpm -r --if-present run build", "workspace:build"],
+    "validate:count-entry": ["pnpm run failure-gate:maintenance-check && node scripts/failure-gate/count-entry-workload.mjs", "workspace:build"],
+    "failure-gate:maintenance-check": ["node --test scripts/failure-gate/*.test.mjs", null],
+    "typecheck:libs": ["tsc --build", "workspace:libs"],
+    typecheck: ['pnpm run typecheck:libs && pnpm -r --filter "./artifacts/**" --filter "./scripts" --if-present run typecheck', "workspace:typecheck"],
+    "failure-gate:test": ["node --test .agents/scripts/failure-gate-policy.test.mjs", null],
+    "skills:audit": ["node .agents/scripts/audit-canonical-skills.mjs", null],
+    "skills:audit:test": ["node --test .agents/scripts/audit-canonical-skills.test.mjs", null],
+    "runtime:ports": ["node .agents/skills/port-authority/scripts/free-ports.mjs 8080 19299", "ports:inventory"],
+    "runtime:health": ["node scripts/port-authority/api-health.mjs", "api:health"],
+  },
+  "artifacts/api-server/package.json": {
+    // Persistent dev includes the finite conflicting build phase; not a lease
+    // around the persistent service. start itself is outside the finite audit.
+    dev: ["export NODE_ENV=development && pnpm run build && pnpm run start", "api:build"],
+    build: ["node ./build.mjs", "api:build"],
+    start: ["node --enable-source-maps ./dist/index.mjs", null],
+    test: ["node --experimental-strip-types --test test/*.test.mjs && tsx --test src/routes/pipeyard.test.ts src/routes/pipeyardCountTotals.test.ts src/routes/__tests__/pipeyard-admin-defaults.test.ts ../../artifacts/pipeyard-count/src/lib/catalog-import.test.ts", null],
+    typecheck: ["tsc -p tsconfig.json --noEmit", "api:typecheck"],
+  },
+  "artifacts/pipeyard-count/package.json": {
+    dev: ["vite --config vite.config.ts --host 0.0.0.0", null],
+    build: ["vite build --config vite.config.ts", "web:build"],
+    serve: ["vite preview --config vite.config.ts --host 0.0.0.0", null],
+    typecheck: ["tsc -p tsconfig.json --noEmit", "web:typecheck"],
+    "test:branding": ["node --test tests/branding.test.mjs", null],
+    "test:catalog-ui": ["node --test tests/catalog-card.test.mjs", null],
+    "test:supplied-catalog": ["node --experimental-strip-types --test tests/supplied-catalog.test.mjs", null],
+  },
+  "lib/api-spec/package.json": {
+    codegen: ["orval --config ./orval.config.ts && pnpm -w run typecheck:libs", "api-spec:codegen"],
+  },
+  "scripts/package.json": {
+    hello: ["tsx ./src/hello.ts", null],
+    typecheck: ["tsc -p tsconfig.json --noEmit", "scripts:typecheck"],
+    "ports:inventory": ["node ../.agents/skills/port-authority/scripts/free-ports.mjs 8080 19299", "ports:inventory"],
+    "health:api": ["node ./port-authority/api-health.mjs", "api:health"],
+  },
+};
+const reviewedConflicting = [
+  "workspace:libs", "workspace:typecheck", "workspace:build", "api:typecheck",
+  "web:typecheck", "scripts:typecheck", "api:build", "web:build", "api-spec:codegen",
+];
+const reviewedIndependent = ["ports:inventory", "api:health"];
+
+function assertReviewedScriptInventory(root) {
+  const seen = new Set();
+  for (const [file, reviewed] of Object.entries(reviewedScripts)) {
+    const { scripts } = JSON.parse(readFileSync(path.join(root, file), "utf8"));
+    const expected = Object.fromEntries(Object.entries(reviewed).map(([alias, [command]]) => [alias, command]));
+    assert.deepEqual(scripts, expected, `Package-script inventory drift: ${file}; review commands and caller classifications`);
+    for (const [, caller] of Object.values(reviewed)) {
+      if (caller === null) continue;
+      const shared = reviewedConflicting.includes(caller);
+      assert(shared || reviewedIndependent.includes(caller), `Unreviewed caller classification: ${caller}`);
+      const step = validationStep(caller, 600000);
+      assert.equal(step.sharedLease, shared ? LEASE : null, `Lease classification drift: ${caller}`);
+      assert.equal(step.command.some(value => value.endsWith("/validation-lock.mjs")), shared);
+      seen.add(caller);
+    }
+  }
+  assert.deepEqual([...seen].sort(), [...reviewedConflicting, ...reviewedIndependent].sort());
+  assert.deepEqual([...sharedCallers].sort(), [...reviewedConflicting].sort(), "Staged conflicting descriptor inventory drift");
+}
+
+function assertInventoryDriftDetected(root, file) {
+  assert.throws(
+    () => assertReviewedScriptInventory(root),
+    error => error.code === "ERR_ASSERTION" &&
+      error.message.startsWith(`Package-script inventory drift: ${file}; review commands and caller classifications`),
+    `Expected package-script drift to be detected in ${file}`,
+  );
+}
+
+function withInventoryFixture(run) {
+  // Only private synthetic manifests are written; no aliases are executed.
+  const root = mkdtempSync(path.join(tmpdir(), "caller-inventory-"));
+  try {
+    for (const [file, reviewed] of Object.entries(reviewedScripts)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), JSON.stringify({
+        scripts: Object.fromEntries(Object.entries(reviewed).map(([alias, [command]]) => [alias, command])),
+      }));
+    }
+    run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("package-script inventory matches reviewed conflicting and read-only independent callers (static, staged only)", () => {
+  assertReviewedScriptInventory(ROOT);
+  withInventoryFixture(root => assertReviewedScriptInventory(root));
+});
+
+test("private manifests with unknown build/typecheck/codegen aliases fail the same inventory assertion", () => {
+  for (const file of Object.keys(reviewedScripts)) {
+    for (const [alias, command] of [
+      ["build:extra", "vite build"], ["typecheck:extra", "tsc --build"],
+      ["codegen:extra", "orval --config ./orval.config.ts"],
+      ["innocent-name", "pnpm run build"],
+    ]) {
+      withInventoryFixture(root => {
+        assertReviewedScriptInventory(root);
+        const target = path.join(root, file);
+        const manifest = JSON.parse(readFileSync(target, "utf8"));
+        manifest.scripts[alias] = command;
+        writeFileSync(target, JSON.stringify(manifest));
+        assertInventoryDriftDetected(root, file);
+      });
+    }
+  }
+});
+
+test("mutating an audited command, including a read-only alias becoming a writer, fails inventory review", () => {
+  for (const [file, alias, command] of [
+    ["package.json", "build", "pnpm -r run build"],
+    ["artifacts/api-server/package.json", "typecheck", "tsc --build"],
+    ["lib/api-spec/package.json", "codegen", "orval --config other.config.ts"],
+    ["scripts/package.json", "health:api", "pnpm run typecheck"],
+  ]) {
+    withInventoryFixture(root => {
+      assertReviewedScriptInventory(root);
+      const target = path.join(root, file);
+      const manifest = JSON.parse(readFileSync(target, "utf8"));
+      manifest.scripts[alias] = command;
+      writeFileSync(target, JSON.stringify(manifest));
+      assertInventoryDriftDetected(root, file);
+    });
+  }
+});
 
 test("API and Vite reject missing, fractional, infinite and out-of-range bind ports", () => {
   for (const parse of [apiPort, webPort]) {

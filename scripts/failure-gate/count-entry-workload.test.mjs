@@ -114,6 +114,7 @@ test("recursive discovery includes future API/UI focused regressions", async (t)
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const steps = await readFile(path.join(root, "steps.txt"), "utf8");
   assert.match(steps, /run build/);
+  assert.match(steps, /^run test:db-schema-push$/m);
   assert.match(steps, /--test .*pipeyardCountTotals.test.ts/);
   assert.match(steps, /--test .*supplied-catalog.test.mjs/);
   assert.match(steps, /--test .*scripts\/port-authority\/tests\/health.test.mjs/);

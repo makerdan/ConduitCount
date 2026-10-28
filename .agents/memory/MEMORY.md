@@ -13,3 +13,4 @@
 - [Transaction pool starvation](transaction-pool-starvation.md) — validation inside a transaction must reuse its connection, not borrow another from the same pool.
 - [Yard naming intent](yard-naming-intent.md) — Company Yard is a personal/private default label, not permission to share or move inventory.
 - [Yard selection cancellation](yard-selection-cancellation.md) — keeping unsaved work must not force another tab back to the old shared selection.
+- [Development schema drift](development-schema-drift.md) — a merged Drizzle schema push may not match the database used by API tests; verify the target and table before retrying.
