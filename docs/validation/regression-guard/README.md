@@ -10,6 +10,18 @@ Authority: `.agents/skills/regression-guard/SKILL.md`, with adoption recorded in
 definition is introduced here. Sealed declarations carry its SHA-256 revision,
 classification and rationale. Preserve historical records and source history.
 
+The current revision is the full normative-package fingerprint
+`1e19c766f4eb453d7a123df93a10ea43925dc520a10f6fa078b9143d1d2bf4a3`,
+independently selected in `cutover.json`, not a core-only hash or a manifest's
+self-assertion. Both normative references are pinned and snapshotted with the core.
+New admissions preserve exact package snapshots under
+`.local/failure-gate/regression-guard-contracts/`; guards verify them read-only.
+The previous single-file revision is explicitly mapped to its unchanged snapshot
+in `contracts/`. Its old adoption record is preserved in `history/`.
+Unknown historical mappings block only affected work; do not bulk-rewrite seals.
+See [package reconciliation](package-reconciliation-handoff.md) for maintenance
+scope, recurrence guards, observed acceptance and host limitations.
+
 ## Before implementation
 
 The Agent automatically checks actual scope, current plan revision, authorization

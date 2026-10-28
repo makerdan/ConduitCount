@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "skill": "regression-guard",
+  "source": ".agents/skills/regression-guard/SKILL.md",
+  "adoptedRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
+  "adoptedAt": "2026-10-22",
+  "legacyTaskIds": [],
+  "evidence": {
+    "revision": "The installed canonical source is byte-identical to the source introduced by project history commit 36fd1bd on 2026-10-22.",
+    "cutover": "Durable integration metadata completed by owner-directed gate maintenance on 2026-10-22; not a claim that the earlier incomplete integration was executable.",
+    "legacyMappings": "No Unified records or historical record paths are present in the available working tree or git history. No native numeric reference is mapped. Unknown historical records remain record-scoped blockers."
+  }
+}

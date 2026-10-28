@@ -164,18 +164,21 @@ test("allows only the task's bound validation tier", () => {
   );
 });
 
-test("current policy pin, application prompt and dispatch compatibility agree without changing prior snapshots", async () => {
+test("current package pin, project guidance and dispatch compatibility agree without changing prior snapshots", async () => {
   const root = new URL("../../", import.meta.url);
   const source = async (file) => readFile(new URL(file, root), "utf8");
   const hash = (text) => createHash("sha256").update(text).digest("hex");
   const base = ".agents/skills/failure-gate-unified/";
   const manifest = JSON.parse(await source(`${base}PACKAGE-MANIFEST.json`));
-  for (const [file, metadata] of Object.entries(manifest.files)) {
+  for (const metadata of manifest.files) {
+    const file = metadata.path;
     const text = await source(`${base}${file}`);
     assert.equal(hash(text), metadata.sha256, file);
     assert.equal(Buffer.byteLength(text), metadata.bytes, file);
   }
-  const current = manifest.files["SKILL.md"].sha256;
+  const current = manifest.normativeContractSha256;
+  const pin = JSON.parse(await source("docs/validation/failure-gate/contract-pin.json"));
+  assert.equal(pin.revision, current);
   assert.ok(localExecutionRevisions.includes(current));
   for (const old of [
     "2025d914d570b364dea2e7b8bd9dda35881a9b60ccaca67d9d904060b37f6c22",
@@ -188,7 +191,8 @@ test("current policy pin, application prompt and dispatch compatibility agree wi
     assert.ok((await source(file)).includes(current), file);
   }
   const skill = await source(`${base}SKILL.md`);
-  assert.match(skill, /Ordinary task approval authorizes/);
-  assert.match(skill, /Missing native integration alone does not block/);
-  assert.doesNotMatch(await source(`${base}application-prompt.txt`), /therefore blocks dispatch/);
+  assert.match(skill, /Ordinary applicable task approval authorizes/);
+  assert.match(skill, /Under no circumstances install, integrate, add, restore or enable custom native-host/);
+  const planning = await source(`${base}references/planning-and-publication.md`);
+  assert.match(planning, /Missing custom native integration alone blocks neither publication nor/);
 });

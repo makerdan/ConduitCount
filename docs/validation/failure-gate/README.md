@@ -1,15 +1,24 @@
 # Failure Gate Unified project workflow
 
 The canonical contract is `.agents/skills/failure-gate-unified/SKILL.md`.
-Its SHA-256 revision is pinned by
-`.agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json`; the local gate
-rejects operations if the canonical file no longer matches that pin.
+Its full-package SHA-256 revision is independently pinned by
+`docs/validation/failure-gate/contract-pin.json`; the local gate checks the core,
+both normative references, and their manifest metadata against that project pin.
+Editing the supplied manifest cannot authorize a different contract.
 Each newly admitted task retains the exact skill revision it was sealed under in
 `.local/failure-gate/contracts/`. Historical snapshots remain at their original
 `docs/validation/failure-gate/contracts/` paths.
 
 The current contract revision is
-`97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd`. The
+`5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b`.
+Modular snapshots serialize every normative relative path and its exact UTF-8
+content; the revision hashes sorted path + NUL + file SHA-256 + LF, as specified
+by the package. New admissions also snapshot the full Regression Guard package
+under `.local/failure-gate/regression-guard-contracts/`. Guards are read-only.
+The older single-file revision
+`97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd`
+is preserved in `contracts/` and keeps its supported cooperative runner mapping.
+The
 immediately prior canonical revision remains byte-identical at
 `contracts/1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52.md`;
 the earlier revision remains at

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "skill": "failure-gate-unified",
+  "source": ".agents/skills/failure-gate-unified/SKILL.md",
+  "format": "normative-package-v1",
+  "revision": "5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b",
+  "normativeFiles": [
+    "SKILL.md",
+    "references/gate-maintenance.md",
+    "references/planning-and-publication.md"
+  ]
+}

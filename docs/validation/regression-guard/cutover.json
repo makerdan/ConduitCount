@@ -2,11 +2,23 @@
   "schemaVersion": 1,
   "skill": "regression-guard",
   "source": ".agents/skills/regression-guard/SKILL.md",
-  "adoptedRevision": "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1",
-  "adoptedAt": "2026-10-22",
+  "adoptedRevision": "1e19c766f4eb453d7a123df93a10ea43925dc520a10f6fa078b9143d1d2bf4a3",
+  "adoptedAt": "2026-10-27",
+  "format": "normative-package-v1",
+  "normativeFiles": [
+    "SKILL.md",
+    "reference/delivery-handoff.md",
+    "reference/enforcement-contract.md"
+  ],
+  "historicalRevisions": {
+    "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1": {
+      "format": "single-file",
+      "snapshot": "docs/validation/regression-guard/contracts/6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1.md"
+    }
+  },
   "legacyTaskIds": [],
   "evidence": {
-    "revision": "The installed canonical source is byte-identical to the source introduced by project history commit 36fd1bd on 2026-10-22.",
+    "revision": "Owner-authorized prospective full-package adoption on 2026-10-27. Historical single-file adoption and its exact source snapshot remain preserved; sealed task declarations and records are unchanged.",
     "cutover": "Durable integration metadata completed by owner-directed gate maintenance on 2026-10-22; not a claim that the earlier incomplete integration was executable.",
     "legacyMappings": "No Unified records or historical record paths are present in the available working tree or git history. No native numeric reference is mapped. Unknown historical records remain record-scoped blockers."
   }

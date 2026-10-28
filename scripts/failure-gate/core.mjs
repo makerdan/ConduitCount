@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { loadPinnedPackage, snapshotRevision, verifyRegressionSnapshot } from "./contracts.mjs";
 import {
   RegressionGuardError,
   renderRegressionGuardAnnouncement,
@@ -26,7 +27,7 @@ export const TIERS = [
 
 export const canonicalSkillPath = ".agents/skills/failure-gate-unified/SKILL.md";
 export const pinPath =
-  ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json";
+  "docs/validation/failure-gate/contract-pin.json";
 export const tiersPath = "docs/validation/tiers.json";
 export const baselinePath = "docs/validation/failure-baseline.json";
 export const stateRoot = ".local/failure-gate";
@@ -103,7 +104,7 @@ async function verifyMigratedLegacyPair(root, id, localRecordPath, legacyRecordP
     originalRecord.planPath !== sourcePlanPath ||
     migration.sourceRecordSha256 !== sha256(originalRecordBytes) ||
     migration.sourcePlanSha256 !== originalRecord.planSha256 ||
-    migration.sourceContractSha256 !== originalRecord.skillRevision ||
+    !/^[a-f0-9]{64}$/.test(migration.sourceContractSha256 ?? "") ||
     !Number.isInteger(localRecord.revision) ||
     localRecord.revision < originalRecord.revision ||
     Object.keys(migration.originPaths ?? {}).length !== 3 ||
@@ -135,6 +136,7 @@ async function verifyMigratedLegacyPair(root, id, localRecordPath, legacyRecordP
     if (
       sha256(source) !== expectedHash ||
       sha256(archived) !== expectedHash ||
+      (key === "contract" && snapshotRevision(source.toString("utf8")) !== originalRecord.skillRevision) ||
       !source.equals(archived)
     ) {
       throw new GateError(
@@ -232,7 +234,7 @@ async function verifyTaskHistoryMigration(
       archivedRecord.equals(legacyBytes) &&
       sha256(sourcePlan) === originalRecord.planSha256 &&
       sourcePlan.equals(archivedPlan) &&
-      sha256(sourceContract) === originalRecord.skillRevision &&
+      snapshotRevision(sourceContract.toString("utf8")) === originalRecord.skillRevision &&
       sourceContract.equals(archivedContract)
     );
   } catch {
@@ -344,16 +346,14 @@ export async function readContract(root) {
     readJson(root, regressionGuardCutoverPath, "Regression Guard cutover record"),
   ]);
 
-  const actualSkillHash = sha256(skill);
-  const expectedSkillHash = pin?.files?.["SKILL.md"]?.sha256;
-  if (
-    pin?.skill !== "failure-gate-unified" ||
-    pin?.source !== canonicalSkillPath ||
-    !/^[a-f0-9]{64}$/.test(expectedSkillHash ?? "") ||
-    actualSkillHash !== expectedSkillHash
-  ) {
+  let gatePackage;
+  let regressionPackage;
+  try {
+    gatePackage = await loadPinnedPackage(root, canonicalSkillPath, pin, "failure-gate-unified");
+    regressionPackage = await loadPinnedPackage(root, regressionGuardPath, regressionGuardCutover, "regression-guard");
+  } catch (error) {
     throw new GateError(
-      `Canonical skill pin mismatch: ${canonicalSkillPath} is ${actualSkillHash}, but ${pinPath} expects ${expectedSkillHash ?? "a valid SHA-256"}. Update the canonical source and pin together through owner-directed gate maintenance.`,
+      `Canonical skill pin mismatch or adopted revision does not match: ${error.message} Update the canonical source and pin together through owner-directed gate maintenance.`,
     );
   }
 
@@ -420,18 +420,18 @@ export async function readContract(root) {
       `${regressionGuardCutoverPath} must contain a valid schemaVersion 1 adoption record and explicit legacy task-ID mappings. Missing metadata is not treated as proof of historical applicability.`,
     );
   }
-  if (regressionGuardCutover.adoptedRevision !== sha256(regressionGuardSkill)) {
+  if (regressionGuardCutover.adoptedRevision !== regressionPackage.revision) {
     throw new GateError(
       `${regressionGuardCutoverPath} adopted revision does not match the installed canonical Regression Guard source. Reconcile adoption through owner-directed gate maintenance; do not infer a new cutover.`,
     );
   }
   return {
-    skill,
-    skillHash: actualSkillHash,
+    skill: gatePackage.snapshot,
+    skillHash: gatePackage.revision,
     tiers,
     baseline,
-    regressionGuardSkill,
-    regressionGuardHash: sha256(regressionGuardSkill),
+    regressionGuardSkill: regressionPackage.snapshot,
+    regressionGuardHash: regressionPackage.revision,
     regressionGuardCutover,
   };
 }
@@ -674,8 +674,8 @@ async function publishMigrationFile(filePath, content, { verifyExisting = true }
   }
 }
 
-async function persistContractSnapshot(root, skillHash, skill) {
-  const contractDir = path.join(root, stateRoot, "contracts");
+async function persistContractSnapshot(root, skillHash, skill, folder = "contracts") {
+  const contractDir = path.join(root, stateRoot, folder);
   await mkdir(contractDir, { recursive: true });
   const contractPath = path.join(contractDir, `${skillHash}.md`);
   // Publish complete bytes atomically without replacing any existing snapshot.
@@ -702,7 +702,7 @@ async function persistContractSnapshot(root, skillHash, skill) {
         `Historical skill revision is unreadable at ${contractPath}: ${readError.message}. Restore it before provisioning.`,
       );
     });
-    if (sha256(existing) !== skillHash) {
+    if (snapshotRevision(existing) !== skillHash || existing !== skill) {
       throw new GateError(
         `Historical skill revision collision at ${contractPath}. Restore the exact canonical content; do not overwrite the recorded revision.`,
       );
@@ -722,6 +722,7 @@ export async function prepareDraft(root, input) {
     tiers,
     baseline,
     regressionGuardHash,
+    regressionGuardSkill,
   } = await readContract(root);
   const tier = getRegisteredTier(tiers, input.tier);
   const declarations = resolveBaselineDeclarations(
@@ -749,13 +750,14 @@ export async function prepareDraft(root, input) {
     }
   }
 
-  return { skill, skillHash, tiers, baseline, regressionGuardHash, tier, declarations, regressionGuard };
+  return { skill, skillHash, tiers, baseline, regressionGuardHash, regressionGuardSkill, tier, declarations, regressionGuard };
 }
 
 export async function provisionTask(root, input, { beforePublish, onReserved } = {}) {
-  const { skill, skillHash, tiers, baseline, regressionGuardHash, tier, declarations, regressionGuard } =
+  const { skill, skillHash, tiers, baseline, regressionGuardHash, regressionGuardSkill, tier, declarations, regressionGuard } =
     await prepareDraft(root, input);
   await persistContractSnapshot(root, skillHash, skill);
+  await persistContractSnapshot(root, regressionGuardHash, regressionGuardSkill, "regression-guard-contracts");
   const id = randomUUID();
   const recordsDir = path.join(root, stateRoot, "records");
   const planDir = path.join(root, stateRoot, "plans");
@@ -1159,10 +1161,17 @@ export async function readSealedTask(
       );
     },
   );
-  if (sha256(historicalContract) !== record.skillRevision) {
+  if (snapshotRevision(historicalContract) !== record.skillRevision) {
     throw new GateError(
       `Preserved canonical skill revision for task ${id} does not match its recorded digest. Restore the exact revision from project history.`,
     );
+  }
+  if (record.regressionGuardRevision) {
+    try {
+      await verifyRegressionSnapshot(root, storageRoot, record.regressionGuardRevision, contract.regressionGuardCutover);
+    } catch (error) {
+      throw new GateError(`Task ${id} governing Regression Guard contract unavailable: ${error.message}`);
+    }
   }
   const planPath = path.join(root, record.planPath);
   let plan;
@@ -1301,7 +1310,7 @@ export async function migrateLegacyTask(root, id) {
     }
     if (
       sha256(planBytes) !== source.record.planSha256 ||
-      sha256(contractBytes) !== source.record.skillRevision
+      snapshotRevision(contractBytes.toString("utf8")) !== source.record.skillRevision
     ) {
       throw new GateError(
         `Legacy task ${id} plan or governing contract bytes do not match the sealed digests; migration stopped without changing its source.`,
@@ -1339,6 +1348,16 @@ export async function migrateLegacyTask(root, id) {
       path.join(root, localContractPath),
       contractBytes,
     );
+    if (source.record.regressionGuardRevision === source.contract.regressionGuardHash) {
+      const preserved = await verifyRegressionSnapshot(
+        root, legacyStateRoot, source.record.regressionGuardRevision,
+        source.contract.regressionGuardCutover,
+      );
+      await publishMigrationFile(
+        path.join(root, stateRoot, "regression-guard-contracts", `${source.record.regressionGuardRevision}.md`),
+        Buffer.from(preserved.snapshot),
+      );
+    }
     const workingCopyPath = path.join(root, source.record.localPlanPath);
     try {
       const existingWorkingCopy = await readFile(workingCopyPath);
@@ -1538,6 +1557,9 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       `revision-${record.revision}.json`,
     );
     await persistContractSnapshot(root, contract.skillHash, contract.skill);
+    if (regressionGuardRevision === contract.regressionGuardHash) {
+      await persistContractSnapshot(root, contract.regressionGuardHash, contract.regressionGuardSkill, "regression-guard-contracts");
+    }
     await writeImmutableOrVerify(nextPlanFile, planText);
     await writeImmutableOrVerify(
       historyPath,

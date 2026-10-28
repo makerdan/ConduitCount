@@ -31,6 +31,7 @@ import { admitNativeDraft } from "./native-draft.mjs";
 import { createFixtureRoot, runFixtureTaskTier } from "./testing/fixture-runner.mjs";
 import { acquireTaskLock, assertSameRevision, persistResult } from "./runner-state.mjs";
 import { validatePlanText } from "./core.mjs";
+import { snapshotRevision } from "./contracts.mjs";
 import {
   validateRegressionGuard,
   renderRegressionGuardSection,
@@ -91,14 +92,15 @@ test("interrupted native admission fails closed without replacement or historica
 test("draft policy cutover preserves prior cooperative admissions byte for byte", async t => {
   const root = await fixture(t);
   const skillPath = ".agents/skills/failure-gate-unified/SKILL.md";
-  const pinPath = ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json";
+  const pinPath = "docs/validation/failure-gate/contract-pin.json";
   const currentSkill = await readFile(path.join(root, skillPath));
   const currentPin = await readFile(path.join(root, pinPath));
   const oldHash = "1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52";
   const oldSkill = await readFile(path.join(projectRoot, `docs/validation/failure-gate/contracts/${oldHash}.md`));
   assert.equal(sha256(oldSkill), oldHash);
   const pin = JSON.parse(currentPin);
-  pin.files["SKILL.md"] = { bytes: oldSkill.length, sha256: oldHash };
+  pin.format = "single-file";
+  pin.revision = oldHash;
   await writeFile(path.join(root, skillPath), oldSkill);
   await writeFile(path.join(root, pinPath), JSON.stringify(pin));
   const old = await provisionTask(root, provisionInput());
@@ -119,9 +121,16 @@ async function fixture(t, { productionOnly = false } = {}) {
   const requiredFiles = [
     ".agents/skills/failure-gate-unified/SKILL.md",
     ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
+    ".agents/skills/failure-gate-unified/references/gate-maintenance.md",
+    ".agents/skills/failure-gate-unified/references/planning-and-publication.md",
+    "docs/validation/failure-gate/contract-pin.json",
     "docs/validation/tiers.json",
     "docs/validation/failure-baseline.json",
     ".agents/skills/regression-guard/SKILL.md",
+    ".agents/skills/regression-guard/PACKAGE-MANIFEST.json",
+    ".agents/skills/regression-guard/reference/enforcement-contract.md",
+    ".agents/skills/regression-guard/reference/delivery-handoff.md",
+    "docs/validation/regression-guard/contracts/6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1.md",
     "docs/validation/regression-guard/cutover.json",
     "docs/validation/failure-gate/contracts/ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b.md",
   ];
@@ -135,6 +144,7 @@ async function fixture(t, { productionOnly = false } = {}) {
   }
   const gateScripts = [
     "core.mjs",
+    "contracts.mjs",
     "new-plan.mjs",
     "native-draft.mjs",
     "amend-plan.mjs",
@@ -225,6 +235,10 @@ async function legacyFixture(root, { amended = false, withEvidence = false } = {
   const recordPath = path.join(root, legacyStateRoot, "records", `${record.id}.json`);
   const planPath = path.join(root, record.planPath);
   const contractPath = path.join(root, legacyStateRoot, "contracts", `${record.skillRevision}.md`);
+  const rgName = `${record.regressionGuardRevision}.md`;
+  const rgTarget = path.join(root, legacyStateRoot, "regression-guard-contracts", rgName);
+  await mkdir(path.dirname(rgTarget), { recursive: true });
+  await copyFile(path.join(root, stateRoot, "regression-guard-contracts", rgName), rgTarget);
   for (const file of [recordPath, planPath, contractPath]) {
     await mkdir(path.dirname(file), { recursive: true });
   }
@@ -704,7 +718,7 @@ test("canonical pin and baseline catalog load as project-owned inputs", async (t
   const contract = await readContract(root);
   assert.equal(
     contract.skillHash,
-    "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd",
+    "5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b",
   );
   assert.deepEqual(contract.baseline.entries, []);
   assert.equal(contract.tiers.tiers["test-heavy"].status, "unavailable");
@@ -721,6 +735,125 @@ test("canonical pin and baseline catalog load as project-owned inputs", async (t
   );
 });
 
+test("modular admission preserves exact core and references for both contracts", async (t) => {
+  const root = await fixture(t);
+  const contract = await readContract(root);
+  const prepared = await provisionTask(root, provisionInput());
+  const admitted = await readSealedTask(root, prepared.id);
+  for (const [folder, revision, expected] of [
+    ["contracts", contract.skillHash, contract.skill],
+    ["regression-guard-contracts", contract.regressionGuardHash, contract.regressionGuardSkill],
+  ]) {
+    const snapshot = await readFile(path.join(root, stateRoot, folder, `${revision}.md`), "utf8");
+    assert.equal(snapshotRevision(snapshot), revision);
+    assert.equal(snapshot, expected);
+    const parsed = JSON.parse(snapshot);
+    assert.equal(parsed.files.length, 3);
+    const skillDir = `.agents/skills/${parsed.skill}`;
+    for (const file of parsed.files) {
+      assert.equal(file.content, await readFile(path.join(root, skillDir, file.path), "utf8"));
+    }
+  }
+  assert.equal(admitted.record.skillRevision, contract.skillHash);
+  assert.equal(admitted.record.regressionGuardRevision, contract.regressionGuardHash);
+});
+
+test("reference-only drift and self-updated package manifests cannot replace project adoption", async (t) => {
+  for (const [skill, reference] of [
+    ["failure-gate-unified", "references/gate-maintenance.md"],
+    ["failure-gate-unified", "references/planning-and-publication.md"],
+    ["regression-guard", "reference/enforcement-contract.md"],
+    ["regression-guard", "reference/delivery-handoff.md"],
+  ]) {
+    const root = await fixture(t);
+    await installSentinel(root);
+    const prepared = await provisionTask(root, provisionInput());
+    const recordPath = path.join(root, stateRoot, "records", `${prepared.id}.json`);
+    const before = await readFile(recordPath);
+    const corePath = path.join(root, ".agents/skills", skill, "SKILL.md");
+    const coreBefore = await readFile(corePath);
+    const refPath = path.join(root, ".agents/skills", skill, reference);
+    await writeFile(refPath, `${await readFile(refPath, "utf8")}\nChanged reference.\n`);
+    await assert.rejects(readContract(root), /pin mismatch/);
+    const manifestPath = path.join(root, ".agents/skills", skill, "PACKAGE-MANIFEST.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    const content = await readFile(refPath);
+    Object.assign(manifest.files.find((entry) => entry.path === reference), {
+      sha256: sha256(content), bytes: content.length,
+    });
+    manifest.normativeContractSha256 = sha256([...manifest.normativeFiles].sort()
+      .map((name) => `${name}\0${manifest.files.find((file) => file.path === name).sha256}\n`).join(""));
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await assert.rejects(provisionTask(root, provisionInput()), /pin mismatch/);
+    await assert.rejects(amendTask(root, prepared.id, { reason: "Changed package is not adopted." }), /pin mismatch/);
+    await assert.rejects(withTaskContext(root, prepared.id, "test-standard"), /pin mismatch/);
+    assert.notEqual((await cli(root, prepared.id)).code, 0);
+    assert.deepEqual(await readFile(recordPath), before);
+    assert.deepEqual(await readFile(corePath), coreBefore);
+    assert.equal((await readdir(path.dirname(recordPath))).length, 1);
+    await assertNoSentinel(root);
+  }
+});
+
+test("missing normative reference and corrupt task snapshots block before execution without mutation", async (t) => {
+  for (const target of ["reference", "gate-snapshot", "guard-snapshot"]) {
+    const root = await fixture(t);
+    await installSentinel(root);
+    const prepared = await provisionTask(root, provisionInput());
+    const admitted = await readSealedTask(root, prepared.id);
+    const before = await readFile(admitted.recordPath);
+    if (target === "reference") {
+      await rm(path.join(root, ".agents/skills/regression-guard/reference/delivery-handoff.md"));
+    } else {
+      const folder = target === "gate-snapshot" ? "contracts" : "regression-guard-contracts";
+      const revision = target === "gate-snapshot" ? admitted.record.skillRevision : admitted.record.regressionGuardRevision;
+      const snapshotPath = path.join(root, stateRoot, folder, `${revision}.md`);
+      const snapshot = JSON.parse(await readFile(snapshotPath, "utf8"));
+      snapshot.files[1].content += "\nCorrupted preserved reference.\n";
+      await writeFile(snapshotPath, JSON.stringify(snapshot) + "\n");
+    }
+    await assert.rejects(withTaskContext(root, prepared.id, "test-standard"));
+    await assertNoSentinel(root);
+    assert.deepEqual(await readFile(admitted.recordPath), before);
+  }
+});
+
+test("prospective modular cutover leaves historical guard and gate seals unchanged", async (t) => {
+  const root = await fixture(t);
+  const gatePinPath = path.join(root, "docs/validation/failure-gate/contract-pin.json");
+  const cutoverPath = path.join(root, "docs/validation/regression-guard/cutover.json");
+  const gateSource = path.join(root, ".agents/skills/failure-gate-unified/SKILL.md");
+  const guardSource = path.join(root, ".agents/skills/regression-guard/SKILL.md");
+  const originals = await Promise.all([gatePinPath, cutoverPath, gateSource, guardSource].map((file) => readFile(file)));
+  const oldGateHash = "97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd";
+  const oldGuardHash = "6ae83efa7b986e684debd120a4c7f816379a8584cbe8b700ed5716e45993b7a1";
+  const oldGate = await readFile(path.join(projectRoot, `docs/validation/failure-gate/contracts/${oldGateHash}.md`));
+  const oldGuard = await readFile(path.join(projectRoot, `docs/validation/regression-guard/contracts/${oldGuardHash}.md`));
+  await installSentinel(root);
+  await writeFile(gateSource, oldGate);
+  await writeFile(guardSource, oldGuard);
+  await writeFile(gatePinPath, JSON.stringify({ ...JSON.parse(originals[0]), format: "single-file", revision: oldGateHash }));
+  await writeFile(cutoverPath, JSON.stringify({ ...JSON.parse(originals[1]), format: "single-file", adoptedRevision: oldGuardHash }));
+  const created = await provisionTask(root, provisionInput());
+  const prior = await readSealedTask(root, created.id);
+  const before = await readFile(prior.recordPath);
+  for (const [index, filename] of [gatePinPath, cutoverPath, gateSource, guardSource].entries()) {
+    await writeFile(filename, originals[index]);
+  }
+  const restored = await readSealedTask(root, created.id);
+  assert.equal(restored.record.skillRevision, oldGateHash);
+  assert.equal(restored.record.regressionGuardRevision, oldGuardHash);
+  assert.deepEqual(await readFile(prior.recordPath), before);
+  assert.equal((await cli(root, created.id)).code, 0);
+  const beforeAmendment = await readFile(prior.recordPath);
+  await amendTask(root, created.id, { reason: "Owner-authorized prospective adoption.", regressionGuard: fixtureGuard });
+  const amended = await readSealedTask(root, created.id);
+  const current = await readContract(root);
+  assert.equal(amended.record.skillRevision, current.skillHash);
+  assert.equal(amended.record.regressionGuardRevision, current.regressionGuardHash);
+  assert.deepEqual(await readFile(path.join(root, stateRoot, "records/history", created.id, "revision-1.json")), beforeAmendment);
+});
+
 test("a later canonical pin update does not invalidate a sealed historical contract", async (t) => {
   const root = await fixture(t);
   const created = await provisionTask(root, provisionInput());
@@ -728,31 +861,23 @@ test("a later canonical pin update does not invalidate a sealed historical contr
     root,
     ".agents/skills/failure-gate-unified/SKILL.md",
   );
-  const manifestPath = path.join(
-    root,
-    ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
-  );
+  const manifestPath = path.join(root, "docs/validation/failure-gate/contract-pin.json");
   const updatedSkill = `${await readFile(skillPath, "utf8")}\nUpdated canonical contract revision.\n`;
   await writeFile(skillPath, updatedSkill);
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.files["SKILL.md"].bytes = Buffer.byteLength(updatedSkill);
-  manifest.files["SKILL.md"].sha256 = createHash("sha256")
-    .update(updatedSkill)
-    .digest("hex");
+  manifest.format = "single-file";
+  manifest.revision = sha256(updatedSkill);
   await writeFile(manifestPath, JSON.stringify(manifest));
   const { record } = await readSealedTask(root, created.id);
-  assert.notEqual(record.skillRevision, manifest.files["SKILL.md"].sha256);
+  assert.notEqual(record.skillRevision, manifest.revision);
   assert.equal(record.state, "SEALED");
 });
 
 test("a broken canonical pin fails with a repair direction", async (t) => {
   const root = await fixture(t);
-  const manifestPath = path.join(
-    root,
-    ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
-  );
+  const manifestPath = path.join(root, "docs/validation/failure-gate/contract-pin.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.files["SKILL.md"].sha256 = "0".repeat(64);
+  manifest.revision = "0".repeat(64);
   await writeFile(manifestPath, JSON.stringify(manifest));
   await assert.rejects(readContract(root), /Canonical skill pin mismatch.*Update the canonical source and pin together/);
 });
@@ -1638,14 +1763,15 @@ test("policy cutover maps only the new revision and preserves old seals, attempt
   const root = await fixture(t, { productionOnly: true });
   const oldHash = "ed01c90cae90320e726da858c4cb9203545906e056ebfa4cc0fa34faef09a08b";
   const skillFile = path.join(root, ".agents/skills/failure-gate-unified/SKILL.md");
-  const pinFile = path.join(root, ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json");
+  const pinFile = path.join(root, "docs/validation/failure-gate/contract-pin.json");
   const newSkill = await readFile(skillFile, "utf8");
   const newPin = await readFile(pinFile, "utf8");
   const oldSkill = await readFile(path.join(root, "docs/validation/failure-gate/contracts", `${oldHash}.md`), "utf8");
   assert.equal(sha256(oldSkill), oldHash);
   const pin = JSON.parse(newPin);
   await writeFile(skillFile, oldSkill);
-  pin.files["SKILL.md"] = { bytes: Buffer.byteLength(oldSkill), sha256: oldHash };
+  pin.format = "single-file";
+  pin.revision = oldHash;
   await writeFile(pinFile, JSON.stringify(pin));
   await installSentinel(root);
   const historical = await provisionTask(root, provisionInput());

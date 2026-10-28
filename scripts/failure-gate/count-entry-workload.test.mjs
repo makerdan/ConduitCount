@@ -16,11 +16,17 @@ async function fixture(t) {
   const files = [
     ".agents/skills/failure-gate-unified/SKILL.md",
     ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
+    ".agents/skills/failure-gate-unified/references/gate-maintenance.md",
+    ".agents/skills/failure-gate-unified/references/planning-and-publication.md",
+    "docs/validation/failure-gate/contract-pin.json",
     ".agents/skills/regression-guard/SKILL.md",
+    ".agents/skills/regression-guard/PACKAGE-MANIFEST.json",
+    ".agents/skills/regression-guard/reference/enforcement-contract.md",
+    ".agents/skills/regression-guard/reference/delivery-handoff.md",
     "docs/validation/regression-guard/cutover.json",
     "docs/validation/failure-baseline.json",
     "docs/validation/tiers.json",
-    ...["core", "new-plan", "amend-plan", "guard-plan", "run-tier",
+    ...["core", "contracts", "new-plan", "amend-plan", "guard-plan", "run-tier",
       "runner-state", "workload", "regression-guard", "count-entry-workload"]
       .map((name) => `scripts/failure-gate/${name}.mjs`),
   ];
@@ -47,6 +53,7 @@ if (args.join(' ') === 'run validate:count-entry') {
   process.exit(result.status ?? 1);
 }
 if (args.join(' ') === 'run build') process.exit(0);
+if (args.join(' ') === 'run test:db-schema-push') process.exit(0);
 if (args.join(' ') === 'exec node ${portAuthorityPackage} --supervised') {
   const result = spawnSync(process.execPath, [args[2], args[3]], {stdio:'inherit'});
   process.exit(result.status ?? 1);

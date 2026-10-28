@@ -114,8 +114,11 @@ authorized amendment before adopting current rules. Gate maintenance uses
 disposable fixtures, not bulk migration of real ledgers. No remote
 synchronization is provided. See the Failure Gate README's storage boundary.
 
-The current canonical contract pin is
-`97685ec9ff0d9767436b850244e4c6cc2bfcaf07f9c1459a429acc65aca349dd`; preserve
+The current canonical full-package contract pin is
+`5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b`,
+independently selected in `docs/validation/failure-gate/contract-pin.json`.
+It covers the core and both normative references. The supplied package manifest
+is content metadata, not the project adoption authority. Preserve
 the previous exact snapshot at
 `docs/validation/failure-gate/contracts/1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52.md`
 and all historical records when updating it. Before implementation or
@@ -133,6 +136,11 @@ The separate
 allocated disposable roots, labels all results `fixtureOnly`, and is not a host
 adapter. Regression Guard declarations are required provisioning inputs;
 `docs/validation/regression-guard/cutover.json` records the installed adoption.
+Its current full-package revision is
+`1e19c766f4eb453d7a123df93a10ea43925dc520a10f6fa078b9143d1d2bf4a3`.
+Provisioning snapshots both complete contracts; guards verify preserved snapshots
+without rewriting them. Old single-file identities retain their exact snapshots
+and compatibility mappings. Do not edit pins or manifests to self-authorize drift.
 Unknown history blocks only dependent records, not unrelated current preparation.
 Do not treat
 local JSON, a plan guard PASS, caller-provided environment variables, proposals, or
