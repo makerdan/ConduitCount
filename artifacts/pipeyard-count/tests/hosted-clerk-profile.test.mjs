@@ -4,6 +4,11 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
+import {
+  assertTestAndCleanupOutcome,
+  cleanupClerkTestUserByEmail,
+  cleanupSignedInClerkTestUser,
+} from './clerk-test-cleanup.mjs';
 
 const viewports = [
   { width: 1280, height: 900, label: 'desktop' },
@@ -98,6 +103,9 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
   timeout: 300_000,
 }, async () => {
   const origin = previewOrigin();
+  const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+  const email = `pipeyard-profile-${suffix}+clerk_test@example.com`;
+  const password = `Qx${randomUUID()}!9`;
   await clerkSetup();
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
     (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
@@ -109,7 +117,6 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
   const context = await browser.newContext({ viewport: viewports[0] });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
-  let signedIn = false;
   let deleted = false;
   let testFailure;
   let cleanupFailure;
@@ -118,9 +125,6 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
     await setupClerkTestingToken({ page });
     await page.goto(`${origin}/sign-up`, { waitUntil: 'domcontentloaded' });
 
-    const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-    const email = `pipeyard-profile-${suffix}+clerk_test@example.com`;
-    const password = `Qx${randomUUID()}!9`;
     for (const [name, value] of [
       ['firstName', 'Pipeyard'],
       ['lastName', 'Test'],
@@ -141,7 +145,6 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
     await verificationPrepared;
     await page.getByRole('textbox', { name: 'Enter verification code' }).pressSequentially('424242');
     await page.waitForFunction(() => Boolean(window.Clerk?.user?.id));
-    signedIn = true;
 
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
@@ -205,25 +208,165 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
   } catch (error) {
     testFailure = error;
   } finally {
-    if (signedIn) {
-      try {
-        await page.evaluate(() => window.Clerk.user.delete());
-        await page.waitForFunction(() => !window.Clerk?.user?.id, null, { timeout: 30_000 });
-        deleted = true;
-      } catch (error) {
-        cleanupFailure = error;
+    try {
+      const userId = await page.evaluate(() => window.Clerk?.user?.id ?? null).catch(() => null);
+      if (userId) {
+        await cleanupSignedInClerkTestUser(page, userId);
+      } else {
+        await cleanupClerkTestUserByEmail({ email });
       }
+      deleted = true;
+    } catch (error) {
+      cleanupFailure = error;
     }
     await context.close();
     await browser.close();
   }
 
-  if (cleanupFailure) {
-    throw new Error(
-      'Could not delete the temporary Clerk development test account.',
-      { cause: cleanupFailure },
-    );
+  assertTestAndCleanupOutcome({ testFailure, cleanupFailure, deleted });
+});
+
+test('pre-sign-in cleanup deletes only the exact marked development test identity', async () => {
+  const email = 'pipeyard-profile-012345abcdef+clerk_test@example.com';
+  const unrelatedEmail = 'unrelated@example.com';
+  const requests = [];
+  let lookupCount = 0;
+  let accountCreated = false;
+  let testFailure;
+  let cleanupFailure;
+  let deleted = false;
+  const fetchImpl = async (url, options) => {
+    const parsedUrl = new URL(url);
+    requests.push({ url: parsedUrl, options });
+    if (options.method === 'DELETE') {
+      return {
+        ok: true,
+        async json() {
+          return { id: 'user_test_target', deleted: true };
+        },
+      };
+    }
+
+    lookupCount += 1;
+    return {
+      ok: true,
+      async json() {
+        return lookupCount === 1
+          ? [
+              { id: 'user_test_unrelated', email_addresses: [{ email_address: unrelatedEmail }] },
+              { id: 'user_test_target', email_addresses: [{ email_address: email }] },
+            ]
+          : [];
+      },
+    };
+  };
+
+  try {
+    accountCreated = true;
+    throw new Error('Verification failed after the temporary account was created.');
+  } catch (error) {
+    testFailure = error;
+  } finally {
+    try {
+      deleted = await cleanupClerkTestUserByEmail({
+        email,
+        publishableKey: 'pk_test_cleanup',
+        secretKey: 'sk_test_cleanup',
+        fetchImpl,
+      });
+    } catch (error) {
+      cleanupFailure = error;
+    }
   }
-  if (testFailure) throw testFailure;
-  assert.ok(deleted, 'The temporary Clerk development test account was not deleted.');
+
+  assert.equal(accountCreated, true);
+  assert.equal(deleted, true);
+  assert.equal(requests[0].url.searchParams.get('email_address[]'), email);
+  assert.equal(requests[1].options.method, 'DELETE');
+  assert.equal(requests[1].url.pathname, '/v1/users/user_test_target');
+  assert.equal(requests.length, 2);
+  assert.equal(requests.some(request => request.url.pathname.endsWith('user_test_unrelated')), false);
+  assert.throws(
+    () => assertTestAndCleanupOutcome({ testFailure, cleanupFailure, deleted }),
+    error => error === testFailure,
+  );
+});
+
+test('pre-sign-in cleanup is a no-op when lookup returns only unrelated identities', async () => {
+  const email = 'pipeyard-profile-012345abcdef+clerk_test@example.com';
+  const requests = [];
+  const deleted = await cleanupClerkTestUserByEmail({
+    email,
+    publishableKey: 'pk_test_cleanup',
+    secretKey: 'sk_test_cleanup',
+    fetchImpl: async (url, options) => {
+      requests.push({ url: new URL(url), options });
+      return {
+        ok: true,
+        async json() {
+          return [{ id: 'user_test_unrelated', email_addresses: [{ email_address: 'other@example.com' }] }];
+        },
+      };
+    },
+  });
+
+  assert.equal(deleted, false);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].options.method, undefined);
+});
+
+test('unsafe cleanup configuration and identities are rejected before any request', async () => {
+  let requestCount = 0;
+  const fetchImpl = async () => {
+    requestCount += 1;
+    throw new Error('Unexpected request.');
+  };
+  await assert.rejects(
+    cleanupClerkTestUserByEmail({
+      email: 'pipeyard-profile-012345abcdef+clerk_test@example.com',
+      publishableKey: 'pk_live_not-for-cleanup',
+      secretKey: 'sk_test_cleanup',
+      fetchImpl,
+    }),
+    /requires Clerk development keys/,
+  );
+  await assert.rejects(
+    cleanupClerkTestUserByEmail({
+      email: 'someone@example.com',
+      publishableKey: 'pk_test_cleanup',
+      secretKey: 'sk_test_cleanup',
+      fetchImpl,
+    }),
+    /Refusing to clean up/,
+  );
+  assert.equal(requestCount, 0);
+});
+
+test('cleanup request errors fail without exposing the Clerk secret key', async () => {
+  const secretKey = 'sk_test_do-not-print-this-value';
+  await assert.rejects(
+    cleanupClerkTestUserByEmail({
+      email: 'pipeyard-profile-012345abcdef+clerk_test@example.com',
+      publishableKey: 'pk_test_cleanup',
+      secretKey,
+      fetchImpl: async () => {
+        throw new Error(`Request failed while using ${secretKey}`);
+      },
+    }),
+    error => error.message.includes('cleanup request failed') &&
+      !error.message.includes(secretKey),
+  );
+});
+
+test('cleanup failure is surfaced without dropping the original test failure', () => {
+  const testFailure = new Error('Verification did not complete.');
+  const cleanupFailure = new Error('Could not delete the temporary Clerk development test account.');
+
+  assert.throws(
+    () => assertTestAndCleanupOutcome({ testFailure, cleanupFailure, deleted: false }),
+    error => error instanceof AggregateError &&
+      error.message.includes('temporary-account cleanup also failed') &&
+      error.errors[0] === testFailure &&
+      error.errors[1] === cleanupFailure,
+  );
 });
