@@ -143,6 +143,30 @@ test("personal count preference remains selected and can be saved after a failed
   });
 });
 
+test("Clerk account and security controls stay reachable in personal settings on desktop and mobile", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first }) => {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) {
+      await first.setViewportSize(viewport);
+      await first.goto(`${new URL(first.url()).origin}/settings`);
+      await first.getByRole("heading", { name: "Personal settings", exact: true }).waitFor();
+
+      const accountControls = first.getByRole("tab", { name: "Profile", exact: true });
+      await accountControls.waitFor({ state: "visible" });
+      await first.getByLabel("Name", { exact: true }).waitFor({ state: "visible" });
+      await first.getByRole("tab", { name: "Security", exact: true }).click();
+      await first.getByRole("button", { name: "Manage password", exact: true }).waitFor({ state: "visible" });
+      await first.getByRole("button", { name: "Manage two-step verification", exact: true }).waitFor({ state: "visible" });
+
+      const dimensions = await first.evaluate(() => ({
+        viewport: document.documentElement.clientWidth,
+        document: document.documentElement.scrollWidth,
+      }));
+      assert.ok(dimensions.document <= dimensions.viewport,
+        `Account controls overflow at ${viewport.width}px: ${JSON.stringify(dimensions)}`);
+    }
+  });
+});
+
 test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));

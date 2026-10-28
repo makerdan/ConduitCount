@@ -343,7 +343,7 @@ function PersonalSettingsPage() {
           <p className="mt-1 text-sm text-[#69736d]" data-testid="text-account-email">{user?.primaryEmailAddress?.emailAddress ?? 'Your sign-in email'}</p>
           <p className="mt-2 text-sm leading-6 text-[#69736d]">Update your profile, email addresses, password, and security using Clerk’s secure account controls.</p>
         </div>
-        <div className="overflow-hidden rounded-xl border border-[#e2dfd5] bg-white p-3 sm:p-5" data-testid="clerk-user-profile">
+        <div className="rounded-xl border border-[#e2dfd5] bg-white p-3 sm:p-5" data-testid="clerk-user-profile">
           <UserProfile routing="hash"/>
         </div>
       </section>

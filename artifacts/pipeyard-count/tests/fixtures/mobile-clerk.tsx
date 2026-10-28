@@ -21,4 +21,30 @@ function AuthProbe() {
 }
 export const SignIn = AuthProbe;
 export const SignUp = AuthProbe;
-export const UserProfile = AuthProbe;
+
+export function UserProfile() {
+  const [activeTab, setActiveTab] = React.useState<'profile' | 'security'>('profile');
+  return <div className="cl-rootBox flex w-full flex-col gap-4 sm:flex-row" data-testid="mock-user-profile">
+    <nav aria-label="Account controls" role="tablist" className="flex shrink-0 gap-2 sm:flex-col">
+      <button type="button" role="tab" aria-selected={activeTab === 'profile'}
+        onClick={() => setActiveTab('profile')} className="rounded-lg border px-3 py-2 text-sm">
+        Profile
+      </button>
+      <button type="button" role="tab" aria-selected={activeTab === 'security'}
+        onClick={() => setActiveTab('security')} className="rounded-lg border px-3 py-2 text-sm">
+        Security
+      </button>
+    </nav>
+    <section role="tabpanel" className="min-w-0 flex-1 space-y-4">
+      {activeTab === 'profile' ? <>
+        <h2 className="text-lg font-semibold">Profile</h2>
+        <label className="block text-sm">Name<input className="form-field mt-1 w-full" defaultValue="Test user"/></label>
+        <label className="block text-sm">Email address<input className="form-field mt-1 w-full" defaultValue="test@example.invalid"/></label>
+      </> : <>
+        <h2 className="text-lg font-semibold">Security</h2>
+        <button type="button" className="rounded-lg border px-3 py-2 text-sm">Manage password</button>
+        <button type="button" className="rounded-lg border px-3 py-2 text-sm">Manage two-step verification</button>
+      </>}
+    </section>
+  </div>;
+}

@@ -178,3 +178,44 @@ test('real public Clerk sign-in and sign-up controls fit narrow, short phones', 
     await browser?.close();
   }
 });
+
+test('real Clerk keeps personal settings behind the signed-out flow', {
+  timeout: 120_000,
+}, async () => {
+  const origin = previewOrigin();
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+    (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
+  let browser;
+
+  try {
+    browser = await chromium.launch({
+      executablePath,
+      headless: true,
+      args: ['--no-sandbox'],
+    });
+  } catch (error) {
+    assert.fail(`Real Clerk auth gate requires a working Playwright Chromium browser: ${error.message}`);
+  }
+
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      const response = await page.goto(`${origin}/settings`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 45_000,
+      });
+      assert.ok(response && response.status() < 400,
+        `Managed preview returned ${response?.status() ?? 'no response'} for /settings.`);
+      await page.getByTestId('link-sign-in').waitFor({ state: 'visible' });
+      assert.equal(new URL(page.url()).pathname, '/',
+        'A signed-out visitor must be returned to the public sign-in entry point.');
+      assert.equal(await page.getByTestId('clerk-user-profile').count(), 0,
+        'Signed-out visitors must not see account or security controls.');
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await browser?.close();
+  }
+});
