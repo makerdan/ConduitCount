@@ -27,3 +27,52 @@
 | R3 | Task #180’s Help orientation storage-failure browser coverage remains a separate, unfinished task. | Task #180’s own admitted plan and `test-standard-plus` run; this repair does not substitute for either. | No Task #180 workload was run. Its native task remains `IN_PROGRESS` and blocked by `WAITING_FOR_INPUT`. | No Help PASS or Task #180 completion is claimed. The four reported attempt records were left untouched; their underlying evidence was not available in this worker for linkage or inspection. |
 
 No production schema, inventory rows, account records, Help code, or test assertions were changed. To complete #225, the UI fixture failures need an explicitly authorized, supported scope amendment and repair before rerunning the same bound tier. Task #180 must independently resume and run its own admitted workload.
+
+## Yard-switcher request follow-up
+
+The initial revision-1 failure was recorded as a `test-standard-plus` failure
+whose UI phase rejected `GET /api/yard/personal-settings`. Its referenced
+evidence file,
+`.local/failure-gate/evidence/f8aa6c4f-ca39-495f-8e54-24c24341e607/1793219008121-351e8b59-3376-4532-8ec3-e5143e2d7d2a.json`,
+and the original runner log are not present in this workspace. Therefore the
+historical raw failure output and exact executed-source snapshot cannot be
+recovered here; the retained handoff summarizes the failure but does not retain
+the complete output.
+
+The registered tier is `pnpm run validate:count-entry`; its supported bound
+runner form is
+`TASK_ID=<task-id> TASK_PLAN_FILE=.local/tasks/<task-id>.md node scripts/failure-gate/run-tier.mjs <task-id> --tier test-standard-plus`.
+The handoff identifies the failed workload as this tier, but the unavailable
+record prevents independently recovering the original command's exact
+environment and arguments.
+
+The source history confirms the reported cause. The failed run timestamp is
+2026-10-28 20:23:28 UTC; commit `6b26880` was recorded at 20:35:15 UTC and added
+the exact `{ defaultCountMethod: null }` response to both
+`workspace-switcher.test.mjs` and `mobile-layout.test.mjs`. Its parent revision
+has no personal-settings GET branch in either fixture. In the switcher fixture,
+the unhandled request takes the strict `Unexpected GET ${pathname}` path, is
+added to the fixture error list, and is ultimately rejected by the test's
+no-errors assertion. The affected test is
+`combined Yard menu preserves identity through create, rename, errors and reload`;
+its `yardSyncFixture` companion test already had a controlled response and is
+not the source of this rejection. This establishes a pre-fix fixture run, not
+a remaining application-route defect.
+
+The current strict fixtures were checked with their narrow supported Node test
+invocations:
+
+```text
+pnpm --filter @workspace/pipeyard-count exec node --test tests/workspace-switcher.test.mjs
+tests 8; pass 8; fail 0; duration 40711.900981 ms
+
+pnpm --filter @workspace/pipeyard-count exec node --test tests/mobile-layout.test.mjs
+tests 4; pass 4; fail 0; duration 39513.727856 ms
+```
+
+Both fixture handlers now return only the controlled settings object for the
+recognized GET and continue to reject unknown requests. No code change is
+warranted. The historical failure is confirmed by its retained summary and
+source chronology, but its missing raw evidence prevents byte-for-byte
+confirmation of the loaded test file or reproduction of the full original
+failure output.
