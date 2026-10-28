@@ -587,6 +587,17 @@ test("session status row identifies the count and last-saved dates", () => {
   assert.match(sessionStatusRow, /\{statusLabel\(detail\.data\.status\)\}/);
 });
 
+test("session item cards show the SKU first with twice-sized bold text", () => {
+  const heading = app.match(/<h3 className="min-w-0">([\s\S]*?)<\/h3>/)?.[0];
+  assert.ok(heading, "the count card has a dedicated item heading");
+  assert.match(
+    heading,
+    /<span className="text-\[22px\] font-bold">\{item\.sku\}<\/span><span className="mono text-\[11px\] font-normal text-\[#69736d\]"> - \{item\.vendor\}<\/span>/,
+    "the SKU comes first in bold 22px text, followed by a secondary 11px vendor code",
+  );
+  assert.equal(22 / 11, 2, "the SKU is twice the vendor-code text size");
+});
+
 test("first-item search filters supplied fields, preserves vendor groups, clears, and requires explicit selection", () => {
   const entries = [
     { vendor: "Acme", sku: "R-10", description: "Rigid conduit", expandedDescription: "Galvanized steel" },
