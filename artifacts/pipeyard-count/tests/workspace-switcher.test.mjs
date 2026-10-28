@@ -9,6 +9,68 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { yardSyncFixture, yardA, yardB } from './fixtures/yard-sync.mjs';
+
+test('two tabs synchronize clean Yard caches and preserve a dirty catalog in its original scope', { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, second, origin, select, requests, errors }) => {
+    await first.goto(`${origin}/admin`, { waitUntil: 'domcontentloaded' });
+    await first.getByRole('heading', { name: 'Administrator access required', exact: true }).waitFor();
+    await first.evaluate(() => { window.__yardAdminDocument = 'retained'; });
+    await select(second, yardB);
+    await second.getByTestId('button-yard-menu').filter({ hasText: 'B workspace exact' }).waitFor();
+    assert.equal(await first.evaluate(() => window.__yardAdminDocument), 'retained',
+      'an account-scoped admin document is not reloaded by a regular Yard change');
+    assert.equal(new URL(first.url()).pathname, '/admin');
+    await first.getByTestId('link-return-yard').click();
+    for (const page of [first, second]) {
+      await page.getByTestId('button-yard-menu').filter({ hasText: 'B workspace exact' }).waitFor();
+      await page.getByText('B saved count', { exact: true }).waitFor();
+    }
+    assert.ok(requests.filter(r => r.pathname === '/api/yard/sessions' && r.scope === yardB).length >= 2,
+      'both tabs fetch new scoped data, not the old cache');
+    await select(second, yardA);
+    await first.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
+    await second.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
+    await first.goto(`${origin}/catalog`);
+    await first.getByTestId('button-add-item').click();
+    await first.getByTestId('input-item-vendor').fill('Unsaved vendor');
+    await first.getByTestId('input-item-sku').fill('UNSAVED');
+    await first.getByTestId('input-item-description').fill('Retain this catalog draft');
+    await first.getByTestId('select-item-length').selectOption('20');
+    await select(second, yardB);
+    await first.getByRole('dialog', { name: 'Yard selection changed', exact: true }).waitFor();
+    assert.equal(await first.getByTestId('button-yard-menu').innerText(), 'A workspace exact');
+    await first.keyboard.press('Escape');
+    await first.getByRole('dialog', { name: 'Yard selection changed', exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await first.getByTestId('input-item-vendor').inputValue(), 'Unsaved vendor',
+      'Escape keeps the Yard without closing the catalog editor underneath');
+    await select(second, yardA);
+    await second.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
+    await select(second, yardB);
+    await first.getByRole('dialog', { name: 'Yard selection changed', exact: true }).waitFor();
+    await first.getByTestId('button-review-yard').click();
+    assert.equal(await first.getByTestId('input-item-vendor').inputValue(), 'Unsaved vendor');
+    const writeCount = requests.filter(r => r.method !== 'GET').length;
+    await first.getByTestId('button-save-item').click();
+    await first.getByRole('alert').waitFor();
+    assert.equal(requests.filter(r => r.method !== 'GET').length, writeCount, 'review blocks outgoing writes');
+    await first.getByTestId('button-keep-yard').click();
+    await first.getByTestId('button-save-item').click();
+    await first.getByRole('dialog', { name: 'Add catalog item', exact: true }).waitFor({ state: 'detached' });
+    const writes = requests.filter(r => r.method !== 'GET');
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].scope, yardA, 'kept draft saves only under its displayed Yard');
+    assert.equal(writes[0].data.vendor, 'Unsaved vendor');
+    assert.equal(await second.getByTestId('button-yard-menu').innerText(), 'B workspace exact',
+      'keeping one tab does not force other tabs back');
+    await first.reload();
+    await first.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
+    await select(second, null);
+    await first.getByTestId('button-yard-menu').filter({ hasText: 'Company Yard' }).waitFor();
+    assert.equal(await first.evaluate(() => sessionStorage.getItem('pipeyard.tabWorkspaceId')), 'null');
+    assert.deepEqual(errors, []);
+  });
+});
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const clerkFixture = fileURLToPath(new URL('./fixtures/mobile-clerk.tsx', import.meta.url));

@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
@@ -12,6 +12,7 @@ import {
   Trash2, X
 } from 'lucide-react';
 import {
+  getSelectedYard, yardSelectionKey, blockYardWrites, keepSelectedYard, commitYardSelection, resetYardSelection,
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getGetYardWorkspacePrivateCopyQueryKey,
   getListCountSessionsQueryKey, getListSuppliedCatalogQueryKey, getListYardItemsQueryKey,
   useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
@@ -83,7 +84,7 @@ function dateLabel(value?: string | null) { return value ? new Date(value).toLoc
 function statusLabel(status: string) { return status === 'completed' ? 'Complete' : 'In progress'; }
 
 function imageUrl(path: string) {
-  const workspaceId = window.localStorage.getItem('pipeyard.activeWorkspaceId');
+  const workspaceId = getSelectedYard();
   return `/api/storage${path}${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`;
 }
 function CacheInvalidator() {
@@ -95,7 +96,7 @@ function CacheInvalidator() {
       const id = user?.id ?? null;
       if (lastUser.current !== undefined && lastUser.current !== id) {
         client.clear();
-        window.localStorage.removeItem('pipeyard.activeWorkspaceId');
+        resetYardSelection();
       }
       lastUser.current = id;
     });
@@ -135,6 +136,7 @@ function ClerkRoutes() {
     routerReplace={(to) => setLocation(stripBase(to), { replace: true })}>
     <QueryClientProvider client={queryClient}>
       <CacheInvalidator/>
+      <YardSelectionBoundary/>
       <Switch>
         <Route path="/" component={HomeRedirect}/>
         <Route path="/sign-in/*?" component={SignInPage}/>
@@ -320,9 +322,97 @@ function HelpOrientationCard() {
   </section>;
 }
 
+// Capture transitions above the pages, including forms rendered in portals.
+let requestYardSelection: (next: string | null, publish?: boolean) => void = () => {};
+const yardDraftChecks = new Set<() => boolean>();
+function useYardDraftProtection(dirty: boolean) {
+  const current = useRef(dirty);
+  current.current = dirty;
+  useEffect(() => {
+    const check = () => current.current;
+    yardDraftChecks.add(check);
+    return () => { yardDraftChecks.delete(check); };
+  }, []);
+}
+function YardSelectionBoundary() {
+  const client = useQueryClient();
+  const [location] = useLocation();
+  const deferred = useRef<{ id: string | null; publish: boolean } | null>(null);
+  const isSaving = () => client.isMutating({ predicate: mutation =>
+    !['createYardWorkspace', 'acceptYardWorkspaceInvitation'].includes(String(mutation.options.mutationKey?.[0])) }) > 0;
+  const [pending, setPending] = useState<{ id: string | null; publish: boolean } | null>(null);
+  const [review, setReview] = useState(false);
+  useEffect(() => () => blockYardWrites(false), []);
+  const accept = (next: string | null, publish: boolean) => {
+    // A running save must settle in its original document; never abort it to switch.
+    if (isSaving()) return;
+    blockYardWrites(true);
+    void client.cancelQueries();
+    client.clear();
+    commitYardSelection(next, publish);
+  };
+  useEffect(() => {
+    const hasDrafts = () => [...countDrafts.values()].some(draft =>
+      hasUnsavedCountEntryDraft(Boolean(draft.fields.dirty), draft.extraLiftSize, draft.photoFiles.length))
+      || [...yardDraftChecks].some(check => check());
+    const request = (next: string | null, publish = true) => {
+      // Admin requests deliberately ignore Yard headers and target explicit accounts.
+      // Never reload an account editor because another tab changed its regular Yard.
+      if (/(?:^|\/)admin(?:\/|$)/.test(window.location.pathname)) {
+        deferred.current = { id: next, publish };
+        return;
+      }
+      if (next === getSelectedYard()) {
+        blockYardWrites(false);
+        setPending(null);
+        return;
+      }
+      if (hasDrafts() || isSaving()) {
+        blockYardWrites(true);
+        setReview(false);
+        setPending({ id: next, publish });
+      } else accept(next, publish);
+    };
+    requestYardSelection = request;
+    const changed = (event: StorageEvent) => {
+      if (event.storageArea === window.localStorage && (event.key === yardSelectionKey || event.key === null)) {
+        request(window.localStorage.getItem(yardSelectionKey), false);
+      }
+    };
+    window.addEventListener('storage', changed);
+    if (deferred.current) {
+      const next = deferred.current;
+      deferred.current = null;
+      request(next.id, next.publish);
+    }
+    return () => {
+      requestYardSelection = () => {};
+      window.removeEventListener('storage', changed);
+    };
+  }, [client, location]);
+  const keep = () => { keepSelectedYard(); setPending(null); setReview(false); };
+  if (!pending) return null;
+  if (review) return <div role="status" className="fixed top-3 left-3 right-3 z-[70] rounded-xl border border-[#d8c8a6] bg-[#fbfaf6] p-4 shadow-xl">
+    <p>You are reviewing unsaved work in this Yard. Saving is paused until you choose.</p>
+    <div className="mt-2 flex flex-wrap gap-2"><Button onClick={keep} data-testid="button-keep-yard">Keep this Yard and enable saving</Button><Button onClick={() => setReview(false)}>Review Yard change</Button></div>
+  </div>;
+  return <Modal title="Yard selection changed" close={keep} focusOnOpen>
+    <p>Another Yard was selected. Your unsaved work is still in this Yard, and saving is paused. Keep this Yard to finish saving here, review your work, or discard unsaved changes and switch. Saved work is not deleted.</p>
+    <div className="mt-4 flex flex-wrap gap-2">
+      <Button onClick={keep} data-testid="button-keep-yard">Keep this Yard</Button>
+      <Button onClick={() => setReview(true)} data-testid="button-review-yard">Review unsaved work</Button>
+      <Button onClick={() => {
+        if (isSaving()) return;
+        if (window.confirm('Discard unsaved changes and switch Yards? Saved work will remain in its original Yard.')) accept(pending.id, pending.publish);
+      }} data-testid="button-discard-yard">Discard unsaved work and switch</Button>
+    </div>
+    {isSaving() && <p>Wait for the current save to finish before switching.</p>}
+  </Modal>;
+}
+
 function WorkspaceSwitcher() {
   const client = useQueryClient();
-  const [activeId, setActiveId] = useState<string | null>(() => window.localStorage.getItem('pipeyard.activeWorkspaceId'));
+  const activeId = getSelectedYard();
   const [manage, setManage] = useState(false);
   const [createOnly, setCreateOnly] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -404,19 +494,14 @@ function WorkspaceSwitcher() {
 
   useEffect(() => {
     if (activeId && workspaces.isSuccess && !active) {
-      window.localStorage.removeItem('pipeyard.activeWorkspaceId');
-      setActiveId(null);
-      client.clear();
+      requestYardSelection(null);
     }
   }, [active, activeId, client, workspaces.isSuccess]);
 
   // Called only with listed choices or IDs returned by successful create/join.
   const activateWorkspace = (nextId: string | null) => {
     if (nextId === activeId) return;
-    if (nextId) window.localStorage.setItem('pipeyard.activeWorkspaceId', nextId);
-    else window.localStorage.removeItem('pipeyard.activeWorkspaceId');
-    client.clear();
-    window.location.reload();
+    requestYardSelection(nextId);
   };
   const switchWorkspace = (workspaceId: string) => {
     const nextId = workspaceId || null;
@@ -706,6 +791,7 @@ function SessionsPage() {
   const client = useQueryClient();
   const [, setLocation] = useLocation();
   const [dialog, setDialog] = useState(false);
+  useYardDraftProtection(dialog);
   const [title, setTitle] = useState('');
   const [countDate, setCountDate] = useState(new Date().toISOString().slice(0, 10));
   const [countMethod, setCountMethod] = useState<'primary_only' | 'areas_first'>('primary_only');
@@ -802,9 +888,11 @@ function CatalogPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyUpload, setBusyUpload] = useState(false);
+  useYardDraftProtection(adding || !!editing || busyUpload);
   const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  useYardDraftProtection(importOpen || bulkImportOpen);
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
@@ -912,13 +1000,20 @@ function CatalogEmpty({ onAdd }: { onAdd: () => void }) {
 
 function Modal({ title, children, close, wide = false, focusOnOpen = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean; focusOnOpen?: boolean }) {
   const dialogElement = useRef<HTMLElement>(null);
+  const titleId = useId();
   useEffect(() => {
     if (focusOnOpen && !dialogElement.current?.contains(document.activeElement)) dialogElement.current?.focus({ preventScroll: true });
   }, [focusOnOpen]);
-  useEffect(() => { const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [close]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].at(-1) === dialogElement.current) close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close]);
   return createPortal(<div className="fixed inset-0 z-50 flex items-end justify-center bg-[#17211f]/55 p-0 sm:items-center sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-    <section ref={dialogElement} tabIndex={focusOnOpen ? -1 : undefined} role="dialog" aria-modal="true" aria-labelledby="dialog-title" className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#d8d5ca] bg-[#fbfaf6] p-5 shadow-2xl sm:rounded-2xl sm:p-6', wide ? 'max-w-[720px]' : 'max-w-[480px')}>
-      <div className="mb-5 flex items-start justify-between gap-4"><h2 id="dialog-title" className="brand text-xl font-bold">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-1.5 text-[#69736d] hover:bg-[#eeede5]" data-testid="button-close-dialog"><X size={19}/></button></div>{children}
+    <section ref={dialogElement} tabIndex={focusOnOpen ? -1 : undefined} role="dialog" aria-modal="true" aria-labelledby={titleId} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-[#d8d5ca] bg-[#fbfaf6] p-5 shadow-2xl sm:rounded-2xl sm:p-6', wide ? 'max-w-[720px]' : 'max-w-[480px]')}>
+      <div className="mb-5 flex items-start justify-between gap-4"><h2 id={titleId} className="brand text-xl font-bold">{title}</h2><button onClick={close} aria-label="Close dialog" className="rounded-lg p-1.5 text-[#69736d] hover:bg-[#eeede5]" data-testid="button-close-dialog"><X size={19}/></button></div>{children}
     </section>
   </div>, document.body);
 }
@@ -945,6 +1040,7 @@ function SessionPage() {
   const [selectedSuppliedKeys, setSelectedSuppliedKeys] = useState<Set<string>>(() => new Set());
   const [isAddingSuppliedBatch, setIsAddingSuppliedBatch] = useState(false);
   const [areaEditorOpen, setAreaEditorOpen] = useState(false);
+  useYardDraftProtection(areaEditorOpen);
   const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string; kind: Exclude<CountLocationKind, 'primary'> }>>([]);
   const [areaEditorError, setAreaEditorError] = useState('');
   const [countMode, setCountMode] = useState<CountMode>('guided');

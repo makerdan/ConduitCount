@@ -1,3 +1,5 @@
+import { assertYardWriteAllowed, getSelectedYard } from "./yard-selection";
+
 export type CustomFetchOptions = RequestInit & {
   responseType?: "json" | "text" | "blob" | "auto";
 };
@@ -339,6 +341,10 @@ export async function customFetch<T = unknown>(
   const isAdminWorkbenchRoute =
     typeof window !== "undefined" &&
     /(?:^|\/)admin(?:\/|$)/.test(window.location.pathname);
+  const isYardRequest = typeof window !== "undefined" && !isAdminWorkbenchRoute &&
+    /\/api\/(yard|storage)\//.test(resolveUrl(input));
+  const isYardWrite = isYardRequest && method !== "GET" && method !== "HEAD";
+  if (isYardWrite) assertYardWriteAllowed();
 
   if (
     typeof window !== "undefined" &&
@@ -346,7 +352,7 @@ export async function customFetch<T = unknown>(
     !headers.has("x-workspace-id") &&
     /\/api\/(yard|storage)\//.test(resolveUrl(input))
   ) {
-    const workspaceId = window.localStorage.getItem("pipeyard.activeWorkspaceId");
+    const workspaceId = getSelectedYard();
     if (workspaceId) headers.set("x-workspace-id", workspaceId);
   }
 
@@ -373,6 +379,8 @@ export async function customFetch<T = unknown>(
 
   const requestInfo = { method, url: resolveUrl(input) };
 
+  // Auth may have awaited while a storage notification opened the choice dialog.
+  if (isYardWrite) assertYardWriteAllowed();
   const response = await fetch(input, { ...init, method, headers });
 
   if (!response.ok) {

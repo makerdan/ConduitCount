@@ -9,6 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer as createViteServer } from "vite";
+import { yardSyncFixture, yardA, yardB, itemId as syncItem, sessionId as syncSession } from './fixtures/yard-sync.mjs';
 import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
 import {
   canMoveToCountLocation,
@@ -47,6 +48,51 @@ const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
 const sessionStatusRow = sessionPage.match(/<div className="mb-5 flex flex-wrap items-center justify-between[\s\S]*?<\/div>\s*<button onClick=\{\(\) => setCalculator/)?.[0];
+
+test("a second tab cannot retarget a dirty count; keep, review and discard are recoverable", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, second, origin, select, requests, errors }) => {
+    await first.goto(`${origin}/sessions/${syncSession}?selectItem=${syncItem}`);
+    const input = first.getByTestId(`input-primary-singles-${syncItem}`);
+    await input.fill('17');
+    await select(second, yardB);
+    await first.getByRole('dialog', { name: 'Yard selection changed', exact: true }).waitFor();
+    assert.equal(await input.inputValue(), '17');
+    assert.equal(await first.getByTestId('button-yard-menu').innerText(), 'A workspace exact');
+    await first.getByTestId('button-review-yard').click();
+    await first.getByTestId(`button-save-line-${syncItem}`).click();
+    await first.waitForFunction(id => {
+      const button = document.querySelector(`[data-testid="button-save-line-${id}"]`);
+      return button && !button.disabled && button.textContent === 'Save count';
+    }, syncItem);
+    assert.equal(await input.inputValue(), '17');
+    assert.match(await first.getByRole('status').innerText(), /Saving is paused/);
+    assert.equal(requests.filter(r => r.method !== 'GET').length, 0);
+    await first.getByTestId('button-keep-yard').click();
+    await first.getByTestId(`button-save-line-${syncItem}`).click();
+    await first.getByText('Saved · 340 ft', { exact: true }).waitFor();
+    const writes = requests.filter(r => r.method !== 'GET');
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].scope, yardA);
+    assert.equal(writes[0].data.primarySingles, 17);
+    await input.fill('29');
+    // Toggle through A because the other tab is already in B.
+    await select(second, yardA);
+    await second.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
+    await select(second, yardB);
+    await first.getByRole('dialog', { name: 'Yard selection changed', exact: true }).waitFor();
+    first.once('dialog', dialog => dialog.dismiss());
+    await first.getByTestId('button-discard-yard').click();
+    assert.equal(await input.inputValue(), '29', 'cancel discard preserves exact input and context');
+    assert.equal(await first.getByTestId('button-yard-menu').innerText(), 'A workspace exact');
+    first.once('dialog', dialog => dialog.accept());
+    await first.getByTestId('button-discard-yard').click();
+    await first.waitForURL(`${origin}/sessions`);
+    await first.getByTestId('button-yard-menu').filter({ hasText: 'B workspace exact' }).waitFor();
+    await first.getByText('B saved count', { exact: true }).waitFor();
+    assert.equal(requests.filter(r => r.method !== 'GET').length, 1, 'discard does not save the old draft');
+    assert.deepEqual(errors, []);
+  });
+});
 
 test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
