@@ -77,6 +77,10 @@ jobs:
           BASE_PATH: /
         timeout-minutes: 30
 
+      - name: Test database schema-push target guard
+        run: pnpm run test:db-schema-push
+        timeout-minutes: 5
+
       - name: Test API server
         run: pnpm --filter @workspace/api-server test
         timeout-minutes: 15

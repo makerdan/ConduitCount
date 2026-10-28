@@ -79,6 +79,7 @@ export async function runCountEntryWorkload(root) {
     await access(path.join(root, file));
   }
   await command(root, ["run", "build"]);
+  await command(root, ["run", "test:db-schema-push"]);
   for (const [label, files] of Object.entries(suites)) {
     console.log(`[count-entry] ${label}: ${files.length} discovered suites\n${files.join("\n")}`);
     // Use the API package's existing tsx dependency for both TS and MJS suites.

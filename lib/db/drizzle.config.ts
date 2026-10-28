@@ -1,9 +1,8 @@
 import { defineConfig } from "drizzle-kit";
 import path from "path";
+import { assertDevelopmentSchemaTarget } from "./scripts/schema-push-guard.mjs";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL, ensure the database is provisioned");
-}
+assertDevelopmentSchemaTarget();
 
 export default defineConfig({
   schema: path.join(__dirname, "./src/schema/index.ts"),

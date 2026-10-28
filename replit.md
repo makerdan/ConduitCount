@@ -12,7 +12,10 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
+- `pnpm --filter @workspace/db run push` — push DB schema changes only after
+  setting `DATABASE_SCHEMA_PUSH_TARGET=development` and confirming
+  `DATABASE_URL` is the development database. Production-marked and unclassified
+  targets are refused before Drizzle starts.
 - Required env: `DATABASE_URL` — Postgres connection string
 
 ## Unified Light — selected project guidance

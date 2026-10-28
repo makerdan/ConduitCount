@@ -7,6 +7,7 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "validate:count-entry": "pnpm run failure-gate:maintenance-check && node scripts/failure-gate/count-entry-workload.mjs",
     "failure-gate:maintenance-check": "node --test scripts/failure-gate/*.test.mjs",
+    "test:db-schema-push": "node --test lib/db/scripts/schema-push.test.mjs",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "failure-gate:test": "node --test .agents/scripts/failure-gate-policy.test.mjs",
