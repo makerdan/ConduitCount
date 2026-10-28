@@ -15,6 +15,44 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
 - Required env: `DATABASE_URL` — Postgres connection string
 
+## Unified Light — selected project guidance
+
+ConduitCount / Pipeyard Count adopts [ARCHITECTURE (Unified Light)](docs/ARCHITECTURE%20%28Unified%20Light%29.md),
+revision **2026-10-26 — task-plan comparison and simplification of existing systems**,
+as subordinate proportionality guidance. The exact selected source is
+`attached_assets/ARCHITECTURE_(Unified_Light)_1793154596966.md`; its original
+“proposed guidance” status describes the source's publication, not this project's
+selection. Root `ARCHITECTURE.md` remains descriptive and unchanged.
+
+- Current owner authorization and applicable canonical `.agents` contracts remain
+  binding; Light neither waives obligations nor installs newer contracts it describes.
+  Unified Master is explanatory context, not another gate or adoption prerequisite.
+  Upstream updates do not silently update this selected project revision.
+- During existing preflight, compare **only the task selected for execution** with
+  current implementation, applicable contracts and Light: is it still needed,
+  accurate, proportionate and authorized? Compatible plans proceed unchanged through
+  existing admission. Reconcile stale wording through supported revision/amendment
+  routes, preserving seals and bindings; obtain approval for uncovered material
+  changes before affected work. Report consequential conflicts and the smallest
+  proposed amendment before changing affected obligations.
+- Reuse authorization that actually covers the work. Keep blockers local to dependent
+  operations and continue independent permitted work. Do not require backlog-wide
+  review, recreate completed work, automatically rewrite plans or resume old executors.
+- For concrete relevant complexity, give one bounded **retain, simplify, retire or
+  defer** recommendation with a specific reason and any missing evidence or
+  authorization. Recommendations do not perform cleanup: it needs explicit scoped
+  authorization. Preserve necessary protections and historical evidence, not every
+  mechanism forever; current obligations remain binding until properly amended.
+  **Retain** existing Unified provisioning, amendment and runner mechanisms: current
+  instructions and supported command consumers require their identity, seal,
+  single-tier and bounded-execution guarantees. This adoption neither expands nor
+  removes them.
+- Introduce no new framework, prerequisite, enforcement/synchronization mechanism,
+  recurring scanner, activation gate, reviewer task or task batch for Light.
+  Hand off guidance delivered, checks actually performed, consequential conflicts
+  and remaining decisions concisely; do not imply cleanup, runtime activation or
+  deployment.
+
 ## Task planning and validation
 
 `pnpm run skills:audit` is an optional, read-only diagnostic, never a task
