@@ -259,6 +259,223 @@ test("custom-item create failure keeps the form recoverable until a successful r
   }
 });
 
+test("session workflow keeps the chooser and areas visible while collapsed progress stays available at phone and desktop widths", { timeout: 180_000 }, async () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
+  const entry = `${root}tests/fixtures/mobile-entry.tsx`;
+  const sessionId = "session-sections-fixture";
+  const selectedItemId = "session-sections-counted-item";
+  const uncountedItemId = "session-sections-uncounted-item";
+  const items = [
+    {
+      id: selectedItemId,
+      vendor: "North Supply",
+      sku: "R-10",
+      description: "Saved conduit count",
+      unitLength: 10,
+      liftSizes: [],
+      images: [],
+      createdAt: "2026-10-24T12:00:00.000Z",
+      updatedAt: "2026-10-24T12:00:00.000Z",
+    },
+    {
+      id: uncountedItemId,
+      vendor: "North Supply",
+      sku: "R-20",
+      description: "Uncounted conduit",
+      unitLength: 20,
+      liftSizes: [],
+      images: [],
+      createdAt: "2026-10-24T12:00:00.000Z",
+      updatedAt: "2026-10-24T12:00:00.000Z",
+    },
+  ];
+  const session = {
+    id: sessionId,
+    title: "Section order count",
+    status: "in_progress",
+    countMethod: "primary_only",
+    currentLocationId: "primary",
+    countDate: "2026-10-24",
+    createdAt: "2026-10-24T12:00:00.000Z",
+    updatedAt: "2026-10-24T12:00:00.000Z",
+    lines: [{
+      id: "saved-line",
+      itemId: selectedItemId,
+      locationId: "primary",
+      unitLengthSnapshot: 10,
+      primarySingles: 12,
+      primaryBundleCount: 0,
+      primaryBundleSize: 5,
+      overstockSingles: 0,
+      overstockLifts: [],
+      damagedSingles: 0,
+      entryNote: "",
+      entryPhotos: [],
+      totalPieces: 12,
+      totalLinearFeet: 120,
+    }],
+    locations: [{ id: "primary", name: "Primary location", kind: "primary", position: 0 }],
+  };
+  const oldPort = process.env.PORT;
+  const oldBase = process.env.BASE_PATH;
+  const cacheDir = await mkdtemp(path.join(tmpdir(), "pipeyard-session-sections-"));
+  process.env.PORT = "5001";
+  process.env.BASE_PATH = "/";
+  let vite;
+  let browser;
+  const pageErrors = [];
+  const fixtureErrors = [];
+  const mutations = [];
+  const server = createHttpServer(async (req, res) => {
+    if (req.url?.startsWith("/api/")) {
+      res.writeHead(500);
+      res.end("API requests must be handled by the controlled browser fixture");
+    } else if (req.headers.accept?.includes("text/html")) {
+      res.setHeader("Content-Type", "text/html");
+      res.end(await vite.transformIndexHtml(
+        req.url,
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>',
+      ));
+    } else {
+      vite.middlewares(req, res);
+    }
+  });
+
+  try {
+    vite = await createViteServer({
+      root,
+      cacheDir,
+      configFile: `${root}vite.config.ts`,
+      logLevel: "error",
+      resolve: {
+        alias: [
+          { find: /^@clerk\/react(?:\/internal)?$/, replacement: clerkFixture },
+          { find: "@", replacement: `${root}src` },
+        ],
+      },
+      server: { middlewareMode: { server }, hmr: { server } },
+      optimizeDeps: { entries: [entry] },
+      appType: "custom",
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (existsSync("/repl/tools/bin/chromium") ? "/repl/tools/bin/chromium" : undefined);
+    browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox"] });
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await context.addInitScript(() => localStorage.setItem("layout.signedIn", "yes"));
+    await page.route("**/api/**", async route => {
+      const request = route.request();
+      const pathname = new URL(request.url()).pathname;
+      try {
+        if (request.method() !== "GET") mutations.push(`${request.method()} ${pathname}`);
+        if (request.method() === "GET" && pathname === "/api/yard/me") {
+          await route.fulfill({ json: { role: "member", userId: "session-sections-fixture" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/items") {
+          await route.fulfill({ json: items });
+        } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}`) {
+          await route.fulfill({ json: session });
+        } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
+          await route.fulfill({ json: { name: "Company Yard" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
+          await route.fulfill({ json: [] });
+        } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
+          await route.fulfill({ json: { catalogItemCount: items.length, activeSessionCount: 1, totalPieces: 12, totalLinearFeet: 120, latestSession: session } });
+        } else {
+          throw new Error(`Unexpected session sections fixture request: ${request.method()} ${pathname}`);
+        }
+      } catch (error) {
+        fixtureErrors.push(error.message);
+        await route.fulfill({ status: 500, json: { error: error.message } });
+      }
+    });
+
+    try {
+      await page.goto(`${origin}/sessions/${sessionId}`);
+      await page.getByRole("heading", { name: session.title, exact: true }).waitFor();
+      const chooser = page.getByLabel("Choose a catalog item", { exact: true });
+      const areas = page.locator('[aria-label="Location totals"]');
+      const disclosure = page.getByTestId("session-items-disclosure");
+      const summary = disclosure.locator("summary");
+      const itemProgress = page.getByTestId("session-item-progress");
+      await chooser.waitFor({ state: "visible" });
+      await areas.waitFor({ state: "visible" });
+      await page.getByTestId("input-session-item-search").fill("R-10");
+      await page.getByTestId(`option-session-item-${selectedItemId}`).click();
+      await page.getByTestId(`card-count-item-${selectedItemId}`).waitFor({ state: "visible" });
+      const selectedCountInput = page.getByTestId(`input-primary-singles-${selectedItemId}`);
+
+      assert.equal(await selectedCountInput.inputValue(), "12", "the chosen item's saved quantity is visible");
+      assert.equal(await disclosure.evaluate(element => element.open), false, "session progress starts collapsed");
+      assert.equal(await itemProgress.isVisible(), false, "progress details are hidden until expanded");
+      assert.equal(await page.getByTestId("button-session-progress-" + selectedItemId).count(), 1);
+      assert.equal(await chooser.evaluate(element => {
+        const chooserSection = element.closest(".relative.mb-5");
+        return chooserSection?.nextElementSibling?.getAttribute("aria-label");
+      }), "Location totals", "Count Areas immediately follows the catalog chooser");
+      assert.equal(await disclosure.evaluate(element => {
+        const actions = document.querySelector('[aria-label="Session actions"]');
+        return Boolean(actions && (actions.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+      }), true, "Session Items follows the session actions at the bottom of the visible page");
+
+      for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+        await page.setViewportSize(viewport);
+        assert.equal(await chooser.isVisible(), true, "the catalog chooser remains visible at each viewport");
+        assert.equal(await areas.isVisible(), true, "Count Areas remains visible at each viewport");
+        assert.equal(await chooser.evaluate(element => element.getBoundingClientRect().width > 0), true);
+        assert.equal(await areas.evaluate(element => element.getBoundingClientRect().width > 0), true);
+        assert.equal(await disclosure.evaluate(element => element.open), false, "the disclosure stays collapsed while resizing");
+
+        await summary.focus();
+        await summary.press("Enter");
+        assert.equal(await disclosure.evaluate(element => element.open), true, "the native disclosure opens from the keyboard");
+        await page.getByTestId(`button-session-progress-${selectedItemId}`).waitFor({ state: "visible" });
+        await page.getByTestId(`button-session-progress-${uncountedItemId}`).waitFor({ state: "visible" });
+        await page.getByTestId("button-show-all-session-items").waitFor({ state: "visible" });
+        await page.getByTestId("button-show-uncounted-session-items").waitFor({ state: "visible" });
+        assert.equal(await page.getByTestId(`button-session-progress-${selectedItemId}`).getAttribute("aria-pressed"), "true");
+        assert.equal(await page.getByTestId("button-session-progress-" + uncountedItemId).isVisible(), true);
+
+        await page.getByTestId("button-show-uncounted-session-items").click();
+        assert.equal(await page.getByTestId(`button-session-progress-${selectedItemId}`).isVisible(), false, "the existing uncounted filter still works");
+        assert.equal(await page.getByTestId(`button-session-progress-${uncountedItemId}`).isVisible(), true);
+        await page.getByTestId("button-show-all-session-items").click();
+        assert.equal(await selectedCountInput.inputValue(), "12", "expanding and filtering does not change saved count data");
+        assert.equal(await page.getByTestId(`card-count-item-${selectedItemId}`).isVisible(), true, "the selected item remains unchanged");
+        assert.equal(await page.getByTestId(`button-session-progress-${selectedItemId}`).getAttribute("aria-pressed"), "true");
+
+        await page.getByTestId(`button-session-progress-${uncountedItemId}`).click();
+        await page.getByTestId(`card-count-item-${uncountedItemId}`).waitFor({ state: "visible" });
+        assert.equal(await page.getByTestId(`button-session-progress-${uncountedItemId}`).getAttribute("aria-pressed"), "true", "expanded progress items retain their selection action");
+        await page.getByTestId("input-session-item-search").fill("R-10");
+        await page.getByTestId(`option-session-item-${selectedItemId}`).click();
+        assert.equal(await page.getByTestId(`input-primary-singles-${selectedItemId}`).inputValue(), "12", "returning to a saved item restores its count");
+
+        await summary.press("Enter");
+        assert.equal(await disclosure.evaluate(element => element.open), false, "the disclosure can be collapsed again from the keyboard");
+      }
+      assert.deepEqual(mutations, [], "section navigation and filters do not write count data");
+    } finally {
+      await context.close();
+      assert.deepEqual(pageErrors, [], "the real session page renders without uncaught browser errors");
+      assert.deepEqual(fixtureErrors, [], "all requests use the controlled API fixture");
+    }
+  } finally {
+    await browser?.close();
+    await vite?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(cacheDir, { recursive: true, force: true });
+    if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
+    if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
+  }
+});
+
 test("catalog search matches vendor, SKU, and description without creating selections", () => {
   const items = [
     { id: "a", vendor: "Acme", sku: "R-10", description: "Rigid conduit" },
