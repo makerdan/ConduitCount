@@ -13,8 +13,17 @@ test('authenticated Yard names persist without changing tenancy or inventory', {
   const actors = Object.fromEntries(['owner', 'admin', 'member', 'outsider'].map(role => [role, `${prefix}-${role}`]));
   const workspaceId = randomUUID(), itemId = randomUUID(), sessionId = randomUUID();
   let actor = actors.owner;
+  let expectedPersonalNameRequest = null;
+  let personalNameRequestSeenResolve = () => {};
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    if (req.method === 'PUT' && req.path === '/api/yard/personal-name'
+      && req.body?.name === expectedPersonalNameRequest) {
+      personalNameRequestSeenResolve();
+    }
+    next();
+  });
   app.use((req, _res, next) => {
     req.auth = Object.assign(() => ({ userId: actor, tokenType: 'session_token' }),
       { [Symbol.for('@clerk/express.auth')]: true });
@@ -99,6 +108,61 @@ test('authenticated Yard names persist without changing tenancy or inventory', {
       assert.equal((await request('/personal-name')).body.name, maxName);
       actor = actors.owner;
       assert.equal((await request('/personal-name')).body.name, 'My workspace Yard');
+
+      actor = actors.outsider;
+      assert.deepEqual(await request('/personal-name', 'PUT', { name: 'Outsider Yard' }),
+        { status: 200, body: { name: 'Outsider Yard' } });
+      actor = actors.owner;
+
+      const olderName = 'Older owner choice';
+      const latestName = 'Latest owner choice';
+      let delayedQueryReachedResolve;
+      const delayedQueryReached = new Promise(resolve => { delayedQueryReachedResolve = resolve; });
+      let releaseDelayedQuery;
+      const delayedQueryGate = new Promise(resolve => { releaseDelayedQuery = resolve; });
+      const originalPoolQuery = pool.query;
+      let shouldDelayOlderQuery = true;
+      pool.query = function (...args) {
+        const queryText = typeof args[0] === 'string' ? args[0] : args[0]?.text;
+        const values = Array.isArray(args[1]) ? args[1] : args[0]?.values;
+        if (shouldDelayOlderQuery
+          && /yard_personal_preferences/i.test(queryText ?? '')
+          && values?.includes(olderName)) {
+          shouldDelayOlderQuery = false;
+          delayedQueryReachedResolve();
+          return delayedQueryGate.then(() => originalPoolQuery.apply(this, args));
+        }
+        return originalPoolQuery.apply(this, args);
+      };
+
+      let latestRequestArrivedResolve;
+      const latestRequestArrived = new Promise(resolve => { latestRequestArrivedResolve = resolve; });
+      expectedPersonalNameRequest = latestName;
+      personalNameRequestSeenResolve = latestRequestArrivedResolve;
+      try {
+        const olderSave = request('/personal-name', 'PUT', { name: olderName });
+        await delayedQueryReached;
+        const latestSave = request('/personal-name', 'PUT', { name: latestName });
+        await latestRequestArrived;
+        releaseDelayedQuery();
+
+        assert.deepEqual(await olderSave, { status: 200, body: { name: olderName } });
+        assert.deepEqual(await latestSave, { status: 200, body: { name: latestName } });
+        assert.equal((await request('/personal-name')).body.name, latestName,
+          'the most recently received save remains stored after the older write is released');
+        assert.equal((await pool.query(
+          'SELECT name FROM yard_personal_preferences WHERE user_id=$1', [actors.owner],
+        )).rows[0].name, latestName);
+        actor = actors.outsider;
+        assert.equal((await request('/personal-name')).body.name, 'Outsider Yard',
+          'another user keeps their own preference');
+        actor = actors.owner;
+      } finally {
+        releaseDelayedQuery();
+        pool.query = originalPoolQuery;
+        expectedPersonalNameRequest = null;
+      }
+
       assert.equal((await request(`/workspaces/${workspaceId}`, 'PATCH', { name: maxName })).status, 200);
       actor = null;
       assert.equal((await request('/personal-name')).status, 401);

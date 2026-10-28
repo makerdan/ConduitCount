@@ -109,6 +109,7 @@ import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUp
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const personalNameSaveTails = new Map<string, Promise<void>>();
 
 function currentUserId(req: Request) {
   return getAuth(req).userId ?? null;
@@ -156,6 +157,26 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
     return null;
   }
   return { userId, workspaceId };
+}
+
+async function savePersonalNameInOrder(userId: string, name: string): Promise<void> {
+  const previous = personalNameSaveTails.get(userId) ?? Promise.resolve();
+  let release!: () => void;
+  const tail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  personalNameSaveTails.set(userId, tail);
+
+  await previous;
+  try {
+    await db.insert(yardPersonalPreferencesTable).values({ userId, name })
+      .onConflictDoUpdate({ target: yardPersonalPreferencesTable.userId, set: { name } });
+  } finally {
+    release();
+    if (personalNameSaveTails.get(userId) === tail) {
+      personalNameSaveTails.delete(userId);
+    }
+  }
 }
 
 function itemScope(scope: DataScope) {
@@ -451,8 +472,7 @@ router.put("/yard/personal-name", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Yard name must be between 1 and 120 characters" });
     return;
   }
-  await db.insert(yardPersonalPreferencesTable).values({ userId, name: parsed.data.name })
-    .onConflictDoUpdate({ target: yardPersonalPreferencesTable.userId, set: { name: parsed.data.name } });
+  await savePersonalNameInOrder(userId, parsed.data.name);
   res.json(parsed.data);
 });
 
