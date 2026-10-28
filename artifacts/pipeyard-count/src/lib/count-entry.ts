@@ -40,6 +40,19 @@ export function filterUncountedSessionProgress<T extends { counted: boolean }>(
   return onlyUncounted ? progress.filter(entry => !entry.counted) : progress;
 }
 
+export function searchCountSessionProgress<T extends {
+  item: { vendor: string; sku: string; description: string };
+}>(
+  progress: T[],
+  query: string,
+): T[] {
+  const normalized = query.trim().toLocaleLowerCase();
+  if (!normalized) return progress;
+  return progress.filter(({ item }) =>
+    `${item.vendor} ${item.sku} ${item.description}`.toLocaleLowerCase().includes(normalized),
+  );
+}
+
 export function calculateCountEntryPieces(line: CountEntryArithmetic, bundlesEnabled: boolean, bundleSizeChosen: boolean): number {
   return line.primarySingles
     + (bundlesEnabled && bundleSizeChosen ? line.primaryBundleCount * line.primaryBundleSize : 0)

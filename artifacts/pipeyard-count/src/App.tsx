@@ -46,7 +46,7 @@ import {
   groupSuppliedCatalogByVendor, selectVisibleSuppliedCatalogItems, suppliedCatalogKey, suppliedEntryToCatalogInput,
   toggleSuppliedCatalogSelection,
 } from '@/lib/supplied-catalog';
-import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, validateCountEntryForm } from '@/lib/count-entry';
+import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -1045,6 +1045,7 @@ function SessionPage() {
   const [areaEditorError, setAreaEditorError] = useState('');
   const [countMode, setCountMode] = useState<CountMode>('guided');
   const [showOnlyUncounted, setShowOnlyUncounted] = useState(false);
+  const [sessionProgressSearch, setSessionProgressSearch] = useState('');
   const draftLifecycle = useMemo<CountDraftLifecycle>(() => ({ status: 'pending' }), [id]);
   const suppliedQuery = useListSuppliedCatalog({
     query: {
@@ -1108,8 +1109,11 @@ function SessionPage() {
     [activeLocation?.id, items, lines],
   );
   const visibleSessionProgress = useMemo(
-    () => filterUncountedSessionProgress(sessionProgress, showOnlyUncounted),
-    [sessionProgress, showOnlyUncounted],
+    () => searchCountSessionProgress(
+      filterUncountedSessionProgress(sessionProgress, showOnlyUncounted),
+      sessionProgressSearch,
+    ),
+    [sessionProgress, sessionProgressSearch, showOnlyUncounted],
   );
   const totalPieces = lines.reduce((sum, line) => sum + line.totalPieces, 0);
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
@@ -1438,8 +1442,11 @@ function SessionPage() {
               </div>
             </div>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {visibleSessionProgress.length === 0 ? <p role="status" className="rounded-lg border border-dashed border-[#d7d3c8] px-3 py-4 text-xs text-[#69736d]">{showOnlyUncounted && sessionProgress.length > 0 ? 'All items have a saved count for this area.' : 'No catalog items are available in this session.'}</p> : visibleSessionProgress.map(({ item, counted, quantity }) => <button key={item.id} type="button" aria-pressed={selectedItemId === item.id} onClick={() => selectCatalogItem(item)} className={cx('rounded-lg border px-3 py-2 text-left', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-session-progress-${item.id}`}>
+          <label className="mb-3 block max-w-lg text-xs font-bold text-[#59655e]">Search session items
+            <span className="relative mt-1.5 block"><Search size={16} className="absolute left-3 top-3.5 text-[#788079]" aria-hidden="true"/><input type="search" value={sessionProgressSearch} onChange={event => setSessionProgressSearch(event.target.value)} placeholder="Vendor, SKU, or description" className="form-field min-h-11 pl-10" data-testid="input-session-progress-search" aria-label="Search session items by vendor, SKU, or description" aria-controls="session-progress-results"/></span>
+          </label>
+          <div id="session-progress-results" className="grid gap-2 sm:grid-cols-2">
+            {visibleSessionProgress.length === 0 ? <p role="status" className="rounded-lg border border-dashed border-[#d7d3c8] px-3 py-4 text-xs text-[#69736d]">{sessionProgressSearch.trim() ? 'No session items match your search and selected filters.' : showOnlyUncounted && sessionProgress.length > 0 ? 'All items have a saved count for this area.' : 'No catalog items are available in this session.'}</p> : visibleSessionProgress.map(({ item, counted, quantity }) => <button key={item.id} type="button" aria-pressed={selectedItemId === item.id} onClick={() => selectCatalogItem(item)} className={cx('rounded-lg border px-3 py-2 text-left', selectedItemId === item.id ? 'border-[#315e45] bg-[#e9f0e6]' : 'border-[#dedbd1] bg-white hover:bg-[#f4f3ed]')} data-testid={`button-session-progress-${item.id}`}>
               <span className="block text-xs font-bold">{item.vendor} · {item.sku}</span><span className="mt-1 block truncate text-xs text-[#69736d]">{item.description}</span>
               <span className="mt-2 flex items-center justify-between gap-2 text-[10px] font-semibold"><span className={counted ? 'text-[#3f6949]' : 'text-[#866125]'}>{counted ? 'Counted' : 'Not yet counted'}</span>{counted && <span className="mono text-[#69736d]">{fmt(quantity)} pcs</span>}</span>
             </button>)}

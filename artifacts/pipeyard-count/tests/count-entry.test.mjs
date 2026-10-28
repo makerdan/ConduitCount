@@ -24,6 +24,7 @@ import {
   filterUncountedSessionProgress,
   getCountSessionProgress,
   searchCountCatalogItems,
+  searchCountSessionProgress,
   validateCountEntryForm,
 } from "../src/lib/count-entry.ts";
 import { filterAdminCatalogItems } from "../src/lib/admin-catalog.ts";
@@ -642,6 +643,54 @@ test("session item cards show the SKU first with twice-sized bold text", () => {
     "the SKU comes first in bold 22px text, followed by a secondary 11px vendor code",
   );
   assert.equal(22 / 11, 2, "the SKU is twice the vendor-code text size");
+});
+
+test("session progress search matches item details and composes with remaining-only filters", () => {
+  const items = [
+    { id: "counted", vendor: "Acme", sku: "R-10", description: "Rigid conduit", expandedDescription: "Galvanized steel" },
+    { id: "zero", vendor: "Acme", sku: "R-20", description: "EMT conduit" },
+    { id: "uncounted", vendor: "North", sku: "S-30", description: "Strut channel" },
+  ];
+  const lines = [
+    { itemId: "counted", locationId: "north-yard", totalPieces: 12 },
+    { itemId: "counted", locationId: "south-yard", totalPieces: 7 },
+    { itemId: "zero", locationId: "north-yard", totalPieces: 0 },
+  ];
+  const northProgress = getCountSessionProgress(items, lines, "north-yard");
+  const southProgress = getCountSessionProgress(items, lines, "south-yard");
+
+  assert.deepEqual(searchCountSessionProgress(northProgress, "acme").map(({ item }) => item.id), ["counted", "zero"]);
+  assert.deepEqual(searchCountSessionProgress(northProgress, " R-20 ").map(({ item }) => item.id), ["zero"]);
+  assert.deepEqual(searchCountSessionProgress(northProgress, "strut").map(({ item }) => item.id), ["uncounted"]);
+  assert.deepEqual(searchCountSessionProgress(northProgress, "galvanized"), [], "expanded descriptions are not searched");
+  assert.deepEqual(searchCountSessionProgress(northProgress, "missing"), []);
+  assert.equal(searchCountSessionProgress(northProgress, "  "), northProgress);
+
+  assert.deepEqual(
+    searchCountSessionProgress(filterUncountedSessionProgress(northProgress, true), "acme"),
+    [],
+    "search combines with the active location's remaining-only filter",
+  );
+  assert.deepEqual(
+    searchCountSessionProgress(filterUncountedSessionProgress(southProgress, true), "conduit").map(({ item }) => item.id),
+    ["zero"],
+    "a zero quantity saved in another location remains uncounted here",
+  );
+  assert.equal(northProgress.filter(progress => progress.counted).length, 2);
+  assert.equal(northProgress.length, 3);
+  assert.equal(northProgress[0].quantity, 12);
+  assert.equal(northProgress[1].quantity, 0);
+
+  assert.match(sessionPage, /searchCountSessionProgress\(\s*filterUncountedSessionProgress\(sessionProgress, showOnlyUncounted\),\s*sessionProgressSearch/);
+  assert.match(sessionPage, /data-testid="input-session-progress-search"/);
+  assert.match(sessionPage, /aria-label="Search session items by vendor, SKU, or description"/);
+  assert.match(sessionPage, /No session items match your search and selected filters\./);
+  assert.match(sessionPage, /sessionProgress\.filter\(progress => progress\.counted\)\.length} of \{sessionProgress\.length} counted/);
+  assert.match(sessionPage, /visibleSessionProgress\.map\(\(\{ item, counted, quantity \}\)/);
+  assert.match(sessionPage, /onClick=\{\(\) => selectCatalogItem\(item\)\}/);
+  const selectItem = sessionPage.match(/const selectCatalogItem =[\s\S]*?const moveToLocation/)?.[0];
+  assert.ok(selectItem);
+  assert.doesNotMatch(selectItem, /saveCount|saveLocationLine|setLines|setCount/);
 });
 
 test("first-item search filters supplied fields, preserves vendor groups, clears, and requires explicit selection", () => {
