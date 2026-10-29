@@ -121,6 +121,13 @@ test("recursive discovery includes future API/UI focused regressions", async (t)
   assert.match(steps, /--test .*scripts\/port-authority\/tests\/runtime.test.mjs/);
   assert.match(steps, /--test .*port-authority\/tests\/health.test.mjs .*runtime.test.mjs/);
   assert.match(steps, /hardening.test.mjs --supervised/);
+  const uiCommand = steps.split("\n").find((line) => line.includes("supplied-catalog.test.mjs"));
+  assert.ok(uiCommand, "the discovered UI test group is executed");
+  assert.match(uiCommand, /exec tsx --test --test-concurrency=1 /,
+    "the resource-intensive UI test files run sequentially");
+  for (const file of suites.ui) {
+    assert.ok(uiCommand.includes(path.join(root, file)), `UI suite remains included: ${file}`);
+  }
 });
 
 for (const file of [...portAuthoritySuites, portAuthorityPackage,

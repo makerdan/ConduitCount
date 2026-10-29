@@ -83,7 +83,10 @@ export async function runCountEntryWorkload(root) {
   for (const [label, files] of Object.entries(suites)) {
     console.log(`[count-entry] ${label}: ${files.length} discovered suites\n${files.join("\n")}`);
     // Use the API package's existing tsx dependency for both TS and MJS suites.
+    // The UI group owns multiple Chromium/Vite fixtures; run those test files
+    // sequentially to avoid multiplying their browser and server resource use.
     await command(root, ["--filter", "@workspace/api-server", "exec", "tsx", "--test",
+      ...(label === "ui" ? ["--test-concurrency=1"] : []),
       ...files.map((file) => path.join(root, file))]);
   }
   // The canonical package owns its private fixture supervisor and includes core

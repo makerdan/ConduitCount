@@ -21,6 +21,7 @@ const reviewedScripts = {
     build: ["pnpm run typecheck && pnpm -r --if-present run build", "workspace:build"],
     "validate:count-entry": ["pnpm run failure-gate:maintenance-check && node scripts/failure-gate/count-entry-workload.mjs", "workspace:build"],
     "failure-gate:maintenance-check": ["node --test scripts/failure-gate/*.test.mjs", null],
+    "test:db-schema-push": ["node --test lib/db/scripts/schema-push.test.mjs", null],
     "typecheck:libs": ["tsc --build", "workspace:libs"],
     typecheck: ['pnpm run typecheck:libs && pnpm -r --filter "./artifacts/**" --filter "./scripts" --if-present run typecheck', "workspace:typecheck"],
     "failure-gate:test": ["node --test .agents/scripts/failure-gate-policy.test.mjs", null],
@@ -45,6 +46,7 @@ const reviewedScripts = {
     typecheck: ["tsc -p tsconfig.json --noEmit", "web:typecheck"],
     "test:branding": ["node --test tests/branding.test.mjs", null],
     "test:catalog-ui": ["node --test tests/catalog-card.test.mjs", null],
+    "test:hosted-account-controls": ["node --test tests/hosted-clerk-profile.test.mjs", null],
     "test:supplied-catalog": ["node --experimental-strip-types --test tests/supplied-catalog.test.mjs", null],
   },
   "lib/api-spec/package.json": {

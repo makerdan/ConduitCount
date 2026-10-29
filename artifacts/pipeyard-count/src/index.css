@@ -161,6 +161,11 @@ aside.fixed { overflow-y: auto; }
   [role="dialog"][aria-labelledby="dialog-title"] { max-height: calc(100dvh - 1rem); }
   [role="dialog"] .flex.justify-end { flex-wrap: wrap; }
   .cl-rootBox, .cl-cardBox, .cl-card, .cl-main { min-width: 0; max-width: 100%; }
+  [data-testid="clerk-user-profile"] .cl-userProfile-root {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
   .cl-card { padding-inline: 1rem; }
   .cl-socialButtonsBlockButtonText { white-space: normal; }
   [aria-label="Calculator"] { width: 100%; }

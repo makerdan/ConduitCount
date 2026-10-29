@@ -133,6 +133,109 @@ async function reachable(page, locator, { touch = false } = {}) {
   if (touch) assert.ok(result.height >= 44, `Touch target too short: ${JSON.stringify(result)}`);
 }
 
+async function assertOrientationStorageFailure(browser, origin, {
+  operation, userId,
+}) {
+  const keyPrefix = 'pipeyard.help.orientation.v2026-10-24.1:';
+  const orientationKey = `${keyPrefix}${userId}`;
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 850 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await context.addInitScript(({ identity, blockedOperation, prefix }) => {
+      localStorage.setItem('layout.signedIn', 'yes');
+      localStorage.setItem('layout.userId', identity);
+      localStorage.setItem('pipeyard.activeWorkspaceId', 'layout-workspace');
+
+      const local = window.localStorage;
+      const original = Storage.prototype[blockedOperation];
+      Object.defineProperty(Storage.prototype, blockedOperation, {
+        configurable: true,
+        value(key, ...values) {
+          if (this === local && typeof key === 'string' && key.startsWith(prefix)) {
+            window.__orientationStorageFailures ??= [];
+            window.__orientationStorageFailures.push({ operation: blockedOperation, key });
+            throw new DOMException('Orientation storage blocked by test', 'SecurityError');
+          }
+          return Reflect.apply(original, this, [key, ...values]);
+        },
+      });
+    }, {
+      identity: userId,
+      blockedOperation: operation,
+      prefix: keyPrefix,
+    });
+    await page.route('**/api/**', async route => {
+      try {
+        assert.equal(route.request().method(), 'GET', 'Orientation storage test must not write data');
+        await route.fulfill({ json: responseFor(route.request().url()) });
+      } catch (error) {
+        errors.push(error.message);
+        await route.fulfill({ status: 500, json: { error: error.message } });
+      }
+    });
+
+    const id = value => page.getByTestId(value);
+    await page.goto(`${origin}/sessions`, { waitUntil: 'domcontentloaded' });
+    await page.locator('h1').first().waitFor();
+    await id('link-session-mobile-session').waitFor();
+    await id('card-help-orientation').waitFor();
+    await reachable(page, id('link-orientation-help'), { touch: true });
+    assert.equal(await id('link-orientation-help').getAttribute('href'), '/help');
+
+    if (operation === 'getItem') {
+      assert.ok(
+        await page.evaluate(key => window.__orientationStorageFailures?.some(
+          failure => failure.operation === 'getItem' && failure.key === key,
+        ), orientationKey),
+        'the orientation read failure is scoped to this signed-in identity',
+      );
+      await id('link-orientation-help').click();
+      await page.getByRole('heading', { name: 'Help & workflow' }).waitFor();
+      await id('button-open-navigation').click();
+      const visibleHelpLink = page.locator('[data-testid="nav-help"]:visible');
+      await reachable(page, visibleHelpLink, { touch: true });
+      assert.equal(await visibleHelpLink.getAttribute('href'), '/help');
+      await visibleHelpLink.click();
+      await id('help-topic-catalog-search').waitFor();
+      await id('card-help-orientation').waitFor();
+    } else {
+      assert.equal(operation, 'setItem');
+      await id('button-complete-orientation').click();
+      await id('card-help-orientation').waitFor();
+      assert.equal(
+        await page.evaluate(key => localStorage.getItem(key), orientationKey),
+        null,
+        'a rejected write does not store false completion',
+      );
+      assert.ok(
+        await page.evaluate(key => window.__orientationStorageFailures?.some(
+          failure => failure.operation === 'setItem' && failure.key === key,
+        ), orientationKey),
+        'the orientation write failure is scoped to this signed-in identity',
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await id('card-help-orientation').waitFor();
+      await reachable(page, id('link-orientation-help'), { touch: true });
+      assert.equal(
+        await page.evaluate(key => localStorage.getItem(key), orientationKey),
+        null,
+        'reload still has no saved completion after the rejected write',
+      );
+    }
+
+    assert.deepEqual(errors, [], 'blocked orientation storage does not crash the signed-in shell');
+  } finally {
+    await context.close();
+  }
+}
+
 test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 }, async t => {
   // Ephemeral loopback listener owned and closed by this test, never a
   // replacement for a managed development workflow.
@@ -417,6 +520,15 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             await id('help-topic-catalog-search').waitFor();
             assert.equal(await id('card-help-orientation').count(), 0,
               'the first user completion persists without suppressing orientation for the second');
+
+            await assertOrientationStorageFailure(browser, origin, {
+              operation: 'getItem',
+              userId: 'orientation-read-blocked',
+            });
+            await assertOrientationStorageFailure(browser, origin, {
+              operation: 'setItem',
+              userId: 'orientation-write-blocked',
+            });
 
             currentAccessRole = 'admin';
             analyticsFailuresRemaining = 2;
