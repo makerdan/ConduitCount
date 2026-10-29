@@ -315,6 +315,52 @@ test('pre-sign-in cleanup is a no-op when lookup returns only unrelated identiti
   assert.equal(requests[0].options.method, undefined);
 });
 
+test('pre-sign-in cleanup rejects ambiguous lookup responses without deleting an identity', async () => {
+  const email = 'pipeyard-profile-012345abcdef+clerk_test@example.com';
+  const secretKey = 'sk_test_do-not-print-this-value';
+  const cases = [
+    {
+      name: 'malformed user list',
+      response: { users: [], secretKey },
+      expectedMessage: 'invalid user list',
+    },
+    {
+      name: 'multiple exact email matches',
+      response: [
+        { id: 'user_test_first', email_addresses: [{ email_address: email }] },
+        { id: 'user_test_second', email_addresses: [{ email_address: email }] },
+      ],
+      expectedMessage: 'multiple exact test-identity matches',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const requests = [];
+    await assert.rejects(
+      cleanupClerkTestUserByEmail({
+        email,
+        publishableKey: 'pk_test_cleanup',
+        secretKey,
+        fetchImpl: async (url, options) => {
+          requests.push({ url: new URL(url), options });
+          return {
+            ok: true,
+            async json() {
+              return testCase.response;
+            },
+          };
+        },
+      }),
+      error => error.message.includes(testCase.expectedMessage) &&
+        !error.message.includes(secretKey),
+      testCase.name,
+    );
+
+    assert.equal(requests.length, 1, `${testCase.name}: should only make the lookup request`);
+    assert.equal(requests[0].options.method, undefined, `${testCase.name}: must not send DELETE`);
+  }
+});
+
 test('unsafe cleanup configuration and identities are rejected before any request', async () => {
   let requestCount = 0;
   const fetchImpl = async () => {
