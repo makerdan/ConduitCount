@@ -42,7 +42,7 @@ import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
 import { BarcodeTools } from '@/components/barcode-tools';
-import { BarcodeScanner, type ScanSelection } from '@/components/barcode-scanner';
+import { BarcodeScanner, SCANNER_YARD_LEAVING, type ScanSelection } from '@/components/barcode-scanner';
 import { AdminAnalyticsPage, AdminRouter } from './Admin';
 import {
   addSuppliedCatalogBatch, clearVisibleSuppliedCatalogItems, filterAvailableSuppliedItems, filterCatalogItems,
@@ -53,8 +53,6 @@ import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessi
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
 
-  Trash2, X
-  useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -458,6 +456,7 @@ function YardSelectionBoundary() {
   const accept = (next: string | null, publish: boolean) => {
     // A running save must settle in its original document; never abort it to switch.
     if (isSaving()) return;
+    window.dispatchEvent(new Event(SCANNER_YARD_LEAVING));
     blockYardWrites(true);
     void client.cancelQueries();
     client.clear();

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer as createViteServer } from "vite";
 import { yardSyncFixture, yardA, yardB, itemId as syncItem, sessionId as syncSession } from './fixtures/yard-sync.mjs';
+import { installBarcodeCamera } from './fixtures/barcode-camera.mjs';
 import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
 import {
   canMoveToCountLocation,
@@ -50,7 +51,7 @@ const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
 
-test("two internal scans select exact shelf counts, recover without writes, and generate readable labels", { timeout: 180000 }, async () => {
+test("two internal scans select exact shelf counts, recover without writes, and generate readable labels", { timeout: 180000 }, async t => {
   await yardSyncFixture(async ({ first, context, origin, errors }) => {
     const itemId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const sessionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -68,8 +69,13 @@ test("two internal scans select exact shelf counts, recover without writes, and 
     const session = { id: sessionId, title: 'Two scan count', status: 'in_progress', countMethod: 'primary_only',
       countDate: '2026-11-19', currentLocationId: null, createdAt: '2026-11-19', updatedAt: '2026-11-19',
       locations: [{ id: null, name: 'Primary location', kind: 'primary', position: 0 }], lines: [] };
-    const selections = [], writes = [];
+    const selections = [], writes = [], resolutions = [], decoderRequests = [];
     await context.addInitScript(() => { window.print = () => {}; });
+    await context.addInitScript(installBarcodeCamera);
+    first.on('request', request => {
+      const url = new URL(request.url());
+      if (/zxing.*\.wasm$/.test(url.pathname) && request.resourceType() !== 'script') decoderRequests.push([request.method(), url.origin]);
+    });
     await context.route('**/api/yard/**', async route => {
       const req = route.request(), pathname = new URL(req.url()).pathname, method = req.method();
       const data = req.postDataJSON();
@@ -91,6 +97,7 @@ test("two internal scans select exact shelf counts, recover without writes, and 
         return reply(shelf);
       }
       if (pathname === '/api/yard/barcodes/resolve') {
+        resolutions.push({ scope, data });
         if (scope !== yardA) return reply({ error: 'Different Yard' }, 404);
         if (data.code === itemCode) return reply({ type: 'item', id: itemId, name: `${item.vendor} / ${item.sku}` });
         // The UI must also reject an item absent from its active catalog.
@@ -153,7 +160,10 @@ test("two internal scans select exact shelf counts, recover without writes, and 
     await first.getByTestId('button-reset-scan').click();
     await first.getByTestId('status-scan-item').filter({ hasText: 'Waiting for SKU' }).waitFor();
     await first.getByTestId('button-start-camera').click();
-    await first.getByTestId('text-camera-note').waitFor();
+    await first.getByTestId('text-camera-note').filter({ hasText: 'Camera permission was denied' }).waitFor();
+    await scan(itemCode);
+    await first.getByTestId('status-scan-item').filter({ hasText: item.sku }).waitFor();
+    assert.equal(await first.evaluate(() => window.barcodeCamera.streams.length), 0);
     await first.getByTestId('button-close-scanner').click();
     assert.equal(selections.length, 0, 'cancel does not select a prior item or shelf');
 
@@ -245,6 +255,111 @@ test("two internal scans select exact shelf counts, recover without writes, and 
     await first.getByTestId('text-scan-error').waitFor();
     assert.equal(writes.length, 3, 'retired labels cannot change a saved quantity');
     assert.equal(selections.length, 3);
+    t.diagnostic('Existing manual scans and label tools passed; starting controlled camera frames.');
+
+    const showFrame = (kind, id) => first.evaluate(([kind, id]) => window.barcodeCamera.show(kind, id), [kind, id]);
+    const startCamera = () => first.getByTestId('button-start-camera').click();
+    const expectCameraScan = async locator => {
+      try { await locator.waitFor(); }
+      catch (cause) {
+        const diagnostic = await first.evaluate(() => {
+          const video = document.querySelector('[data-testid="video-barcode-camera"]');
+          return {
+            camera: document.querySelector('[data-testid="text-camera-note"]')?.textContent,
+            error: document.querySelector('[data-testid="text-scan-error"]')?.textContent,
+            streamCount: window.barcodeCamera.streams.length,
+            framesRead: window.barcodeCamera.framesRead,
+            video: [video?.readyState, video?.videoWidth, video?.videoHeight],
+          };
+        });
+        throw new Error(`Camera scan did not finish: ${JSON.stringify({ ...diagnostic, decoderRequests })}`, { cause });
+      }
+    };
+    const assertStopped = async () => assert.deepEqual(await first.evaluate(() => ({
+      allEnded: window.barcodeCamera.streams.every(track => track.readyState === 'ended'),
+      detached: !document.querySelector('[data-testid="video-barcode-camera"]')?.srcObject,
+      allStoppedOnce: window.barcodeCamera.stops === window.barcodeCamera.streams.length,
+    })), { allEnded: true, detached: true, allStoppedOnce: true });
+    await first.getByTestId('button-reset-scan').click();
+    const beforeCamera = resolutions.length;
+    await showFrame('item', itemId); // No BarcodeDetector at all.
+    await startCamera();
+    await expectCameraScan(first.getByTestId('status-scan-item').filter({ hasText: item.sku }));
+    await assertStopped();
+    await first.evaluate(() => {
+      // A browser can expose BarcodeDetector while only supporting other formats.
+      window.BarcodeDetector = class {
+        static async getSupportedFormats() { return ['qr_code']; }
+        constructor() { throw new Error('A non-CODE128 native reader must not be used'); }
+      };
+    });
+    await showFrame('shelf', shelfB);
+    await startCamera();
+    await expectCameraScan(first.getByTestId('text-scan-done'));
+    await assertStopped();
+    assert.deepEqual(resolutions.slice(beforeCamera), [itemCode, shelfCode(shelfB)].map(code => ({ scope: yardA, data: { code } })));
+    assert.deepEqual(selections.at(-1), { itemId, shelfId: shelfB });
+    assert.equal(writes.length, 3, 'camera scans select the count form but never save a quantity');
+    assert.deepEqual(decoderRequests, [['GET', origin]], 'the real decoder is loaded once from the app, never a CDN');
+    t.diagnostic('The on-device decoder selected the exact SKU and shelf.');
+
+    for (const closeButton of ['button-close-scanner', 'button-close-dialog']) {
+      await first.getByTestId('button-reset-scan').click();
+      await scan(itemCode);
+      await first.getByTestId('status-scan-item').filter({ hasText: item.sku }).waitFor();
+      const beforeClose = resolutions.length;
+      await first.evaluate(button => {
+        window.barcodeCamera.interruptionComplete = false;
+        window.barcodeCamera.afterNextFrame = () => {
+          document.querySelector(`[data-testid="${button}"]`).click();
+          setTimeout(() => { window.barcodeCamera.interruptionComplete = true; }, 0);
+        };
+      }, closeButton);
+      await startCamera();
+      await first.waitForFunction(() => window.barcodeCamera.interruptionComplete);
+      await first.getByTestId('panel-barcode-scanner').waitFor({ state: 'hidden' });
+      await assertStopped();
+      assert.equal(resolutions.length, beforeClose, 'an in-flight shelf frame is ignored after the scanner closes');
+      assert.equal(selections.length, 4);
+      assert.equal(writes.length, 3);
+      await open();
+    }
+
+    await first.evaluate(code => {
+      window.BarcodeDetector = class {
+        static async getSupportedFormats() { return ['code_128']; }
+        async detect() { window.nativeCameraUsed = true; return [{ rawValue: code }]; }
+      };
+    }, itemCode);
+    await startCamera();
+    await first.getByTestId('status-scan-item').filter({ hasText: item.sku }).waitFor();
+    assert.equal(await first.evaluate(() => window.nativeCameraUsed), true);
+    await assertStopped();
+
+    // Check capture synchronously in the old document just after the Yard
+    // switch is accepted, before pagehide or unmount can stop it.
+    const beforeYardChange = resolutions.length;
+    await first.evaluate(nextYard => {
+      window.BarcodeDetector = undefined;
+      window.barcodeCamera.afterNextFrame = () => {
+        const key = 'pipeyard.activeWorkspaceId';
+        const track = window.barcodeCamera.streams.at(-1);
+        const video = document.querySelector('[data-testid="video-barcode-camera"]');
+        const wasLive = track.readyState === 'live' && Boolean(video.srcObject);
+        localStorage.setItem(key, nextYard);
+        window.dispatchEvent(new StorageEvent('storage', { key, newValue: nextYard, storageArea: localStorage }));
+        sessionStorage.setItem('fixture.cameraAtYardSwitch', JSON.stringify({
+          wasLive, ended: track.readyState === 'ended', detached: !video.srcObject,
+        }));
+      };
+    }, yardB);
+    await startCamera();
+    await first.getByTestId('button-yard-menu').filter({ hasText: 'B workspace exact' }).waitFor();
+    assert.deepEqual(await first.evaluate(() => JSON.parse(sessionStorage.getItem('fixture.cameraAtYardSwitch'))),
+      { wasLive: true, ended: true, detached: true });
+    assert.equal(resolutions.length, beforeYardChange, 'a frame finishing during the Yard switch never resolves');
+    assert.equal(selections.length, 4);
+    assert.equal(writes.length, 3);
     assert.deepEqual(errors, []);
   });
 });

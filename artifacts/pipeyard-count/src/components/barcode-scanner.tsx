@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Camera, CameraOff, RotateCcw, ScanLine, X } from 'lucide-react';
 import { useResolveYardBarcode, useSelectCountShelf, getSelectedYard } from '@workspace/api-client-react';
 import type { CatalogItem, CountLocation } from '@workspace/api-client-react';
@@ -8,11 +8,20 @@ type Step = 'item' | 'shelf' | 'selecting' | 'done';
 type DetectorLike = { detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> };
 type DetectorCtor = { new (options: { formats: string[] }): DetectorLike; getSupportedFormats?: () => Promise<string[]> };
 
-function detectorCtor(): DetectorCtor | null {
+async function nativeFrameReader() {
   const ctor = (window as unknown as { BarcodeDetector?: DetectorCtor }).BarcodeDetector;
-  return typeof ctor === 'function' ? ctor : null;
+  if (typeof ctor !== 'function') return null;
+  try {
+    if (ctor.getSupportedFormats && !(await ctor.getSupportedFormats()).includes('code_128')) return null;
+    const detector = new ctor({ formats: ['code_128'] });
+    return async (video: HTMLVideoElement) => {
+      try { return (await detector.detect(video)).find(entry => entry.rawValue)?.rawValue; }
+      catch { return undefined; } // Native implementations may reject frames that are not ready.
+    };
+  } catch { return null; }
 }
 
+export const SCANNER_YARD_LEAVING = 'pipeyard:scanner-yard-leaving';
 export type ScanSelection = { itemId: string; location: CountLocation };
 
 export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected, onClose }: {
@@ -37,6 +46,7 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
   const timerRef = useRef<number | null>(null);
   const cameraRun = useRef(0);
   const run = useRef(0);
+  const leavingYard = useRef(false);
   const scope = useRef({ sessionId, yard: getSelectedYard() });
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -70,15 +80,30 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
     scope.current = { sessionId, yard: getSelectedYard() };
     reset();
   }, [sessionId, reset]);
-  useEffect(() => () => { run.current += 1; stopCamera(); }, [stopCamera]);
+  useLayoutEffect(() => {
+    const leaveYard = () => {
+      leavingYard.current = true;
+      run.current += 1;
+      stopCamera();
+    };
+    window.addEventListener(SCANNER_YARD_LEAVING, leaveYard);
+    window.addEventListener('pagehide', reset);
+    return () => {
+      window.removeEventListener(SCANNER_YARD_LEAVING, leaveYard);
+      window.removeEventListener('pagehide', reset);
+      run.current += 1;
+      stopCamera();
+    };
+  }, [reset, stopCamera]);
   useEffect(() => { if (!pending && (step === 'item' || step === 'shelf')) inputRef.current?.focus(); }, [pending, step]);
 
-  const stillCurrent = (token: number) => token === run.current
+  const stillCurrent = (token: number) => !leavingYard.current && token === run.current
     && scope.current.sessionId === sessionId && scope.current.yard === getSelectedYard();
 
   const submitCode = async (raw: string) => {
     const value = raw.trim();
-    if (!value || pending) return;
+    if (!value || pending || !stillCurrent(run.current)) return;
+    stopCamera();
     if (draftsRef.current()) { setError('Save or discard the open count changes before scanning. Scanning will not move unsaved quantities.'); return; }
     const token = ++run.current;
     setPending(true); setError('');
@@ -119,27 +144,33 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
   const onSubmit = (event: FormEvent) => { event.preventDefault(); void submitCode(code); };
 
   const startCamera = async () => {
+    if (!stillCurrent(run.current)) return;
     stopCamera();
     const myRun = cameraRun.current;
+    const isCurrent = () => myRun === cameraRun.current && stillCurrent(run.current);
     setCameraNote(''); setError('');
-    const Ctor = detectorCtor();
-    if (!Ctor || !navigator.mediaDevices?.getUserMedia) {
-      setCameraNote('This browser does not offer built-in barcode detection. Use a handheld wedge scanner or type the code printed under the bars into the field above.');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraNote('This browser does not offer camera access here. Use a handheld wedge scanner or type the code printed under the bars.');
       return;
     }
+    let readFrame: (video: HTMLVideoElement) => Promise<string | undefined>;
     try {
-      const formats = Ctor.getSupportedFormats ? await Ctor.getSupportedFormats() : ['code_128'];
-      if (!formats.includes('code_128')) { setCameraNote('This device cannot read CODE128 labels with the camera. Use a wedge scanner or type the code instead.'); return; }
+      const native = await nativeFrameReader();
+      if (!isCurrent()) return;
+      readFrame = native ?? (await import('@/lib/code128-frame-reader')).createCode128FrameReader();
     } catch {
-      if (myRun === cameraRun.current) setCameraNote('Camera barcode support could not be checked. Use a wedge scanner or typed code.');
+      if (isCurrent()) setCameraNote('Camera barcode scanning could not start. Use a wedge scanner or typed code.');
       return;
     }
-    if (myRun !== cameraRun.current) return;
+    if (!isCurrent()) return;
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
     } catch (err) {
-      if (myRun !== cameraRun.current) return;
+      if (!isCurrent()) return;
       const name = (err as { name?: string })?.name;
       setCameraNote(name === 'NotAllowedError' || name === 'SecurityError'
         ? 'Camera permission was denied. Allow camera access in your browser settings, or use a wedge scanner or typed code.'
@@ -147,30 +178,33 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
         : 'The camera could not be started. Use a wedge scanner or typed code.');
       return;
     }
-    if (myRun !== cameraRun.current) { stream.getTracks().forEach(track => track.stop()); return; }
+    if (!isCurrent()) { stream.getTracks().forEach(track => track.stop()); return; }
     streamRef.current = stream;
     setCameraOn(true);
     const video = videoRef.current;
     if (!video) { stopCamera(); return; }
     video.srcObject = stream;
-    try { await video.play(); } catch { /* autoplay may resolve later */ }
-    let detector: DetectorLike;
-    try { detector = new Ctor({ formats: ['code_128'] }); }
-    catch {
+    try { await video.play(); } catch {
+      if (!isCurrent()) return;
       stopCamera();
-      setCameraNote('Camera barcode scanning could not start. Use a wedge scanner or typed code.');
+      setCameraNote('The camera preview could not start. Try again, use a wedge scanner or type the code.');
       return;
     }
+    if (!isCurrent()) return;
     const tick = async () => {
+      if (!isCurrent()) return;
       timerRef.current = null;
-      if (myRun !== cameraRun.current || !videoRef.current) return;
       try {
-        const found = await detector.detect(videoRef.current);
-        if (myRun !== cameraRun.current) return;
-        const value = found.find(entry => entry.rawValue)?.rawValue;
-        if (value) { stopCamera(); setCode(value); void submitRef.current(value); return; }
-      } catch { /* frame not ready */ }
-      if (myRun === cameraRun.current) timerRef.current = window.setTimeout(() => { void tick(); }, 250);
+        const value = await readFrame(video);
+        if (!isCurrent()) return;
+        if (value) { setCode(value); void submitRef.current(value); return; }
+      } catch {
+        if (!isCurrent()) return;
+        stopCamera();
+        setCameraNote('The camera could not read barcodes. Try again, use a wedge scanner or type the code.');
+        return;
+      }
+      if (isCurrent()) timerRef.current = window.setTimeout(() => { void tick(); }, 250);
     };
     timerRef.current = window.setTimeout(() => { void tick(); }, 250);
   };
@@ -209,7 +243,7 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
       </div>
       <video ref={videoRef} muted playsInline className={cameraOn ? 'mt-3 aspect-video w-full rounded-md bg-[#17211f] object-cover' : 'hidden'} aria-label="Camera preview for barcode scanning" data-testid="video-barcode-camera"/>
       {cameraNote && <p role="status" className="mt-2 text-xs leading-5 text-[#866125]" data-testid="text-camera-note">{cameraNote}</p>}
-      {!cameraNote && !cameraOn && <p className="mt-1 text-xs text-[#69736d]">Uses the browser's built-in barcode reader where available. Otherwise a wedge scanner or typed code works the same way.</p>}
+      {!cameraNote && !cameraOn && <p className="mt-1 text-xs text-[#69736d]">The camera reads internal labels on this device. You can also use a wedge scanner or type the code.</p>}
     </div>}
     <div className="flex flex-wrap justify-end gap-2 border-t border-[#e4e1d8] pt-4">
       <Button type="button" variant="outline" onClick={reset} data-testid="button-reset-scan"><RotateCcw size={15}/>{step === 'done' ? 'Scan another' : 'Start over'}</Button>
