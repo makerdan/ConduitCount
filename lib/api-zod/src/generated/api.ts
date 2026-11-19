@@ -8,6 +8,109 @@
 import * as zod from 'zod';
 
 
+export const ListYardShelvesHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const ListYardShelvesResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "barcode": zod.string(),
+  "retired": zod.boolean()
+})
+export const ListYardShelvesResponse = zod.array(ListYardShelvesResponseItem)
+
+
+export const CreateYardShelfHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const createYardShelfBodyNameMax = 80;
+
+
+
+export const CreateYardShelfBody = zod.object({
+  "name": zod.string().min(1).max(createYardShelfBodyNameMax)
+})
+
+export const CreateYardShelfResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "barcode": zod.string(),
+  "retired": zod.boolean()
+})
+
+
+export const UpdateYardShelfParams = zod.object({
+  "shelfId": zod.coerce.string().uuid()
+})
+
+export const UpdateYardShelfHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const updateYardShelfBodyNameMax = 80;
+
+
+
+export const UpdateYardShelfBody = zod.object({
+  "name": zod.string().min(1).max(updateYardShelfBodyNameMax).optional(),
+  "retired": zod.literal(true).optional()
+})
+
+export const UpdateYardShelfResponse = zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string(),
+  "barcode": zod.string(),
+  "retired": zod.boolean()
+})
+
+
+export const ResolveYardBarcodeHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const resolveYardBarcodeBodyCodeMax = 100;
+
+
+
+export const ResolveYardBarcodeBody = zod.object({
+  "code": zod.string().min(1).max(resolveYardBarcodeBodyCodeMax)
+})
+
+export const ResolveYardBarcodeResponse = zod.object({
+  "type": zod.enum(['item', 'shelf']),
+  "id": zod.string().uuid(),
+  "name": zod.string()
+})
+
+
+export const SelectCountShelfParams = zod.object({
+  "sessionId": zod.coerce.string().uuid()
+})
+
+export const SelectCountShelfHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const SelectCountShelfBody = zod.object({
+  "itemId": zod.string().uuid(),
+  "shelfId": zod.string().uuid()
+})
+
+export const selectCountShelfResponsePositionMin = 0;
+
+
+
+export const SelectCountShelfResponse = zod.object({
+  "id": zod.string().uuid().nullable(),
+  "name": zod.string(),
+  "shelfId": zod.string().uuid().nullish(),
+  "kind": zod.enum(['area', 'primary', 'overstock', 'damaged']),
+  "position": zod.number().int().min(selectCountShelfResponsePositionMin)
+})
+
+
 /**
  * @summary Get the authenticated user's Pipeyard access level
  */
@@ -520,6 +623,7 @@ export const GetCountSessionForAccountResponse = zod.object({
   "locations": zod.array(zod.object({
   "id": zod.string().uuid().nullable(),
   "name": zod.string(),
+  "shelfId": zod.string().uuid().nullish(),
   "kind": zod.enum(['area', 'primary', 'overstock', 'damaged']),
   "position": zod.number().int().min(getCountSessionForAccountResponseTwoLocationsItemPositionMin)
 }))

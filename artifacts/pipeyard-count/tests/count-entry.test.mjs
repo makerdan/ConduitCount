@@ -49,6 +49,204 @@ const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
 
+test("two internal scans select exact shelf counts, recover without writes, and generate readable labels", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, context, origin, errors }) => {
+    const itemId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const sessionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const shelfA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const shelfB = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const otherShelf = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const itemCode = `CC1:I:${itemId}`;
+    const shelfCode = id => `CC1:S:${id}`;
+    const item = { id: itemId, vendor: 'Scan & Supply', sku: 'SKU-SHELF-20', description: 'Shelf counting fixture',
+      unitLength: 20, liftSizes: [], images: [], createdAt: '2026-11-19', updatedAt: '2026-11-19' };
+    const shelves = [
+      { id: shelfA, name: 'North rack', barcode: shelfCode(shelfA), retired: false },
+      { id: shelfB, name: 'South rack', barcode: shelfCode(shelfB), retired: false },
+    ];
+    const session = { id: sessionId, title: 'Two scan count', status: 'in_progress', countMethod: 'primary_only',
+      countDate: '2026-11-19', currentLocationId: null, createdAt: '2026-11-19', updatedAt: '2026-11-19',
+      locations: [{ id: null, name: 'Primary location', kind: 'primary', position: 0 }], lines: [] };
+    const selections = [], writes = [];
+    await context.addInitScript(() => { window.print = () => {}; });
+    await context.route('**/api/yard/**', async route => {
+      const req = route.request(), pathname = new URL(req.url()).pathname, method = req.method();
+      const data = req.postDataJSON();
+      const scope = req.headers()['x-workspace-id'];
+      const reply = (json, status = 200) => route.fulfill({ status, json });
+      if (pathname === '/api/yard/items' && method === 'GET') return reply(scope === yardA ? [item] : []);
+      if (pathname === '/api/yard/shelves') {
+        if (scope !== yardA) return reply([]);
+        if (method === 'GET') return reply(shelves);
+        const id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+        const shelf = { id, name: data.name, barcode: shelfCode(id), retired: false };
+        shelves.push(shelf);
+        return reply(shelf, 201);
+      }
+      if (pathname.startsWith('/api/yard/shelves/')) {
+        const shelf = shelves.find(entry => entry.id === pathname.split('/').at(-1));
+        if (!shelf || scope !== yardA) return reply({ error: 'Shelf not found' }, 404);
+        Object.assign(shelf, data);
+        return reply(shelf);
+      }
+      if (pathname === '/api/yard/barcodes/resolve') {
+        if (scope !== yardA) return reply({ error: 'Different Yard' }, 404);
+        if (data.code === itemCode) return reply({ type: 'item', id: itemId, name: `${item.vendor} / ${item.sku}` });
+        // The UI must also reject an item absent from its active catalog.
+        if (data.code === 'stale-item') return reply({ type: 'item', id: otherShelf, name: 'Unavailable SKU' });
+        const shelf = shelves.find(entry => entry.barcode === data.code && !entry.retired);
+        return shelf ? reply({ type: 'shelf', id: shelf.id, name: shelf.name }) : reply({ error: 'Unknown or retired shelf' }, 404);
+      }
+      if (pathname === `/api/yard/sessions/${sessionId}/scan-shelf`) {
+        if (scope !== yardA || data.itemId !== itemId || !shelves.some(s => s.id === data.shelfId && !s.retired)) return reply({ error: 'Out of scope' }, 404);
+        selections.push(data);
+        let location = session.locations.find(l => l.shelfId === data.shelfId);
+        if (!location) {
+          location = { id: `loc-${data.shelfId}`, shelfId: data.shelfId, name: shelves.find(s => s.id === data.shelfId).name,
+            kind: 'area', position: session.locations.length };
+          session.locations.push(location);
+        }
+        session.currentLocationId = location.id;
+        return reply(location);
+      }
+      if (pathname === `/api/yard/sessions/${sessionId}`) {
+        if (method === 'PATCH') Object.assign(session, data);
+        return reply(session);
+      }
+      const locationSave = new RegExp(`/api/yard/sessions/${sessionId}/locations/([^/]+)/items/${itemId}$`).exec(pathname);
+      if (locationSave) {
+        assert.equal(scope, yardA);
+        const location = session.locations.find(l => l.id === locationSave[1]);
+        assert.ok(location);
+        writes.push({ locationId: location.id, itemId, ...data });
+        const line = { ...data, locationId: location.id, itemId, locationName: location.name, locationKind: 'area',
+          unitLengthSnapshot: 20, totalPieces: data.primarySingles, totalLinearFeet: data.primarySingles * 20 };
+        session.lines = [...session.lines.filter(l => l.locationId !== location.id), line];
+        return reply(line);
+      }
+      return route.fallback();
+    });
+    await first.goto(`${origin}/sessions/${sessionId}`);
+    const open = () => first.getByTestId('button-open-scan').click();
+    const scan = async code => {
+      const input = first.getByTestId('input-barcode-scan');
+      await input.fill(code);
+      await input.press('Enter');
+    };
+    await open();
+    await scan(shelfCode(shelfA));
+    await first.getByTestId('text-scan-error').filter({ hasText: 'SKU label first' }).waitFor();
+    await scan('0123456789012');
+    await first.getByTestId('text-scan-error').filter({ hasText: 'not recognised' }).waitFor();
+    await scan('stale-item');
+    await first.getByTestId('text-scan-error').filter({ hasText: 'active catalog' }).waitFor();
+    await scan(itemCode);
+    await first.getByTestId('status-scan-item').filter({ hasText: item.sku }).waitFor();
+    await scan(itemCode);
+    await first.getByTestId('text-scan-error').filter({ hasText: 'INTERNAL SHELF' }).waitFor();
+    await scan(shelfCode(otherShelf));
+    await first.getByTestId('text-scan-error').filter({ hasText: 'could not be confirmed' }).waitFor();
+    assert.equal(selections.length, 0);
+    assert.equal(writes.length, 0, 'unknown, out-of-scope and wrong-order scans never save counts');
+    await first.getByTestId('button-reset-scan').click();
+    await first.getByTestId('status-scan-item').filter({ hasText: 'Waiting for SKU' }).waitFor();
+    await first.getByTestId('button-start-camera').click();
+    await first.getByTestId('text-camera-note').waitFor();
+    await first.getByTestId('button-close-scanner').click();
+    assert.equal(selections.length, 0, 'cancel does not select a prior item or shelf');
+
+    const countAt = async (shelf, quantity) => {
+      await open();
+      await scan(itemCode);
+      await first.getByTestId('status-scan-item').filter({ hasText: item.sku }).waitFor();
+      await scan(shelfCode(shelf));
+      await first.getByTestId('text-scan-done').waitFor();
+      await first.getByTestId('button-close-scanner').click();
+      const input = first.getByTestId(`input-primary-singles-${itemId}`);
+      await input.fill(String(quantity));
+      await first.getByTestId(`button-save-line-${itemId}`).click();
+      await first.getByText(`Saved · ${quantity * 20} ft`, { exact: true }).waitFor();
+    };
+    await countAt(shelfA, 7);
+    await countAt(shelfB, 11);
+    await countAt(shelfA, 9);
+    assert.deepEqual(writes.map(w => [w.itemId, w.locationId, w.primarySingles]), [
+      [itemId, `loc-${shelfA}`, 7], [itemId, `loc-${shelfB}`, 11], [itemId, `loc-${shelfA}`, 9],
+    ]);
+    await first.reload();
+    await first.getByTestId('input-session-item-search').fill(item.sku);
+    await first.getByTestId(`option-session-item-${itemId}`).click();
+    assert.equal(await first.getByTestId(`input-primary-singles-${itemId}`).inputValue(), '9');
+    await first.getByTestId(`button-location-loc-${shelfB}`).click();
+    assert.equal(await first.getByTestId(`input-primary-singles-${itemId}`).inputValue(), '11');
+    assert.equal(session.lines.length, 2);
+    assert.equal(writes.length, 3);
+
+    await first.goto(`${origin}/catalog`);
+    await first.getByTestId('button-open-barcode-tools').click();
+    await first.getByTestId(`row-shelf-${shelfA}`).waitFor();
+    const preview = first.getByTestId(`preview-label-shelf-${shelfA}`);
+    assert.match(await preview.innerHTML(), /INTERNAL SHELF/);
+    assert.match(await preview.innerHTML(), /not a manufacturer code/);
+    assert.ok(await preview.locator('rect').count() > 30, 'label contains CODE128 bars rather than text alone');
+    const downloadPromise = first.waitForEvent('download');
+    await first.getByTestId(`button-download-item-label-${itemId}`).click();
+    const download = await downloadPromise;
+    assert.match(download.suggestedFilename(), /internal-sku.*\.svg$/);
+    const svg = readFileSync(await download.path(), 'utf8');
+    assert.match(svg, /INTERNAL SKU/);
+    assert.match(svg, /Scan &amp; Supply/);
+    assert.match(svg, /SKU-SHELF-20/);
+    assert.match(svg, new RegExp(itemCode));
+    assert.doesNotMatch(svg, /<script/i);
+    const wideText = await first.evaluate(async fixtureItem => {
+      const { itemLabel } = await import('/src/lib/barcode-labels.ts');
+      const label = itemLabel({ ...fixtureItem, sku: 'W'.repeat(80) });
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.font = 'bold 36px Helvetica, Arial, sans-serif';
+      return { joined: label.lines.join(''), widest: Math.max(...label.lines.map(line => ctx.measureText(line).width)) };
+    }, item);
+    assert.ok(wideText.joined.endsWith('W'.repeat(80)), 'long human-readable SKU is not truncated');
+    assert.ok(wideText.widest <= 920, 'even wide SKU glyphs fit inside the label margins');
+    const sheetPromise = first.waitForEvent('download');
+    await first.getByTestId('button-download-label-sheet').click();
+    const sheet = await sheetPromise;
+    assert.equal(sheet.suggestedFilename(), 'conduitcount-internal-labels.html');
+    const html = readFileSync(await sheet.path(), 'utf8');
+    assert.match(html, /@page/);
+    assert.equal((html.match(/class="label"/g) ?? []).length, 3);
+    assert.doesNotMatch(html, /<script|(?:src|href)=["']https?:/i, 'downloaded sheet is self-contained and inert');
+    await first.getByTestId(`button-rename-shelf-${shelfA}`).click();
+    await first.getByTestId(`input-rename-shelf-${shelfA}`).fill('North rack renamed');
+    await first.getByTestId(`button-save-shelf-${shelfA}`).click();
+    await first.getByTestId(`text-shelf-name-${shelfA}`).filter({ hasText: 'North rack renamed' }).waitFor();
+    await first.getByTestId('input-new-shelf-name').fill('Spare rack');
+    await first.getByTestId('button-add-shelf').click();
+    await first.getByTestId('text-shelf-counts').filter({ hasText: '3 active' }).waitFor();
+    const popupPromise = first.waitForEvent('popup');
+    await first.getByTestId('button-print-all-labels').click();
+    const popup = await popupPromise;
+    await popup.waitForLoadState();
+    assert.equal(await popup.locator('.label').count(), 4, 'print sheet includes active catalog and all active shelves');
+    assert.match(await popup.locator('body').innerText(), /North rack renamed/);
+    await popup.close();
+    await first.getByTestId(`button-retire-shelf-${shelfA}`).click();
+    await first.getByTestId(`button-confirm-retire-shelf-${shelfA}`).click();
+    await first.getByTestId(`row-shelf-${shelfA}`).waitFor({ state: 'hidden' });
+    await first.getByTestId('button-close-dialog').click();
+    await first.goto(`${origin}/sessions/${sessionId}`);
+    await open();
+    await scan(itemCode);
+    await first.getByTestId('status-scan-item').filter({ hasText: item.sku }).waitFor();
+    await scan(shelfCode(shelfA));
+    await first.getByTestId('text-scan-error').waitFor();
+    assert.equal(writes.length, 3, 'retired labels cannot change a saved quantity');
+    assert.equal(selections.length, 3);
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("a second tab cannot retarget a dirty count; keep, review and discard are recoverable", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, second, origin, select, requests, errors }) => {
     await first.goto(`${origin}/sessions/${syncSession}?selectItem=${syncItem}`);

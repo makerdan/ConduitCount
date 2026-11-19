@@ -13,6 +13,141 @@ import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
 import { getCountSessionTitle } from "./countSessionTitle";
 import { listSuppliedCatalog } from "../data/suppliedCatalog";
 import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUpdate";
+import { internalBarcode, parseInternalBarcode } from "./pipeyardBarcodes";
+
+test("internal barcode identities distinguish types and reject manufacturer or malformed codes", () => {
+  const id = randomUUID();
+  for (const type of ["item", "shelf"] as const) {
+    assert.deepEqual(parseInternalBarcode(internalBarcode(type, id)), { type, id });
+  }
+  for (const code of ["0123456789012", `CC1:X:${id}`, `CC1:I:${id}/other`, "CC1:I:missing"]) {
+    assert.equal(parseInternalBarcode(code), null);
+  }
+});
+
+test("barcode cycle counts retain exact shelf quantities and deny inactive or cross-Yard identities", { timeout: 60000 }, async () => {
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+  let actor: string | null = `barcode-${randomUUID()}`;
+  const owner = actor;
+  const outsider = `other-${randomUUID()}`;
+  const workspace = randomUUID(), otherWorkspace = randomUUID();
+  const itemId = randomUUID(), privateItem = randomUUID(), foreignItem = randomUUID(), sessionId = randomUUID(), privateSession = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(() => ({ userId: actor, tokenType: "session_token" }), { [Symbol.for("@clerk/express.auth")]: true });
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const request = async (path: string, method = "GET", body?: unknown, scope: string | null = workspace) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard${path}`, {
+        method, headers: { "content-type": "application/json", ...(scope ? { "x-workspace-id": scope } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      return { status: response.status, body: JSON.parse(await response.text()) };
+    };
+    await pool.query("INSERT INTO yard_workspaces (id,name) VALUES ($1,'Scan Yard'),($2,'Other Yard')", [workspace, otherWorkspace]);
+    await pool.query("INSERT INTO yard_workspace_members (workspace_id,user_id,role) VALUES ($1,$3,'owner'),($2,$3,'owner')", [workspace, otherWorkspace, owner]);
+    for (const [id, scope] of [[itemId, workspace], [privateItem, null], [foreignItem, otherWorkspace]]) {
+      await pool.query("INSERT INTO yard_items (id,user_id,workspace_id,vendor,sku,description,unit_length) VALUES ($1,$2,$3,'Scan vendor',$4,'Pipe',20)", [id, owner, scope, id]);
+    }
+    // Legacy primary counts stay virtual even after a shelf is added.
+    await pool.query("INSERT INTO yard_count_sessions (id,user_id,workspace_id,title,count_date) VALUES ($1,$3,$4,'Scan count','2026-11-19'),($2,$3,null,'Private scan count','2026-11-19')", [sessionId, privateSession, owner, workspace]);
+    await pool.query("INSERT INTO yard_count_lines (session_id,item_id,primary_singles,unit_length_snapshot) VALUES ($1,$2,3,10)", [sessionId, itemId]);
+    const first = await request("/shelves", "POST", { name: "Rack A" });
+    const second = await request("/shelves", "POST", { name: "Rack B" });
+    const privateShelf = await request("/shelves", "POST", { name: "Private shelf" }, null);
+    const foreignShelf = await request("/shelves", "POST", { name: "Other shelf" }, otherWorkspace);
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    assert.equal(privateShelf.status, 201);
+    assert.equal((await request("/shelves", "POST", { name: "   " })).status, 400);
+    const resolve = (code: string, scope: string | null = workspace) => request("/barcodes/resolve", "POST", { code }, scope);
+    assert.deepEqual((await resolve(internalBarcode("item", itemId))).body, { type: "item", id: itemId, name: "Scan vendor / " + itemId });
+    assert.equal((await resolve(first.body.barcode)).body.id, first.body.id);
+    for (const code of ["123456789012", internalBarcode("item", foreignItem), internalBarcode("item", privateItem), privateShelf.body.barcode, foreignShelf.body.barcode]) {
+      assert.equal((await resolve(code)).status, 404);
+    }
+    assert.equal((await resolve(first.body.barcode, null)).status, 404);
+    assert.equal((await resolve(internalBarcode("item", itemId), null)).status, 404);
+    assert.equal((await request(`/shelves/${foreignShelf.body.id}`, "PATCH", { name: "Hijacked" })).status, 404);
+    assert.equal((await request(`/shelves/${privateShelf.body.id}`, "PATCH", { retired: true })).status, 404);
+    assert.deepEqual((await request("/shelves")).body.map((s: { id: string }) => s.id).sort(), [first.body.id, second.body.id].sort());
+    const renamed = await request(`/shelves/${first.body.id}`, "PATCH", { name: "Rack A renamed" });
+    assert.equal(renamed.body.barcode, first.body.barcode, "renaming cannot change the printed identity");
+    const select = (shelfId: string, selectedItem = itemId, session = sessionId, scope: string | null = workspace) =>
+      request(`/sessions/${session}/scan-shelf`, "POST", { itemId: selectedItem, shelfId }, scope);
+    for (const [shelf, item] of [[foreignShelf.body.id, itemId], [privateShelf.body.id, itemId], [first.body.id, foreignItem], [first.body.id, privateItem]]) {
+      assert.equal((await select(shelf, item)).status, 404);
+    }
+    assert.equal((await select(first.body.id, itemId, sessionId, otherWorkspace)).status, 404);
+    let reloaded = await request(`/sessions/${sessionId}`);
+    assert.equal(reloaded.body.lines.length, 1);
+    assert.equal(reloaded.body.locations.length, 1, "failed scans never materialize a shelf location");
+    const [a, duplicateA] = await Promise.all([select(first.body.id), select(first.body.id)]);
+    const b = await select(second.body.id);
+    assert.equal(a.status, 200);
+    assert.equal(a.body.id, duplicateA.body.id, "concurrent scan reuse creates only one session shelf");
+    assert.equal(a.body.shelfId, first.body.id);
+    assert.notEqual(a.body.id, b.body.id);
+    const payload = (pieces: number) => ({
+      primarySingles: pieces, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0,
+      overstockLifts: [], damagedSingles: 0, entryNote: "", entryPhotos: [],
+    });
+    const save = (location: string, pieces: number, scope: string | null = workspace, item = itemId) =>
+      request(`/sessions/${sessionId}/locations/${location}/items/${item}`, "PUT", payload(pieces), scope);
+    assert.equal((await save(a.body.id, 7)).status, 200);
+    assert.equal((await save(b.body.id, 11)).status, 200);
+    assert.equal((await save(a.body.id, 9)).status, 200);
+    assert.equal((await save(a.body.id, 888, otherWorkspace)).status, 404);
+    assert.equal((await save(a.body.id, 888, null)).status, 404);
+    assert.equal((await save(a.body.id, 888, workspace, foreignItem)).status, 404);
+    assert.equal((await save(a.body.id, 888, workspace, privateItem)).status, 404);
+    // Manual area editing must retain shelf identities and their saved lines.
+    assert.equal((await request(`/sessions/${sessionId}`, "PATCH", {
+      title: "Scan count", status: "in_progress", areaNames: ["Manual area"], areaOrder: [null], areaKinds: ["area"],
+    })).status, 200);
+    reloaded = await request(`/sessions/${sessionId}`);
+    const quantities = new Map(reloaded.body.lines.map((line: { locationId: string | null; totalPieces: number }) => [line.locationId, line.totalPieces]));
+    assert.equal(quantities.get(a.body.id), 9);
+    assert.equal(quantities.get(b.body.id), 11);
+    assert.equal(quantities.get(null), 3, "historical primary quantity stays virtual and unchanged");
+    assert.equal(reloaded.body.lines.reduce((sum: number, line: { totalLinearFeet: number }) => sum + line.totalLinearFeet, 0), 430);
+    assert.equal(reloaded.body.locations.find((l: { id: string }) => l.id === a.body.id).shelfId, first.body.id);
+    assert.equal((await request(`/shelves/${first.body.id}`, "PATCH", { retired: true })).status, 200);
+    assert.equal((await resolve(first.body.barcode)).status, 404);
+    assert.equal((await select(first.body.id)).status, 404);
+    assert.equal((await save(a.body.id, 999)).status, 404, "retiring after scanning prevents a stale form from saving");
+    const final = await request(`/sessions/${sessionId}`);
+    assert.equal(final.body.lines.find((line: { locationId: string }) => line.locationId === a.body.id).totalPieces, 9);
+    assert.equal((await request(`/sessions/${sessionId}`, "PATCH", { title: "Scan count", status: "completed" })).status, 200);
+    assert.equal((await select(second.body.id)).status, 409);
+    assert.equal((await select(privateShelf.body.id, privateItem, privateSession, null)).status, 200, "private Yard scanning also works");
+    actor = outsider;
+    assert.equal((await request("/shelves")).status, 404);
+    assert.equal((await request(`/shelves/${second.body.id}`, "PATCH", { retired: true })).status, 404);
+    assert.equal((await resolve(second.body.barcode)).status, 404);
+    assert.deepEqual((await request("/shelves", "GET", undefined, null)).body, []);
+    actor = null;
+    assert.equal((await request("/shelves")).status, 401);
+    assert.equal((await resolve(second.body.barcode)).status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await pool.query("DELETE FROM yard_count_sessions WHERE user_id = $1", [owner]);
+    await pool.query("DELETE FROM yard_shelves WHERE user_id = $1", [owner]);
+    await pool.query("DELETE FROM yard_items WHERE user_id = $1", [owner]);
+    await pool.query("DELETE FROM yard_workspaces WHERE id IN ($1,$2)", [workspace, otherWorkspace]);
+  }
+});
 
 type ImportItem = {
   vendor: string;

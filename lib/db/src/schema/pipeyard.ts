@@ -100,6 +100,17 @@ export const yardItemsTable = pgTable(
   ],
 );
 
+export const yardShelvesTable = pgTable("yard_shelves", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  workspaceId: uuid("workspace_id").references(() => yardWorkspacesTable.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  retiredAt: timestamp("retired_at", { withTimezone: true }),
+}, (table) => [
+  index("yard_shelves_user_idx").on(table.userId),
+  index("yard_shelves_workspace_idx").on(table.workspaceId),
+]);
+
 export const countSessionsTable = pgTable(
   "yard_count_sessions",
   {
@@ -129,11 +140,13 @@ export const countLocationsTable = pgTable(
       .references(() => countSessionsTable.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     kind: text("kind").notNull().default("area"),
+    shelfId: uuid("shelf_id").references(() => yardShelvesTable.id),
     position: integer("position").notNull(),
   },
   (table) => [
     uniqueIndex("yard_count_locations_session_position_idx").on(table.sessionId, table.position),
     index("yard_count_locations_session_idx").on(table.sessionId),
+    uniqueIndex("yard_count_locations_session_shelf_idx").on(table.sessionId, table.shelfId),
   ],
 );
 export const countLinesTable = pgTable(

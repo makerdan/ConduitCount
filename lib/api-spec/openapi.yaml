@@ -15,6 +15,97 @@ tags:
   - name: storage
     description: Protected image uploads
 paths:
+  /yard/shelves:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: listYardShelves
+      tags: [pipeyard]
+      responses:
+        "200":
+          description: Active and retired shelves in the active Yard
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/YardShelf" }
+    post:
+      operationId: createYardShelf
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShelfInput" }
+      responses:
+        "201":
+          description: Created reusable shelf
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardShelf" }
+  /yard/shelves/{shelfId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: shelfId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: updateYardShelf
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShelfUpdate" }
+      responses:
+        "200":
+          description: Renamed or retired shelf
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardShelf" }
+        "404": { description: Shelf not found in the active Yard }
+  /yard/barcodes/resolve:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    post:
+      operationId: resolveYardBarcode
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BarcodeInput" }
+      responses:
+        "200":
+          description: Active Yard item or active shelf
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BarcodeMatch" }
+        "404": { description: "Unknown, retired or out-of-scope label" }
+  /yard/sessions/{sessionId}/scan-shelf:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: selectCountShelf
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShelfSelection" }
+      responses:
+        "200":
+          description: Session location for the scanned item and shelf; no quantity written
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CountLocation" }
+        "404": { description: "Session, item or active shelf not found in the active Yard" }
+        "409": { description: Completed session }
   /yard/me:
     get:
       operationId: getPipeyardAccess
@@ -815,6 +906,42 @@ components:
       description: Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
       schema: { type: string, format: uuid }
   schemas:
+    YardShelf:
+      type: object
+      required: [id, name, barcode, retired]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        barcode: { type: string }
+        retired: { type: boolean }
+    ShelfInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+    ShelfUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        retired: { type: boolean, enum: [true] }
+    BarcodeInput:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 100 }
+    BarcodeMatch:
+      type: object
+      required: [type, id, name]
+      properties:
+        type: { type: string, enum: [item, shelf] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+    ShelfSelection:
+      type: object
+      required: [itemId, shelfId]
+      properties:
+        itemId: { type: string, format: uuid }
+        shelfId: { type: string, format: uuid }
     PipeyardAccess:
       type: object
       required: [role]
@@ -1062,6 +1189,7 @@ components:
       properties:
         id: { type: [string, "null"], format: uuid }
         name: { type: string }
+        shelfId: { type: [string, "null"], format: uuid }
         kind: { type: string, enum: [area, primary, overstock, damaged] }
         position: { type: integer, minimum: 0 }
     CountSessionDetail:

@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './barcodeInput';
+export * from './barcodeMatch';
+export * from './barcodeMatchType';
 export * from './catalogImportInput';
 export * from './catalogImportItemInput';
 export * from './catalogImportItemInputUnitLength';
@@ -59,10 +62,14 @@ export * from './pipeyardAdminAnalyticsDay';
 export * from './pipeyardAdminAnalyticsTotals';
 export * from './requestImageUploadUrlParams';
 export * from './searchPipeyardUsersParams';
+export * from './shelfInput';
+export * from './shelfSelection';
+export * from './shelfUpdate';
 export * from './suppliedCatalogItem';
 export * from './suppliedCatalogItemUnitLength';
 export * from './targetUserIdQueryParameter';
 export * from './workspaceIdParameter';
+export * from './yardShelf';
 export * from './yardSummary';
 export * from './yardWorkspace';
 export * from './yardWorkspaceInput';

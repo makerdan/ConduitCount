@@ -11,6 +11,8 @@ export interface CountLocation {
   /** @nullable */
   id: string | null;
   name: string;
+  /** @nullable */
+  shelfId?: string | null;
   kind: CountLocationKind;
   /** @minimum 0 */
   position: number;

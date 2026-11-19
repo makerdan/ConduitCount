@@ -20,12 +20,15 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BarcodeInput,
+  BarcodeMatch,
   CatalogImportInput,
   CatalogImportResult,
   CatalogItem,
   CatalogItemInput,
   CountLine,
   CountLineInput,
+  CountLocation,
   CountSession,
   CountSessionDetail,
   CountSessionInput,
@@ -50,7 +53,11 @@ import type {
   PipeyardAdminAnalytics,
   RequestImageUploadUrlParams,
   SearchPipeyardUsersParams,
+  ShelfInput,
+  ShelfSelection,
+  ShelfUpdate,
   SuppliedCatalogItem,
+  YardShelf,
   YardSummary,
   YardWorkspace,
   YardWorkspaceInput,
@@ -87,6 +94,407 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getListYardShelvesUrl = () => {
+
+
+
+
+  return `/api/yard/shelves`
+}
+
+export const listYardShelves = async ( options?: Parameters<typeof customFetch>[1]): Promise<YardShelf[]> => {
+
+  return customFetch<YardShelf[]>(getListYardShelvesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListYardShelvesQueryKey = () => {
+    return [
+    `/api/yard/shelves`
+    ] as const;
+    }
+
+
+export const getListYardShelvesQueryOptions = <TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListYardShelvesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listYardShelves>>> = ({ signal }) => listYardShelves({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListYardShelvesQueryResult = NonNullable<Awaited<ReturnType<typeof listYardShelves>>>
+export type ListYardShelvesQueryError = ErrorType<unknown>
+
+
+
+export function useListYardShelves<TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListYardShelvesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateYardShelfUrl = () => {
+
+
+
+
+  return `/api/yard/shelves`
+}
+
+export const createYardShelf = async (shelfInput: ShelfInput, options?: Parameters<typeof customFetch>[1]): Promise<YardShelf> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardShelf>(getCreateYardShelfUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(shelfInput)
+  }
+);}
+
+
+
+
+
+export const getCreateYardShelfMutationKey = () => ['createYardShelf'] as const;
+
+export const getCreateYardShelfMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardShelf>>, TError,CreateYardShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createYardShelf>>, TError,CreateYardShelfMutationVariables, TContext> => {
+
+const mutationKey = getCreateYardShelfMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createYardShelf>>, CreateYardShelfMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createYardShelf(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateYardShelfMutationResult = NonNullable<Awaited<ReturnType<typeof createYardShelf>>>
+    export type CreateYardShelfMutationBody = BodyType<ShelfInput>
+    export type CreateYardShelfMutationError = ErrorType<unknown>
+    export type CreateYardShelfMutationVariables = {data: BodyType<ShelfInput>}
+
+    export const useCreateYardShelf = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardShelf>>, TError,CreateYardShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createYardShelf>>,
+        TError,
+        CreateYardShelfMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateYardShelfMutationOptions(options));
+    }
+
+export const getUpdateYardShelfUrl = (shelfId: string,) => {
+
+
+
+
+  return `/api/yard/shelves/${shelfId}`
+}
+
+export const updateYardShelf = async (shelfId: string,
+    shelfUpdate: ShelfUpdate, options?: Parameters<typeof customFetch>[1]): Promise<YardShelf> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardShelf>(getUpdateYardShelfUrl(shelfId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(shelfUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateYardShelfMutationKey = () => ['updateYardShelf'] as const;
+
+export const getUpdateYardShelfMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardShelf>>, TError,UpdateYardShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateYardShelf>>, TError,UpdateYardShelfMutationVariables, TContext> => {
+
+const mutationKey = getUpdateYardShelfMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateYardShelf>>, UpdateYardShelfMutationVariables> = (props) => {
+          const {shelfId,data} = props ?? {};
+
+          return  updateYardShelf(shelfId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateYardShelfMutationResult = NonNullable<Awaited<ReturnType<typeof updateYardShelf>>>
+    export type UpdateYardShelfMutationBody = BodyType<ShelfUpdate>
+    export type UpdateYardShelfMutationError = ErrorType<void>
+    export type UpdateYardShelfMutationVariables = {shelfId: string;data: BodyType<ShelfUpdate>}
+
+    export const useUpdateYardShelf = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardShelf>>, TError,UpdateYardShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateYardShelf>>,
+        TError,
+        UpdateYardShelfMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateYardShelfMutationOptions(options));
+    }
+
+export const getResolveYardBarcodeUrl = () => {
+
+
+
+
+  return `/api/yard/barcodes/resolve`
+}
+
+export const resolveYardBarcode = async (barcodeInput: BarcodeInput, options?: Parameters<typeof customFetch>[1]): Promise<BarcodeMatch> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<BarcodeMatch>(getResolveYardBarcodeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(barcodeInput)
+  }
+);}
+
+
+
+
+
+export const getResolveYardBarcodeMutationKey = () => ['resolveYardBarcode'] as const;
+
+export const getResolveYardBarcodeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveYardBarcode>>, TError,ResolveYardBarcodeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveYardBarcode>>, TError,ResolveYardBarcodeMutationVariables, TContext> => {
+
+const mutationKey = getResolveYardBarcodeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveYardBarcode>>, ResolveYardBarcodeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  resolveYardBarcode(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveYardBarcodeMutationResult = NonNullable<Awaited<ReturnType<typeof resolveYardBarcode>>>
+    export type ResolveYardBarcodeMutationBody = BodyType<BarcodeInput>
+    export type ResolveYardBarcodeMutationError = ErrorType<void>
+    export type ResolveYardBarcodeMutationVariables = {data: BodyType<BarcodeInput>}
+
+    export const useResolveYardBarcode = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveYardBarcode>>, TError,ResolveYardBarcodeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resolveYardBarcode>>,
+        TError,
+        ResolveYardBarcodeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResolveYardBarcodeMutationOptions(options));
+    }
+
+export const getSelectCountShelfUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/scan-shelf`
+}
+
+export const selectCountShelf = async (sessionId: string,
+    shelfSelection: ShelfSelection, options?: Parameters<typeof customFetch>[1]): Promise<CountLocation> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CountLocation>(getSelectCountShelfUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(shelfSelection)
+  }
+);}
+
+
+
+
+
+export const getSelectCountShelfMutationKey = () => ['selectCountShelf'] as const;
+
+export const getSelectCountShelfMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof selectCountShelf>>, TError,SelectCountShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof selectCountShelf>>, TError,SelectCountShelfMutationVariables, TContext> => {
+
+const mutationKey = getSelectCountShelfMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof selectCountShelf>>, SelectCountShelfMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  selectCountShelf(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SelectCountShelfMutationResult = NonNullable<Awaited<ReturnType<typeof selectCountShelf>>>
+    export type SelectCountShelfMutationBody = BodyType<ShelfSelection>
+    export type SelectCountShelfMutationError = ErrorType<void>
+    export type SelectCountShelfMutationVariables = {sessionId: string;data: BodyType<ShelfSelection>}
+
+    export const useSelectCountShelf = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof selectCountShelf>>, TError,SelectCountShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof selectCountShelf>>,
+        TError,
+        SelectCountShelfMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSelectCountShelfMutationOptions(options));
+    }
 
 export const getGetPipeyardAccessUrl = () => {
 

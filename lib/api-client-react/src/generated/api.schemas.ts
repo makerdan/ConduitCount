@@ -5,6 +5,57 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface YardShelf {
+  id: string;
+  name: string;
+  barcode: string;
+  retired: boolean;
+}
+
+export interface ShelfInput {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+}
+
+export interface ShelfUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name?: string;
+  retired?: true;
+}
+
+export interface BarcodeInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  code: string;
+}
+
+export type BarcodeMatchType = typeof BarcodeMatchType[keyof typeof BarcodeMatchType];
+
+
+export const BarcodeMatchType = {
+  item: 'item',
+  shelf: 'shelf',
+} as const;
+
+export interface BarcodeMatch {
+  type: BarcodeMatchType;
+  id: string;
+  name: string;
+}
+
+export interface ShelfSelection {
+  itemId: string;
+  shelfId: string;
+}
+
 export type PipeyardAccessRole = typeof PipeyardAccessRole[keyof typeof PipeyardAccessRole];
 
 
@@ -424,6 +475,8 @@ export interface CountLocation {
   /** @nullable */
   id: string | null;
   name: string;
+  /** @nullable */
+  shelfId?: string | null;
   kind: CountLocationKind;
   /** @minimum 0 */
   position: number;

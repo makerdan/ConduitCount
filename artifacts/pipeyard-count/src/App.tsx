@@ -41,6 +41,8 @@ import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
 import NotFound from '@/pages/not-found';
+import { BarcodeTools } from '@/components/barcode-tools';
+import { BarcodeScanner, type ScanSelection } from '@/components/barcode-scanner';
 import { AdminAnalyticsPage, AdminRouter } from './Admin';
 import {
   addSuppliedCatalogBatch, clearVisibleSuppliedCatalogItems, filterAvailableSuppliedItems, filterCatalogItems,
@@ -1009,6 +1011,9 @@ function CatalogPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   useYardDraftProtection(importOpen || bulkImportOpen);
+  const [shelvesOpen, setShelvesOpen] = useState(false);
+  const [shelfDraftDirty, setShelfDraftDirty] = useState(false);
+  useYardDraftProtection(shelvesOpen && shelfDraftDirty);
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
@@ -1080,7 +1085,7 @@ function CatalogPage() {
   };
   const filtered = useMemo(() => filterCatalogItems(items.data ?? [], query), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
-  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
+  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button variant="outline" onClick={() => setShelvesOpen(true)} disabled={items.isLoading || items.isError} data-testid="button-open-barcode-tools"><Printer size={16}/>Shelves & labels</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
       <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
@@ -1092,6 +1097,7 @@ function CatalogPage() {
       filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
       <CatalogItemGroups items={filtered} imageUrl={imageUrl} onEdit={openEdit} onDelete={setDeleteTarget}/>}
     {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. Preset pieces per lift are based on supplier lift-sheet footage divided by each item's stock length; rigid conduit notes also ask staff to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
+    {shelvesOpen && <Modal title="Shelves & internal labels" close={() => setShelvesOpen(false)} wide><BarcodeTools items={items.data ?? []} onDirtyChange={setShelfDraftDirty}/></Modal>}
     {bulkImportOpen && <Modal title="Import catalog file" close={() => setBulkImportOpen(false)} wide><CatalogImportDialog existingItems={items.data ?? []} close={() => setBulkImportOpen(false)} onImported={finishBulkImport}/></Modal>}
     {(adding || editing) && <Modal title={editing ? 'Edit catalog item' : 'Add catalog item'} close={() => { if (!create.isPending) closeForm(); }} wide><div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
       <label className="text-sm font-semibold">Vendor<input value={draft.vendor} onChange={e => setDraft({ ...draft, vendor: e.target.value })} className="form-field" maxLength={20} autoFocus data-testid="input-item-vendor"/></label>
@@ -1157,6 +1163,7 @@ function SessionPage() {
   const [isAddingSuppliedBatch, setIsAddingSuppliedBatch] = useState(false);
   const [areaEditorOpen, setAreaEditorOpen] = useState(false);
   useYardDraftProtection(areaEditorOpen);
+  const [scanOpen, setScanOpen] = useState(false);
   const [areaDraft, setAreaDraft] = useState<Array<{ id: string | null; name: string; kind: Exclude<CountLocationKind, 'primary'> }>>([]);
   const [areaEditorError, setAreaEditorError] = useState('');
   const [countMode, setCountMode] = useState<CountMode>('guided');
@@ -1336,6 +1343,27 @@ function SessionPage() {
       }
     });
   };
+  const applyScanSelection = async ({ itemId, location }: ScanSelection, isCurrent: () => boolean) => {
+    const yard = getSelectedYard();
+    const refreshed = await detail.refetch({ throwOnError: true });
+    if (!isCurrent() || yard !== getSelectedYard() ||
+        !refreshed.data?.locations.some(entry => entry.id === location.id && entry.shelfId === location.shelfId)) {
+      throw new Error('Scanned shelf could not be loaded in the active Yard');
+    }
+    setSelectedLocationId(location.id);
+    setSelectedItemId(itemId);
+    setItemSearch('');
+    setPickerOpen(false);
+    setError('');
+    window.requestAnimationFrame(() => {
+      document.getElementById(`card-count-item-${itemId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+  const openScanner = () => {
+    if (hasUnsavedCountDrafts(id)) { setError('Save or remove unsaved item changes before scanning labels.'); return; }
+    setError('');
+    setScanOpen(true);
+  };
   const finish = () => {
     if (!detail.data) return;
     if (hasUnsavedCountDrafts(id)) {
@@ -1354,7 +1382,7 @@ function SessionPage() {
     }, onError: () => setError('Could not reopen this session. Please try again.') });
   };
   const openAreaEditor = () => {
-    setAreaDraft(countingLocations.filter(location => location.kind !== 'primary').map(location => ({
+    setAreaDraft(countingLocations.filter(location => location.kind !== 'primary' && !location.shelfId).map(location => ({
       id: location.id,
       name: location.name,
       kind: location.kind as Exclude<CountLocationKind, 'primary'>,
@@ -1443,7 +1471,7 @@ function SessionPage() {
   </div>}>
     {detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : detail.isError ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : detail.data && <>
       {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : itemsQuery.isLoading ? <p role="status" className="mb-5 rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">Loading catalog items…</p> : items.length === 0 ? detail.data.status === 'completed' ? <p className="mb-5 rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={openSuppliedPicker}/> : <div className="relative mb-5">
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><label htmlFor="session-item-search" className="block text-xs font-bold text-[#59655e]">Choose a catalog item</label>{detail.data.status === 'in_progress' && <Button type="button" variant="outline" onClick={openSuppliedPicker} data-testid="button-add-supplied-item"><Plus size={15}/>Add supplied item</Button>}</div>
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><label htmlFor="session-item-search" className="block text-xs font-bold text-[#59655e]">Choose a catalog item</label><div className="flex flex-wrap gap-2">{detail.data.status === 'in_progress' && <Button type="button" variant="outline" onClick={openScanner} data-testid="button-open-scan"><Search size={15}/>Scan labels</Button>}{detail.data.status === 'in_progress' && <Button type="button" variant="outline" onClick={openSuppliedPicker} data-testid="button-add-supplied-item"><Plus size={15}/>Add supplied item</Button>}</div></div>
         <div className="relative"><Search size={17} className="pointer-events-none absolute left-3 top-3.5 text-[#788079]"/><input id="session-item-search" value={itemSearch} onFocus={() => setPickerOpen(true)} onChange={event => {setItemSearch(event.target.value); setPickerOpen(true); setPickerActive(0);}} onKeyDown={event => {if(event.key==='ArrowDown'){event.preventDefault();setPickerActive(v=>Math.min(v+1,Math.max(0,matchingItems.length-1)));} if(event.key==='ArrowUp'){event.preventDefault();setPickerActive(v=>Math.max(0,v-1));} if(event.key==='Enter'&&pickerOpen&&matchingItems[pickerActive]){event.preventDefault();selectCatalogItem(matchingItems[pickerActive]);} if(event.key==='Escape')setPickerOpen(false);}} placeholder={selectedItemId ? 'Search another vendor, SKU or description' : 'Search vendor, SKU or description'} role="combobox" aria-autocomplete="list" aria-expanded={pickerOpen} aria-controls="session-item-results" aria-activedescendant={pickerOpen && matchingItems[pickerActive] ? `session-item-option-${matchingItems[pickerActive].id}` : undefined} autoComplete="off" className="form-field !mt-0 !pl-10 !pr-12" data-testid="input-session-item-search"/>{itemSearch && <button type="button" aria-label="Clear item search" onClick={() => {setItemSearch('');setPickerOpen(true);setPickerActive(0);}} className="absolute right-3 top-2.5 rounded p-1 text-[#647168]" data-testid="button-clear-item-search"><X size={17}/></button>}</div>
         {pickerOpen && <div id="session-item-results" role="listbox" className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl border border-[#d8d5ca] bg-[#fbfaf6] p-1 shadow-lg">{matchingItems.length === 0 ? <p className="p-3 text-sm text-[#69736d]" role="status">{itemSearch ? 'No matching items. Search only selects existing catalog items.' : 'No items available.'}</p> : matchingItems.map((item,index)=><button type="button" id={`session-item-option-${item.id}`} role="option" aria-selected={index===pickerActive} key={item.id} onMouseEnter={()=>setPickerActive(index)} onClick={()=>selectCatalogItem(item)} className={cx('block w-full rounded-lg px-3 py-2 text-left',index===pickerActive?'bg-[#e7eee5]':'hover:bg-[#f0efe8]')} data-testid={`option-session-item-${item.id}`}><span className="font-semibold">{item.vendor} <span className="mono text-xs">{item.sku}</span></span><span className="block truncate text-xs text-[#69736d]">{item.description}</span></button>)}</div>}
       </div>}
@@ -1488,6 +1516,7 @@ function SessionPage() {
           return <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} unitLengthOverride={existingLine?.unitLengthSnapshot ?? undefined} existing={existingLine} sessionId={id} draftLifecycle={draftLifecycle} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} locationKind={activeLocation?.kind ?? 'primary'} readOnly={detail.data?.status === 'completed'}/>;
         })}</div> : <p className="rounded-xl border border-dashed border-[#c9c6bb] bg-[#fbfaf6] px-4 py-6 text-sm text-[#69736d]">Select a catalog item above to enter or review its count.</p>}
       </>}
+      {scanOpen && detail.data.status === 'in_progress' && <Modal title="Scan SKU, then shelf" close={() => setScanOpen(false)}><BarcodeScanner key={id} sessionId={id} items={items} hasUnsavedDrafts={() => hasUnsavedCountDrafts(id)} onSelected={applyScanSelection} onClose={() => setScanOpen(false)}/></Modal>}
       {suppliedPickerOpen && <Modal title={items.length ? 'Add supplied items' : 'Choose supplied items to count'} close={() => { if (!createItem.isPending && !isAddingSuppliedBatch) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
         <p className="mb-4 text-sm leading-6 text-[#69736d]">Select one or more supplied items, then use the separate add action. You can also add a single item from its row.</p>
         <div className="mb-4">

@@ -12,6 +12,17 @@ import {
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
   CreateCountSessionBody,
+  CreateYardShelfBody,
+  UpdateYardShelfBody,
+  UpdateYardShelfParams,
+  ResolveYardBarcodeBody,
+  SelectCountShelfBody,
+  SelectCountShelfParams,
+  SelectCountShelfResponse,
+  ListYardShelvesResponse,
+  CreateYardShelfResponse,
+  UpdateYardShelfResponse,
+  ResolveYardBarcodeResponse,
   CreateCountSessionResponse,
   CreateYardItemBody,
   CreateYardItemResponse,
@@ -64,6 +75,7 @@ import {
   db,
   imageUploadsTable,
   yardItemsTable,
+  yardShelvesTable,
   yardWorkspacesTable,
   yardPersonalPreferencesTable,
   yardWorkspaceMembersTable,
@@ -105,6 +117,7 @@ import {
   normalizeInvitationEmail,
 } from "../lib/pipeyardInvitations";
 import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUpdate";
+import { internalBarcode, parseInternalBarcode } from "./pipeyardBarcodes";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -181,6 +194,94 @@ function sessionScope(scope: DataScope) {
     ? eq(countSessionsTable.workspaceId, scope.workspaceId)
     : and(isNull(countSessionsTable.workspaceId), eq(countSessionsTable.userId, scope.userId));
 }
+
+function shelfScope(scope: DataScope) {
+  return scope.workspaceId
+    ? eq(yardShelvesTable.workspaceId, scope.workspaceId)
+    : and(isNull(yardShelvesTable.workspaceId), eq(yardShelvesTable.userId, scope.userId));
+}
+
+function shelfResponse(shelf: typeof yardShelvesTable.$inferSelect) {
+  return { id: shelf.id, name: shelf.name, retired: shelf.retiredAt !== null, barcode: internalBarcode("shelf", shelf.id) };
+}
+
+router.get("/yard/shelves", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  const shelves = await db.select().from(yardShelvesTable).where(shelfScope(scope)).orderBy(asc(yardShelvesTable.name));
+  res.json(ListYardShelvesResponse.parse(shelves.map(shelfResponse)));
+});
+
+router.post("/yard/shelves", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  const parsed = CreateYardShelfBody.safeParse({ name: typeof req.body?.name === "string" ? req.body.name.trim() : req.body?.name });
+  if (!parsed.success) { res.status(400).json({ error: "Enter a shelf name from 1 to 80 characters" }); return; }
+  const [shelf] = await db.insert(yardShelvesTable).values({ ...scope, name: parsed.data.name }).returning();
+  res.status(201).json(CreateYardShelfResponse.parse(shelfResponse(shelf)));
+});
+
+router.patch("/yard/shelves/:shelfId", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  const params = UpdateYardShelfParams.safeParse(req.params);
+  const parsed = UpdateYardShelfBody.safeParse({
+    ...req.body,
+    ...(typeof req.body?.name === "string" ? { name: req.body.name.trim() } : {}),
+  });
+  if (!params.success || !parsed.success || (parsed.data.name === undefined && parsed.data.retired === undefined)) {
+    res.status(400).json({ error: "Enter a valid shelf name or retire the shelf" }); return;
+  }
+  const [shelf] = await db.update(yardShelvesTable).set({
+    ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+    ...(parsed.data.retired === true ? { retiredAt: new Date() } : {}),
+  }).where(and(eq(yardShelvesTable.id, params.data.shelfId), shelfScope(scope))).returning();
+  if (!shelf) { res.status(404).json({ error: "Shelf not found in this Yard" }); return; }
+  res.json(UpdateYardShelfResponse.parse(shelfResponse(shelf)));
+});
+
+router.post("/yard/barcodes/resolve", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  const parsed = ResolveYardBarcodeBody.safeParse(req.body);
+  const code = parsed.success ? parseInternalBarcode(parsed.data.code) : null;
+  if (code?.type === "item") {
+    const [item] = await db.select().from(yardItemsTable).where(and(eq(yardItemsTable.id, code.id), itemScope(scope))).limit(1);
+    if (item) { res.json(ResolveYardBarcodeResponse.parse({ type: "item", id: item.id, name: `${item.vendor} / ${item.sku}` })); return; }
+  } else if (code?.type === "shelf") {
+    const [shelf] = await db.select().from(yardShelvesTable).where(and(eq(yardShelvesTable.id, code.id), shelfScope(scope), isNull(yardShelvesTable.retiredAt))).limit(1);
+    if (shelf) { res.json(ResolveYardBarcodeResponse.parse({ type: "shelf", id: shelf.id, name: shelf.name })); return; }
+  }
+  res.status(404).json({ error: "Unknown, retired, or different-Yard internal label. Check the active Yard and scan a current internal SKU or shelf label." });
+});
+
+router.post("/yard/sessions/:sessionId/scan-shelf", async (req, res): Promise<void> => {
+  const scope = await requireScope(req, res);
+  if (!scope) return;
+  const params = SelectCountShelfParams.safeParse(req.params);
+  const parsed = SelectCountShelfBody.safeParse(req.body);
+  if (!params.success || !parsed.success) { res.status(400).json({ error: "Scan an internal SKU, then an internal shelf label" }); return; }
+  const result = await mutateInProgressSession(scope, params.data.sessionId, "Session not found in this Yard", async (tx) => {
+    // Retirement and item deletion serialize with scan selection and count saves.
+    const [shelf] = await tx.select().from(yardShelvesTable).where(and(eq(yardShelvesTable.id, parsed.data.shelfId), shelfScope(scope), isNull(yardShelvesTable.retiredAt))).for("update");
+    const [item] = await tx.select({ id: yardItemsTable.id }).from(yardItemsTable).where(and(eq(yardItemsTable.id, parsed.data.itemId), itemScope(scope))).for("update");
+    if (!shelf || !item) { res.status(404).json({ error: "Item or active shelf not found in this Yard. Retry both scans." }); return; }
+    const locations = await tx.select().from(countLocationsTable).where(eq(countLocationsTable.sessionId, params.data.sessionId));
+    let location = locations.find(entry => entry.shelfId === shelf.id);
+    if (!location) {
+      [location] = await tx.insert(countLocationsTable).values({
+        sessionId: params.data.sessionId, shelfId: shelf.id, name: shelf.name, kind: "area",
+        position: Math.max(-1, ...locations.map(entry => entry.position)) + 1,
+      }).returning();
+    } else if (location.name !== shelf.name) {
+      [location] = await tx.update(countLocationsTable).set({ name: shelf.name }).where(eq(countLocationsTable.id, location.id)).returning();
+    }
+    await tx.update(countSessionsTable).set({ currentLocationId: location.id }).where(eq(countSessionsTable.id, params.data.sessionId));
+    return SelectCountShelfResponse.parse(location);
+  });
+  if (!result.ok) { res.status(result.status).json({ error: result.error }); return; }
+  if (result.value) res.json(result.value);
+});
 
 // Completion takes this same row lock. Keep external work (including photo
 // verification) outside, but hold the lock from the fresh status read through
@@ -1630,7 +1731,7 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     lines,
     locations: locations.length > 0
       ? [
-          ...locations.map(({ id, name, kind, position }) => ({ id, name, kind, position })),
+          ...locations.map(({ id, name, kind, position, shelfId }) => ({ id, name, kind, position, shelfId })),
           ...(locations.some((location) => location.kind === "primary")
             ? []
             : [{
@@ -1721,7 +1822,7 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
         .where(eq(countLocationsTable.sessionId, existing.id))
         .orderBy(asc(countLocationsTable.position));
       const plan = planCountAreaUpdate(
-        locations,
+        locations.filter(location => !location.shelfId),
         areaNames,
         parsed.data.areaOrder,
         parsed.data.areaKinds,
@@ -1758,6 +1859,14 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
           .update(countLocationsTable)
           .set({ position: plan.primaryPosition })
           .where(eq(countLocationsTable.id, plan.primaryLocationId));
+      }
+      // Shelf-backed locations are not session areas. Preserve their IDs and
+      // counts while placing them after the editable manual locations.
+      const shelfLocations = locations.filter(location => location.shelfId);
+      for (const [index, location] of shelfLocations.entries()) {
+        await tx.update(countLocationsTable)
+          .set({ position: plan.primaryPosition + (plan.primaryLocationId ? 1 : 0) + index })
+          .where(eq(countLocationsTable.id, location.id));
       }
     }
 
@@ -1999,6 +2108,14 @@ router.put(
       res.status(404).json({ error: "Count session, location, or catalog item not found" });
       return;
     }
+    if (initialLocation.shelfId) {
+      const activeScope = await requireScope(req, res);
+      if (!activeScope) return;
+      if (activeScope.workspaceId !== session.workspaceId ||
+          (!session.workspaceId && activeScope.userId !== session.userId)) {
+        res.status(404).json({ error: "Shelf count is not in the active Yard" }); return;
+      }
+    }
     if (session.status !== "in_progress") {
       res.status(409).json({ error: "Completed count sessions are read-only" });
       return;
@@ -2028,6 +2145,14 @@ router.put(
             eq(countLocationsTable.sessionId, params.data.sessionId),
           ),
         );
+      if (location?.shelfId) {
+        const [shelf] = await tx.select({ id: yardShelvesTable.id }).from(yardShelvesTable)
+          .where(and(eq(yardShelvesTable.id, location.shelfId), shelfScope(scope), isNull(yardShelvesTable.retiredAt)))
+          .for("update");
+        if (!shelf) {
+          res.status(404).json({ error: "Shelf is retired or unavailable in this Yard. Scan an active shelf." }); return;
+        }
+      }
       const [item] = await tx
         .select({ id: yardItemsTable.id, unitLength: yardItemsTable.unitLength })
         .from(yardItemsTable)
