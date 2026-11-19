@@ -240,6 +240,17 @@ export const imageUploadsTable = pgTable(
   (table) => [index("yard_image_uploads_user_idx").on(table.userId)],
 );
 
+// Independent of the source set/session: if either is removed after the
+// claim, a failed object deletion still needs a durable retry record.
+export const photoUploadCleanupClaimsTable = pgTable(
+  "yard_photo_upload_cleanup_claims",
+  {
+    objectPath: text("object_path").primaryKey(),
+    sessionId: uuid("session_id").notNull(),
+  },
+  (table) => [index("yard_photo_cleanup_session_idx").on(table.sessionId, table.objectPath)],
+);
+
 export const yardWorkspacePrivateImportsTable = pgTable(
   "yard_workspace_private_imports",
   {

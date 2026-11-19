@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { Readable } from "node:stream";
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type RequestHandler } from "express";
 import {
   RequestImageUploadUrlBody,
   RequestImageUploadUrlResponse,
@@ -20,17 +20,52 @@ import { MAX_COUNT_ENTRY_PHOTO_BYTES } from "../lib/countEntryAttachments";
 import {
   ObjectNotFoundError,
   ObjectStorageService,
+  privatePhotoUploadPath,
 } from "../lib/objectStorage";
 import {
   authorizePipeyardOwner,
   currentUserId,
   isPipeyardAdministrator,
+  requirePipeyardAdministrator,
   resolvePipeyardUserId,
 } from "../lib/pipeyardAdmin";
+import { cleanupPhotoUploads } from "../lib/photoUploadCleanup";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const photoUploadCleanupPath = "/storage/photo-set-uploads/cleanup";
+const cleanupConfirmation = "delete-expired-photo-set-uploads";
+
+export function createPhotoUploadCleanupHandler({
+  authorize = requirePipeyardAdministrator,
+  cleanup = cleanupPhotoUploads,
+} = {}): RequestHandler {
+  return async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!(await authorize(req, res))) return;
+    const body = req.body;
+    if (!req.is("application/json") || !body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some((key) => !["sessionId", "mode", "confirm", "after"].includes(key)) ||
+        typeof body.sessionId !== "string" || !UUID_PATTERN.test(body.sessionId) ||
+        (body.mode !== "dry-run" && body.mode !== "apply") ||
+        (body.mode === "apply" ? body.confirm !== cleanupConfirmation : body.confirm !== undefined) ||
+        (body.after !== undefined && (typeof body.after !== "string" || !privatePhotoUploadPath.test(body.after)))) {
+      res.status(400).json({ error: "Provide a session ID and dry-run or explicitly confirmed apply mode." });
+      return;
+    }
+    try {
+      const result = await cleanup({ sessionId: body.sessionId, apply: body.mode === "apply", after: body.after });
+      res.json(result);
+    } catch {
+      req.log.error("Unable to scan abandoned photo-set uploads");
+      res.status(503).json({ error: "Photo upload cleanup could not scan this batch." });
+    }
+  };
+}
+
+router.post(photoUploadCleanupPath, createPhotoUploadCleanupHandler());
 
 router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
   const targetSelected = req.query.userId !== undefined;

@@ -23,3 +23,4 @@
 - [App Storage listing projections](app-storage-listing-projections.md) — GCS SDK field projections return raw metadata instead of deletable file handles.
 - [Shared count review boundaries](shared-count-review-boundaries.md) — pin reviews bind both the set and destination lines; live Yard reads must not alter account/history semantics.
 - [Photo capture handoff](photo-capture-handoff.md) — upload success alone does not make a photo set ready for a teammate.
+- [Photo cleanup claims](photo-cleanup-claims.md) — revoke attachability durably before deleting bytes; attachment writers must share the claim's lock.

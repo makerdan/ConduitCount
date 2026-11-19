@@ -23,6 +23,79 @@ const scope = {
   itemId: "item-1",
 };
 
+test("photo cleanup requires an administrator and an explicit JSON deletion confirmation", async (t) => {
+  const [{ default: express }, { createPhotoUploadCleanupHandler, photoUploadCleanupPath },
+    { requirePipeyardAdministrator }] = await Promise.all([
+    import("express"), import("./storage"), import("../lib/pipeyardAdmin"),
+  ]);
+  const app = express();
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  app.use((req, _res, next) => {
+    const auth = Object.assign(() => ({ userId: req.get("x-test-actor") ?? null, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true });
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  const cleanup = t.mock.fn(async (_request: { sessionId: string; apply: boolean; after?: string }) =>
+    ({ scanned: 0, eligible: 0, removed: 0, deferred: 0, failed: 0, nextCursor: null }));
+  app.post(photoUploadCleanupPath, createPhotoUploadCleanupHandler({
+    authorize: (req, res) => requirePipeyardAdministrator(req, res, async id => id === "admin"),
+    cleanup,
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const sessionId = randomUUID();
+    const dryRun = { sessionId, mode: "dry-run" };
+    const apply = { sessionId, mode: "apply", confirm: "delete-expired-photo-set-uploads" };
+    const request = async (body: Record<string, string>, actor?: string, form = false) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}${photoUploadCleanupPath}`, {
+        method: "POST",
+        headers: {
+          "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
+          ...(actor ? { "x-test-actor": actor } : {}),
+        },
+        body: form ? new URLSearchParams(body) : JSON.stringify(body),
+        signal: AbortSignal.timeout(5000),
+      });
+      await response.text();
+      return response.status;
+    };
+    assert.equal(await request(dryRun), 401);
+    assert.equal(await request(apply, "member"), 403);
+    assert.equal(await request({ sessionId, mode: "apply" }, "admin"), 400);
+    assert.equal(await request(apply, "admin", true), 400);
+    assert.equal(await request({ ...apply, after: "/objects/yard-map-staging/photo" }, "admin"), 400);
+    assert.equal(cleanup.mock.callCount(), 0);
+    assert.equal(await request(dryRun, "admin"), 200);
+    assert.equal(await request(apply, "admin"), 200);
+    assert.deepEqual(cleanup.mock.calls.map(call => call.arguments[0]), [
+      { sessionId, apply: false, after: undefined }, { sessionId, apply: true, after: undefined },
+    ]);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("photo cleanup defers recent and unverifiable storage generations", async () => {
+  const { stalePhotoUploadGeneration } = await import("../lib/objectStorage");
+  const cutoff = new Date("2026-11-18T00:00:00Z");
+  const old = {
+    timeCreated: "2026-11-17T00:00:00Z", updated: "2026-11-17T01:00:00Z",
+    generation: "9007199254740993", metageneration: "1",
+  };
+  assert.deepEqual(stalePhotoUploadGeneration(old, cutoff), {
+    generation: old.generation, metageneration: old.metageneration,
+  });
+  for (const metadata of [{ ...old, updated: cutoff.toISOString() }, { ...old, timeCreated: undefined },
+    { ...old, metageneration: undefined }, { ...old, generation: Number(old.generation) }]) {
+    assert.equal(stalePhotoUploadGeneration(metadata, cutoff), "defer");
+  }
+});
+
 test("report image reads require a current saved attachment and current Yard membership", { timeout: 60000 }, async t => {
   const [{ default: express }, { default: router }, { pool }, { ObjectStorageService }] = await Promise.all([
     import("express"), import("./storage"), import("@workspace/db"), import("../lib/objectStorage"),

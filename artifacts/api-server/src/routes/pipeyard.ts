@@ -378,9 +378,15 @@ function imageScope(scope: DataScope) {
     : and(isNull(imageUploadsTable.workspaceId), eq(imageUploadsTable.userId, scope.userId));
 }
 
-async function validateOwnedImages(scope: DataScope, imagePaths: string[]) {
+async function lockAttachableImages(
+  connection: Pick<typeof db, "select">,
+  scope: DataScope,
+  imagePaths: string[],
+) {
   if (imagePaths.length === 0) return true;
-  const uploads = await db
+  // An exclusive cleanup claim removes the grant. Hold shared locks from
+  // this check through commit, in stable order, before locking catalog rows.
+  const uploads = await connection
     .select({ objectPath: imageUploadsTable.objectPath })
     .from(imageUploadsTable)
     .where(
@@ -388,7 +394,9 @@ async function validateOwnedImages(scope: DataScope, imagePaths: string[]) {
         imageScope(scope),
         inArray(imageUploadsTable.objectPath, imagePaths),
       ),
-    );
+    )
+    .orderBy(asc(imageUploadsTable.objectPath))
+    .for("share");
   const owned = new Set(uploads.map((upload) => upload.objectPath));
   return imagePaths.every((path) => owned.has(path));
 }
@@ -1559,14 +1567,18 @@ router.post("/yard/items", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  if (!(await validateOwnedImages(scope, parsed.data.images))) {
+  const item = await db.transaction(async (tx) => {
+    if (!(await lockAttachableImages(tx, scope, parsed.data.images))) return null;
+    const [created] = await tx
+      .insert(yardItemsTable)
+      .values({ ...parsed.data, userId: scope.userId, workspaceId: scope.workspaceId })
+      .returning();
+    return created!;
+  });
+  if (!item) {
     res.status(403).json({ error: "One or more images are not owned by you" });
     return;
   }
-  const [item] = await db
-    .insert(yardItemsTable)
-    .values({ ...parsed.data, userId: scope.userId, workspaceId: scope.workspaceId })
-    .returning();
   res.status(201).json(CreateYardItemResponse.parse(item));
 });
 
@@ -1636,20 +1648,19 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
   }
   const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
   if (!scope) return;
-  if (!(await validateOwnedImages(scope, parsed.data.images))) {
+  const item = await db.transaction(async (tx) => {
+    if (!(await lockAttachableImages(tx, scope, parsed.data.images))) return null;
+    const [updated] = await tx
+      .update(yardItemsTable)
+      .set(parsed.data)
+      .where(and(eq(yardItemsTable.id, params.data.itemId), itemScope(scope)))
+      .returning();
+    return updated;
+  });
+  if (item === null) {
     res.status(403).json({ error: "One or more images are not owned by you" });
     return;
   }
-  const [item] = await db
-    .update(yardItemsTable)
-    .set(parsed.data)
-    .where(
-      and(
-        eq(yardItemsTable.id, params.data.itemId),
-        itemScope(scope),
-      ),
-    )
-    .returning();
   if (!item) {
     res.status(404).json({ error: "Catalog item not found" });
     return;
@@ -2832,6 +2843,12 @@ router.put(
           return { error: "not_found" as const };
         }
         if (!matchesCountRevision(req, res, scope, photoSet.revision)) return { error: "conflict" as const };
+        // Object verification stays outside the transaction. A cleanup that
+        // revoked any grant in that gap makes this save fail without writing.
+        if (!(await lockAttachableImages(tx, scope, input.photos.map((photo) => photo.objectPath)))) {
+          res.status(409).json({ error: "One or more photo uploads expired. Upload them again before saving." });
+          return { error: "conflict" as const };
+        }
         const mappedItemIds = [...new Set(input.pins.map((pin) => pin.itemId))];
         if (mappedItemIds.length > 0) {
           const lockedItems = await tx

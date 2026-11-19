@@ -589,14 +589,16 @@ test("manual photo sets respect session and location boundaries and apply only r
       "a location from another session cannot be attached",
     );
     let photoRevision = created.body.revision as string;
-    const path = `/objects/uploads/capture-${randomUUID()}`;
+    const path = `/objects/uploads/${randomUUID()}`;
     await pool.query(
       `INSERT INTO yard_image_uploads(workspace_id,user_id,session_id,location_id,photo_set_id,object_path,name,content_type,size)
        VALUES ($1,$2,$3,$4,$5,$6,'capture.png','image/png',1200)`,
       [workspaceId, ownerId, sessionId, locationId, photoSetId, path],
     );
     let verified = false;
+    let verifyOther: ((path: string) => Promise<boolean>) | undefined;
     t.mock.method(ObjectStorageService.prototype, "verifyUploadedImage", async (objectPath: string, size: number, type: string) => {
+      if (verifyOther && objectPath !== path) return verifyOther(objectPath);
       assert.deepEqual([objectPath, size, type], [path, 1200, "image/png"]);
       return verified;
     });
@@ -657,6 +659,142 @@ test("manual photo sets respect session and location boundaries and apply only r
     });
     assert.equal((await update(9, [])).status, 200);
     assert.equal((await apply()).status, 200, "clearing pins reverses only their prior contribution");
+
+    await t.test("abandoned capture cleanup preserves every attachment store and serializes with verified saves", async () => {
+      const [{ drizzle }, schema, { cleanupPhotoUploads }] = await Promise.all([
+        import("drizzle-orm/node-postgres"), import("@workspace/db/schema"), import("../lib/photoUploadCleanup"),
+      ]);
+      const fixture = await pool.connect();
+      const newPath = () => `/objects/uploads/${randomUUID()}`;
+      const now = new Date();
+      const old = new Date(now.getTime() - 26 * 60 * 60_000);
+      const liveGrant = new Date(now.getTime() - 24 * 60 * 60_000 - 5 * 60_000);
+      const [stale, empty, retry, recent, newGeneration, legacy, area, catalog, map, mapGrant,
+        countEntry, unscoped, foreign, invalidScope, saveWins, cleanupWins] = Array.from({ length: 16 }, newPath) as
+        [string, string, string, string, string, string, string, string, string, string,
+          string, string, string, string, string, string];
+      const grant = async (objectPath: string, createdAt = old, session: string | null = sessionId,
+        set: string | null = photoSetId, item: string | null = null) => {
+        await pool.query(
+          `INSERT INTO yard_image_uploads(workspace_id,user_id,session_id,location_id,photo_set_id,object_path,name,content_type,size,created_at,item_id)
+           VALUES ($1,$2,$3,$4,$5,$6,'fixture.png','image/png',1200,$7,$8)`,
+          [workspaceId, ownerId, session, session === sessionId ? locationId : null, set, objectPath, createdAt, item],
+        );
+      };
+      try {
+        // No production schema or object writes: the claim table is private
+        // to this fixture connection and the grants belong to this test Yard.
+        await fixture.query(`CREATE TEMP TABLE yard_photo_upload_cleanup_claims (
+          object_path text primary key, session_id uuid not null)`);
+        const connection = drizzle(fixture, { schema });
+        await pool.query("UPDATE yard_image_uploads SET created_at = $2 WHERE object_path = $1", [path, old]);
+        for (const objectPath of [stale, empty, retry, newGeneration, legacy, area, catalog, map, mapGrant]) await grant(objectPath);
+        await grant(recent, liveGrant);
+        await grant(countEntry, old, sessionId, null, itemId);
+        await grant(unscoped, old, null, null);
+        const otherSet = randomUUID();
+        await pool.query("INSERT INTO yard_count_photo_sets(id,session_id,title) VALUES ($1,$2,'Other')", [otherSet, otherSessionId]);
+        await grant(foreign, old, otherSessionId, otherSet);
+        await grant(invalidScope, old, sessionId, otherSet);
+        await pool.query("INSERT INTO yard_count_lines(session_id,item_id,entry_photos) VALUES ($1,$2,ARRAY[$3]::text[])", [sessionId, itemId, legacy]);
+        await pool.query("UPDATE yard_count_location_lines SET entry_photos = ARRAY[$3]::text[] WHERE location_id = $1 AND item_id = $2", [locationId, itemId, area]);
+        await pool.query("UPDATE yard_items SET images = ARRAY[$2]::text[] WHERE id = $1", [itemId, catalog]);
+        await pool.query("INSERT INTO yard_map_sources(user_id,workspace_id,kind,active,object_path) VALUES ($1,$2,'image',false,$3)", [ownerId, workspaceId, map]);
+        await pool.query("INSERT INTO yard_map_uploads(object_path,user_id,workspace_id,size,content_type,expires_at) VALUES ($1,$2,$3,1200,'image/png',$4)", [mapGrant, ownerId, workspaceId, old]);
+
+        const seen: string[] = [];
+        const removed: string[] = [];
+        const version = { generation: "9007199254740993", metageneration: "1" };
+        let fail = true;
+        let replaced = true;
+        let inspectSaveWinner: (() => Promise<void>) | undefined;
+        const storage = {
+          async findStalePhotoUpload(objectPath: string) {
+            seen.push(objectPath);
+            if (objectPath === saveWins) await inspectSaveWinner?.();
+            if (objectPath === newGeneration) return "defer" as const;
+            return objectPath === empty ? null : version;
+          },
+          async deletePhotoUploadGeneration(objectPath: string, expected: typeof version) {
+            assert.deepEqual(expected, version);
+            if (objectPath === retry && fail) throw new Error("provider temporarily unavailable");
+            if (objectPath === stale && replaced) return false;
+            removed.push(objectPath);
+            return true;
+          },
+        };
+        const sweep = (apply: boolean, after?: string) => cleanupPhotoUploads({ sessionId, apply, after }, connection, storage, now);
+        const findGrants = async (paths: string[]) => (await pool.query(
+          "SELECT object_path FROM yard_image_uploads WHERE object_path = any($1) ORDER BY object_path", [paths],
+        )).rows.map(row => row.object_path);
+        const dry = await sweep(false);
+        assert.deepEqual(dry, { scanned: 4, eligible: 3, removed: 0, deferred: 1, failed: 0, nextCursor: null });
+        assert.deepEqual(seen.sort(), [stale, empty, retry, newGeneration].sort());
+        assert.equal(removed.length, 0);
+        assert.equal((await fixture.query("SELECT * FROM yard_photo_upload_cleanup_claims")).rowCount, 0);
+        const first = await sweep(true);
+        assert.deepEqual(first, { scanned: 4, eligible: 3, removed: 1, deferred: 2, failed: 1, nextCursor: null });
+        assert.deepEqual(await findGrants([stale, empty, retry]), []);
+        assert.deepEqual(await findGrants([path, recent, newGeneration, legacy, area, catalog, map, mapGrant, countEntry, unscoped, foreign, invalidScope]),
+          [path, recent, newGeneration, legacy, area, catalog, map, mapGrant, countEntry, unscoped, foreign, invalidScope].sort());
+        fail = false;
+        replaced = false;
+        assert.equal((await sweep(true)).removed, 2);
+        assert.equal((await sweep(true)).removed, 0);
+        assert.deepEqual(removed.sort(), [retry, stale].sort(), "retry never deletes additional bytes");
+
+        await grant(saveWins);
+        const toPhoto = (objectPath: string) => ({ ...photos[0]!, objectPath, position: 1 });
+        const saveExtra = (objectPath: string) => request(`/yard/photo-sets/${photoSetId}`, "PUT",
+          { ...setBody, photos: [...photos, toPhoto(objectPath)] }, ownerId, photoRevision);
+        verifyOther = async () => true;
+        // The scan sees an unattached object. A save commits while the worker
+        // checks storage, so the fresh reference check after locking must win.
+        inspectSaveWinner = async () => {
+          const saved = await saveExtra(saveWins);
+          assert.equal(saved.status, 200);
+          photoRevision = saved.body.revision;
+        };
+        const winner = await sweep(true);
+        assert.equal(winner.failed, 0);
+        assert.equal(winner.deferred, 2, "a newly attached path and a recent storage object are deferred");
+        assert.deepEqual(await findGrants([saveWins]), [saveWins]);
+        assert.equal(removed.includes(saveWins), false);
+
+        // Keep verification in progress while cleanup revokes the grant.
+        // A successful byte check alone must no longer allow this save.
+        await grant(cleanupWins);
+        const verifying = deferredSignal();
+        const allowVerification = deferredSignal();
+        verifyOther = async (objectPath) => {
+          assert.equal(objectPath, cleanupWins);
+          verifying.resolve();
+          await allowVerification.promise;
+          return true;
+        };
+        const saving = saveExtra(cleanupWins);
+        try {
+          await within(verifying.promise, "capture entered verification");
+          assert.equal((await sweep(true)).removed, 1);
+        } finally {
+          allowVerification.resolve();
+          const rejected = await saving;
+          assert.equal(rejected.status, 409);
+        }
+        assert.deepEqual((await request(sessionSets, "GET")).body[0].photos, [...photos, toPhoto(saveWins)]);
+        assert.deepEqual(await findGrants([cleanupWins]), []);
+
+        const batch = Array.from({ length: 11 }, newPath);
+        for (const objectPath of batch) await grant(objectPath);
+        const page = await sweep(false);
+        assert.equal(page.scanned, 10);
+        assert.ok(page.nextCursor);
+        assert.equal((await sweep(false, page.nextCursor)).scanned, 2, "bounded pages advance past deferred objects");
+      } finally {
+        verifyOther = undefined;
+        fixture.release(true);
+      }
+    });
     assert.equal((await request(`/yard/photo-sets/${photoSetId}`, "DELETE", undefined, ownerId, photoRevision)).status, 204);
 
     const completedSet = await request(`/yard/sessions/${completedSessionId}/photo-sets`, "POST", {

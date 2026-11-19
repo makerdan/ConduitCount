@@ -35,6 +35,32 @@ export const objectStorageClient = new Storage({
   projectId: '',
 });
 
+export const imageUploadUrlTtlSeconds = 900;
+export const privatePhotoUploadPath =
+  /^\/objects\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+// Same sidecar identity as normal storage, but bounded operations with no
+// implicit provider retry. The database claim drives retries instead.
+const photoCleanupStorageClient = new Storage({
+  authClient: objectStorageClient.authClient,
+  projectId: '',
+  timeout: 4000,
+  retryOptions: { autoRetry: false },
+});
+
+export type PhotoUploadGeneration = { generation: string; metageneration: string };
+
+export function stalePhotoUploadGeneration(
+  metadata: { generation?: string | number; metageneration?: string | number; timeCreated?: string; updated?: string },
+  cutoff: Date,
+): PhotoUploadGeneration | "defer" {
+  const { generation, metageneration, timeCreated, updated } = metadata;
+  if (typeof generation !== "string" || !/^[1-9][0-9]*$/.test(generation) ||
+      typeof metageneration !== "string" || !/^[1-9][0-9]*$/.test(metageneration) ||
+      !(Math.max(Date.parse(timeCreated ?? ""), Date.parse(updated ?? "")) < cutoff.getTime())) return "defer";
+  return { generation, metageneration };
+}
+
 export class ObjectNotFoundError extends Error {
   constructor() {
     super('Object not found');
@@ -134,8 +160,41 @@ export class ObjectStorageService {
       bucketName,
       objectName,
       method: 'PUT',
-      ttlSec: 900,
+      ttlSec: imageUploadUrlTtlSeconds,
     });
+  }
+
+  private photoCleanupFile(objectPath: string, version?: PhotoUploadGeneration) {
+    if (!privatePhotoUploadPath.test(objectPath)) throw new Error("Invalid private photo upload path");
+    const { bucketName, objectName } = parseObjectPath(
+      `${this.getPrivateObjectDir().replace(/\/+$/, "")}${objectPath.slice("/objects".length)}`,
+    );
+    return photoCleanupStorageClient.bucket(bucketName).file(objectName, version ? {
+      preconditionOpts: {
+        ifGenerationMatch: version.generation,
+        ifMetagenerationMatch: version.metageneration,
+      },
+    } : undefined);
+  }
+
+  async findStalePhotoUpload(objectPath: string, cutoff: Date) {
+    try {
+      const [metadata] = await this.photoCleanupFile(objectPath).getMetadata();
+      return stalePhotoUploadGeneration(metadata, cutoff);
+    } catch (error) {
+      if ((error as { code?: number }).code === 404) return null;
+      throw error;
+    }
+  }
+
+  async deletePhotoUploadGeneration(objectPath: string, version: PhotoUploadGeneration) {
+    try {
+      await this.photoCleanupFile(objectPath, version).delete({ ignoreNotFound: true });
+      return true;
+    } catch (error) {
+      if ((error as { code?: number }).code === 412) return false;
+      throw error;
+    }
   }
 
   private yardMapStagingLocation() {
