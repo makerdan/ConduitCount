@@ -979,7 +979,8 @@ export const GetCountSessionForAccountResponse = zod.object({
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "unitLengthSnapshot": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemTwoUnitLengthSnapshotMin).nullable(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 }))),
   "locations": zod.array(zod.object({
   "id": zod.string().uuid().nullable(),
@@ -1058,7 +1059,8 @@ export const SaveCountLineForAccountParams = zod.object({
 })
 
 export const SaveCountLineForAccountHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
 })
 
 export const saveCountLineForAccountBodyPrimarySinglesMin = 0;
@@ -1151,7 +1153,8 @@ export const SaveCountLineForAccountResponse = zod.object({
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "unitLengthSnapshot": zod.number().int().min(saveCountLineForAccountResponseTwoUnitLengthSnapshotMin).nullable(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 }))
 
 
@@ -1164,7 +1167,8 @@ export const DeleteCountLineForAccountParams = zod.object({
 })
 
 export const DeleteCountLineForAccountHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
 })
 
 export const DeleteCountLineForAccountResponse = zod.void()
@@ -1180,7 +1184,8 @@ export const SaveLocationCountLineForAccountParams = zod.object({
 })
 
 export const SaveLocationCountLineForAccountHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
 })
 
 export const saveLocationCountLineForAccountBodyPrimarySinglesMin = 0;
@@ -1273,7 +1278,8 @@ export const SaveLocationCountLineForAccountResponse = zod.object({
   "totalPieces": zod.number().int(),
   "totalLinearFeet": zod.number().int(),
   "unitLengthSnapshot": zod.number().int().min(saveLocationCountLineForAccountResponseTwoUnitLengthSnapshotMin).nullable(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 }))
 
 
@@ -1287,7 +1293,8 @@ export const DeleteLocationCountLineForAccountParams = zod.object({
 })
 
 export const DeleteLocationCountLineForAccountHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
 })
 
 export const DeleteLocationCountLineForAccountResponse = zod.void()
@@ -1373,7 +1380,8 @@ export const ListCountPhotoSetsResponseItem = zod.object({
 })),
   "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
   "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 })
 export const ListCountPhotoSetsResponse = zod.array(ListCountPhotoSetsResponseItem)
 
@@ -1518,7 +1526,8 @@ export const CreateCountPhotoSetResponse = zod.object({
 })),
   "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
   "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 })
 
 
@@ -1530,7 +1539,8 @@ export const UpdateCountPhotoSetParams = zod.object({
 })
 
 export const UpdateCountPhotoSetHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
 })
 
 export const updateCountPhotoSetBodyTitleMax = 120;
@@ -1662,7 +1672,8 @@ export const UpdateCountPhotoSetResponse = zod.object({
 })),
   "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
   "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 })
 
 
@@ -1674,7 +1685,8 @@ export const DeleteCountPhotoSetParams = zod.object({
 })
 
 export const DeleteCountPhotoSetHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
 })
 
 export const DeleteCountPhotoSetResponse = zod.void()
@@ -1688,7 +1700,22 @@ export const ApplyCountPhotoSetParams = zod.object({
 })
 
 export const ApplyCountPhotoSetHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "If-Match": zod.string().optional().describe('Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.')
+})
+
+export const applyCountPhotoSetBodyLinesItemRevisionMax = 80;
+
+export const applyCountPhotoSetBodyLinesMax = 600;
+
+
+
+export const ApplyCountPhotoSetBody = zod.object({
+  "lines": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "revision": zod.string().max(applyCountPhotoSetBodyLinesItemRevisionMax),
+  "unitLength": zod.number().int()
+})).max(applyCountPhotoSetBodyLinesMax)
 })
 
 export const applyCountPhotoSetResponsePhotoSetTitleMax = 120;
@@ -1764,7 +1791,8 @@ export const ApplyCountPhotoSetResponse = zod.object({
 })),
   "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
   "createdAt": zod.coerce.date(),
-  "updatedAt": zod.coerce.date()
+  "updatedAt": zod.coerce.date(),
+  "revision": zod.string().optional().describe('Opaque saved-row revision')
 }),
   "appliedTotals": zod.array(zod.object({
   "itemId": zod.string().uuid(),

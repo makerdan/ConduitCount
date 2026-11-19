@@ -69,7 +69,7 @@ test('two tabs synchronize clean Yard caches and preserve a dirty catalog in its
     await first.getByTestId('button-yard-menu').filter({ hasText: 'Company Yard' }).waitFor();
     assert.equal(await first.evaluate(() => sessionStorage.getItem('pipeyard.tabWorkspaceId')), 'null');
     assert.deepEqual(errors, []);
-  });
+  }, { withSecondTab: true });
 });
 
 const root = fileURLToPath(new URL('../', import.meta.url));

@@ -31,4 +31,6 @@ export interface CountPhotoSet {
   appliedCountKind: CountPhotoSetAppliedCountKind;
   createdAt: Date;
   updatedAt: Date;
+  /** Opaque saved-row revision */
+  revision?: string;
 }

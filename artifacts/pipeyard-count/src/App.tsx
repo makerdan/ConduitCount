@@ -13,14 +13,15 @@ import {
 } from 'lucide-react';
 import {
   getSelectedYard, yardSelectionKey, blockYardWrites, keepSelectedYard, commitYardSelection, resetYardSelection,
-  getCountSessionForAccount, listYardItems, listYardWorkspaces, getPersonalYardName,
+  listYardWorkspaces, getPersonalYardName,
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getGetYardWorkspacePrivateCopyQueryKey,
   getListCountSessionsQueryKey, getListSuppliedCatalogQueryKey, getListYardItemsQueryKey,
   useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
   useImportSuppliedCatalog, useListSuppliedCatalog,
-  useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
+  getCountSessionForAccount, listYardItems, useGetCountSessionForAccount, useGetPipeyardAccess, useGetYardSummary, useListCountSessions, useListYardItems,
   useRequestImageUploadUrl, useSaveCountLineForAccount, useUpdateCountSessionForAccount, useUpdateYardItemForAccount,
   useSaveLocationCountLineForAccount,
+  useDeleteCountLineForAccount, useDeleteLocationCountLineForAccount,
   getListMyYardWorkspaceInvitationsQueryKey, getListYardWorkspaceInvitationsQueryKey,
   getListYardWorkspaceMembersQueryKey, getListYardWorkspacesQueryKey,
   useGetYardWorkspacePrivateCopy, useCopyYardWorkspacePrivateData,
@@ -32,7 +33,7 @@ import {
   useSavePersonalYardName, useRenameYardWorkspace,
   useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings,
 } from '@workspace/api-client-react';
-import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountPhotoSetApplyResult, CountSessionSummary } from '@workspace/api-client-react';
+import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -50,12 +51,14 @@ import {
   groupSuppliedCatalogByVendor, selectVisibleSuppliedCatalogItems, suppliedCatalogKey, suppliedEntryToCatalogInput,
   toggleSuppliedCatalogSelection,
 } from '@/lib/supplied-catalog';
-import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, getPhotoCountDeltas, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
+import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
 import { SessionYardMap } from '@/components/session-yard-map';
 import { YardMapSettings } from '@/components/yard-map-settings';
 import { buildCountReport } from '@/lib/count-report-data';
+
+import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevision, revisionOf, sessionCountKey, sessionYardHeaders, sharedRefresh } from '@/lib/shared-count';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -183,7 +186,10 @@ function Protect({ children }: { children: ReactNode }) {
 }
 function ProtectedCatalog() { return <Protect><CatalogPage/></Protect>; }
 function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
-function ProtectedSession() { return <Protect><SessionPage/></Protect>; }
+function ProtectedSession() {
+  const [, params] = useRoute('/sessions/:sessionId');
+  return <Protect><SessionPage key={`${getSelectedYard() ?? 'private'}:${params?.sessionId}`}/></Protect>;
+}
 function ProtectedAdmin() { return <Protect><AdminRouter/></Protect>; }
 function ProtectedAdminAnalytics() { return <Protect><AdminAnalyticsPage/></Protect>; }
 function ProtectedHelp() { return <Protect><HelpPage/></Protect>; }
@@ -1161,13 +1167,26 @@ function SessionPage() {
   const [, setLocation] = useLocation();
   const [, params] = useRoute('/sessions/:sessionId');
   const id = params?.sessionId ?? '';
-  const detail = useGetCountSessionForAccount(id, { query: { queryKey: getGetCountSessionForAccountQueryKey(id), enabled: !!id } });
-  const itemsQuery = useListYardItems();
-  const updateSession = useUpdateCountSessionForAccount();
+  const yard = getSelectedYard();
+  const yardHeaders = sessionYardHeaders();
+  const detail = useGetCountSessionForAccount(id, { query: {
+    ...sharedRefresh(!!yard), queryKey: sessionCountKey(id), enabled: !!id,
+    queryFn: ({ signal }) => getCountSessionForAccount(id, { headers: yardHeaders, signal: countRefreshSignal(signal), cache: 'no-store' }),
+  } });
+  const accessLost = deniedCountAccess(detail.error);
+  const itemsQuery = useListYardItems(undefined, { request: { headers: yardHeaders }, query: {
+    ...sharedRefresh(!!yard && !accessLost), queryKey: [...getListYardItemsQueryKey(), yard], enabled: !accessLost,
+    queryFn: ({ signal }) => listYardItems(undefined, { headers: yardHeaders, signal: countRefreshSignal(signal), cache: 'no-store' }),
+  } });
+  const updateSession = useUpdateCountSessionForAccount({ request: { headers: {
+    ...yardHeaders, ...matchCountRevision(detail.data?.status ?? 'in_progress'),
+  } }, mutation: { networkMode: 'always' } });
   const createItem = useCreateYardItem();
   const client = useQueryClient();
   const [calculator, setCalculator] = useState(false);
   const [photoApplyPending, setPhotoApplyPending] = useState(false);
+  const [photoDraftDirty, setPhotoDraftDirty] = useState(false);
+  useYardDraftProtection(photoDraftDirty);
   const [showStats, setShowStats] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -1345,6 +1364,7 @@ function SessionPage() {
     setLocation(`/sessions/${encodeURIComponent(id)}`, { replace: true });
   }, [id, itemsQuery.data, requestedSelectItemId, setLocation]);
   const moveToLocation = (location: (typeof countingLocations)[number]) => {
+    if (photoApplyPending || (photoDraftDirty && !window.confirm('Discard unsaved photo edits and move to another area?'))) return;
     if (!detail.data || detail.data.status !== 'in_progress') {
       setSelectedLocationId(location.id);
       return;
@@ -1378,14 +1398,15 @@ function SessionPage() {
     });
   };
   const openScanner = () => {
+    if (photoApplyPending || photoDraftDirty) { setError('Save or remove unsaved photo changes before scanning labels.'); return; }
     if (hasUnsavedCountDrafts(id)) { setError('Save or remove unsaved item changes before scanning labels.'); return; }
     setError('');
     setScanOpen(true);
   };
   const finish = () => {
     if (!detail.data) return;
-    if (hasUnsavedCountDrafts(id)) {
-      setError('Save or remove unsaved item changes before completing this count.');
+    if (hasUnsavedCountDrafts(id) || photoDraftDirty || photoApplyPending) {
+      setError('Save or remove unsaved item and photo changes before completing this count.');
       return;
     }
     setError('');
@@ -1479,15 +1500,17 @@ function SessionPage() {
     }));
     return [...rows, ['COMBINED SESSION TOTAL', '', '', '', '', '', '', '', '', '', '', '', `${fmt(totalPieces)} pieces`, `${fmt(totalFeet)} ft`]];
   }, [items, lineByLocationAndItem, countingLocations, totalFeet, totalPieces]);
-  return <Shell eyebrow="Count session" title={detail.data?.title ?? 'Loading session'} headerControls={<div className="flex shrink-0 items-center gap-1" aria-label="Session controls">
+  return <Shell eyebrow="Count session" title={accessLost ? 'Count unavailable' : detail.data?.title ?? 'Loading session'} headerControls={<div className="flex shrink-0 items-center gap-1" aria-label="Session controls">
     <Link href="/sessions" aria-label="All sessions" title="All sessions" className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#4e5d55] hover:bg-[#e8e7de] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]" data-testid="link-back-sessions"><ArrowLeft size={18}/></Link>
     <button type="button" onClick={() => setCalculator(!calculator)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#d8d5ca] hover:bg-[#f0efe8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]" aria-label="Calculator" title="Calculator" aria-expanded={calculator} aria-controls="session-calculator" data-testid="button-toggle-calculator"><Calculator size={17}/></button>
-  </div>} headerMeta={detail.data && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="session-header-metadata">
+  </div>} headerMeta={!accessLost && detail.data && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="session-header-metadata">
     <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold', detail.data.status === 'completed' ? 'bg-[#e4eee3] text-[#3f6949]' : 'bg-[#f4ead4] text-[#866125]')} data-testid="session-header-status"><span className="h-1.5 w-1.5 rounded-full bg-current"/>{statusLabel(detail.data.status)}</span>
     <span className="text-[11px] text-[#778078]" data-testid="session-header-count-started">Count Started: {dateLabel(detail.data.countDate)}</span>
     <span className="mono text-[11px] text-[#778078]" data-testid="session-header-last-saved">Last Saved: {dateLabel(detail.data.updatedAt)}</span>
   </div>}>
-    {detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : detail.isError ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : detail.data && <>
+    {accessLost ? <p role="alert" data-testid="session-access-lost">This count is no longer available in this Yard. No unsaved changes were sent.</p> : detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : !detail.data ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : <>
+      {detail.isError && <p role="status">Could not refresh saved counts. Your draft is still here. Reconnect to see the latest values.</p>}
+      {detail.data.status === 'completed' && <p role="status" className="mb-4 text-sm font-semibold">This count is complete and read-only. Any unsaved inputs will not be included in the totals.</p>}
       {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : itemsQuery.isLoading ? <p role="status" className="mb-5 rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">Loading catalog items…</p> : items.length === 0 ? detail.data.status === 'completed' ? <p className="mb-5 rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={openSuppliedPicker}/> : <div className="relative mb-5">
         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2"><label htmlFor="session-item-search" className="block text-xs font-bold text-[#59655e]">Choose a catalog item</label><div className="flex flex-wrap gap-2">{detail.data.status === 'in_progress' && <Button type="button" variant="outline" onClick={openScanner} data-testid="button-open-scan"><Search size={15}/>Scan labels</Button>}{detail.data.status === 'in_progress' && <Button type="button" variant="outline" onClick={openSuppliedPicker} data-testid="button-add-supplied-item"><Plus size={15}/>Add supplied item</Button>}</div></div>
         <div className="relative"><Search size={17} className="pointer-events-none absolute left-3 top-3.5 text-[#788079]"/><input id="session-item-search" value={itemSearch} onFocus={() => setPickerOpen(true)} onChange={event => {setItemSearch(event.target.value); setPickerOpen(true); setPickerActive(0);}} onKeyDown={event => {if(event.key==='ArrowDown'){event.preventDefault();setPickerActive(v=>Math.min(v+1,Math.max(0,matchingItems.length-1)));} if(event.key==='ArrowUp'){event.preventDefault();setPickerActive(v=>Math.max(0,v-1));} if(event.key==='Enter'&&pickerOpen&&matchingItems[pickerActive]){event.preventDefault();selectCatalogItem(matchingItems[pickerActive]);} if(event.key==='Escape')setPickerOpen(false);}} placeholder={selectedItemId ? 'Search another vendor, SKU or description' : 'Search vendor, SKU or description'} role="combobox" aria-autocomplete="list" aria-expanded={pickerOpen} aria-controls="session-item-results" aria-activedescendant={pickerOpen && matchingItems[pickerActive] ? `session-item-option-${matchingItems[pickerActive].id}` : undefined} autoComplete="off" className="form-field !mt-0 !pl-10 !pr-12" data-testid="input-session-item-search"/>{itemSearch && <button type="button" aria-label="Clear item search" onClick={() => {setItemSearch('');setPickerOpen(true);setPickerActive(0);}} className="absolute right-3 top-2.5 rounded p-1 text-[#647168]" data-testid="button-clear-item-search"><X size={17}/></button>}</div>
@@ -1515,7 +1538,7 @@ function SessionPage() {
       </section>
       {calculator && <div id="session-calculator"><CalculatorPanel onClose={() => setCalculator(false)}/></div>}
       {error && <div role="alert" className="mb-4 rounded-lg border border-[#ddb9ae] bg-[#fbf1ed] px-4 py-3 text-sm text-[#8e3b32]">{error}</div>}
-      {areaEditorOpen && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename and reorder named areas, or add numbered Overstock and Damaged areas, up to 20 secondary areas total. Numbered areas stay in numeric order, and saved quantities stay with each area.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((area, index) => {
+      {areaEditorOpen && detail.data.status !== 'completed' && <Modal title="Edit count areas" close={() => { if (!updateSession.isPending) setAreaEditorOpen(false); }}><p className="mb-4 text-sm leading-6 text-[#69736d]">Rename and reorder named areas, or add numbered Overstock and Damaged areas, up to 20 secondary areas total. Numbered areas stay in numeric order, and saved quantities stay with each area.</p><div className="space-y-2" aria-label="Edit areas">{areaDraft.map((area, index) => {
         const isExistingArea = area.id !== null;
         return <div key={area.id ?? `new-area-${index}`} className="flex items-center gap-2">
           <span className="w-24 shrink-0 text-xs font-semibold text-[#69736d]">{area.kind === 'area' ? (isExistingArea ? 'Named area' : 'New named area') : area.kind === 'overstock' ? 'Overstock' : 'Damaged'}</span>
@@ -1527,7 +1550,7 @@ function SessionPage() {
           {!isExistingArea && <button type="button" aria-label={`Remove new area ${index + 1}`} disabled={updateSession.isPending} onClick={() => setAreaDraft(current => current.filter((_, i) => i !== index))} className="rounded-md border border-[#d7d3c8] px-3 py-2 text-[#86594d] disabled:opacity-40" data-testid={`button-remove-new-area-${index}`}><X size={15}/></button>}
         </div>;
       })}</div><div className="mt-3 flex flex-wrap gap-x-4 gap-y-2"><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => addCountArea('area')} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-session-area"><Plus size={14}/>Add named area</button><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => addCountArea('overstock')} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-overstock-area"><Plus size={14}/>Add Overstock area</button><button type="button" disabled={areaDraft.length >= 20 || updateSession.isPending} onClick={() => addCountArea('damaged')} className="inline-flex items-center gap-1 text-xs font-bold text-[#315e45] disabled:opacity-40" data-testid="button-add-damaged-area"><Plus size={14}/>Add Damaged area</button></div>{areaEditorError && <p className="mt-3 text-sm text-[#9b3d33]" role="alert">{areaEditorError}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setAreaEditorOpen(false)} disabled={updateSession.isPending}>Cancel</Button><Button onClick={saveAreas} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-save-session-areas">{updateSession.isPending ? 'Saving…' : 'Save areas'}</Button></div></Modal>}
-      {!itemsQuery.isError && !itemsQuery.isLoading && items.length > 0 && <>
+      {items.length > 0 && <>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{countMode === 'guided' && countingLocations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(countingLocations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= countingLocations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(countingLocations[locationIndex + 1])} className="bg-[#315e45] text-white">Next area<ArrowRight size={15}/></Button></div>}</div>
         {selectedItemId ? <div className="space-y-4">{items.filter(item => item.id === selectedItemId).map(item => {
           const existingLine = lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id));
@@ -1536,7 +1559,7 @@ function SessionPage() {
       </>}
       {scanOpen && detail.data.status === 'in_progress' && <Modal title="Scan SKU, then shelf" close={() => setScanOpen(false)}><BarcodeScanner key={id} sessionId={id} items={items} hasUnsavedDrafts={() => hasUnsavedCountDrafts(id)} onSelected={applyScanSelection} onClose={() => setScanOpen(false)}/></Modal>}
       <SessionYardMap key={`${getSelectedYard() ?? 'private'}:${id}`} yard={getSelectedYard()} sessionId={id} title={detail.data.title} readOnly={detail.data.status === 'completed'} items={items} locations={locations} activeLocationId={activeLocation?.id ?? null} activeItemId={selectedItemId}/>
-      {!itemsQuery.isError && !itemsQuery.isLoading && <PhotoPileCounter
+      {itemsQuery.data && <PhotoPileCounter
         key={`${id}:${activeLocation?.id ?? 'legacy'}`}
         sessionId={id}
         locationId={activeLocation?.id ?? null}
@@ -1546,7 +1569,9 @@ function SessionPage() {
         imageUrl={imageUrl}
         onBeforeApply={() => !hasUnsavedCountDrafts(id)}
         onApplyPendingChange={setPhotoApplyPending}
-        onApplied={(result, previous) => rebasePhotoCountDrafts(id, activeLocation?.id ?? null, result, previous)}
+        savedLines={lines}
+        locationKind={activeLocation?.kind ?? 'primary'}
+        onDirtyChange={setPhotoDraftDirty}
       />}
       {suppliedPickerOpen && <Modal title={items.length ? 'Add supplied items' : 'Choose supplied items to count'} close={() => { if (!createItem.isPending && !isAddingSuppliedBatch) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
         <p className="mb-4 text-sm leading-6 text-[#69736d]">Select one or more supplied items, then use the separate add action. You can also add a single item from its row.</p>
@@ -1644,7 +1669,7 @@ function EmptyCountSession({ onCountFirstItem }: { onCountFirstItem: () => void 
   </div>;
 }
 const initialLine = (): CountLineInput => ({ primarySingles: 0, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0, overstockLifts: [], damagedSingles: 0, entryNote: '', entryPhotos: [] });
-type CountDraft = { line: CountLineInput; bundleEnabled: boolean; bundleSizeChosen: boolean; fields: Record<string, string>; photoFiles: EntryPhotoDraft[]; extraLiftSize: string };
+type CountDraft = { baseline: string; conflict?: boolean; line: CountLineInput; bundleEnabled: boolean; bundleSizeChosen: boolean; fields: Record<string, string>; photoFiles: EntryPhotoDraft[]; extraLiftSize: string };
 const countDrafts = new Map<string, CountDraft>();
 type CountDraftLifecycle = { status: 'pending' | 'active' | 'disposed' };
 function hasUnsavedCountDrafts(sessionId: string): boolean {
@@ -1659,38 +1684,6 @@ const countDraftListeners = new Map<string, Set<(draft: CountDraft) => void>>();
 function publishCountDraft(key: string, draft: CountDraft) {
   countDrafts.set(key, draft);
   countDraftListeners.get(key)?.forEach(listener => listener(draft));
-}
-function rebasePhotoCountDrafts(
-  sessionId: string,
-  locationId: string | null,
-  result: CountPhotoSetApplyResult,
-  previous: Pick<CountPhotoSet, 'appliedTotals' | 'appliedCountKind'>,
-) {
-  const nextKind = result.photoSet.appliedCountKind;
-  if (!nextKind) return;
-  const deltas = getPhotoCountDeltas(previous.appliedTotals, result.appliedTotals, previous.appliedCountKind, nextKind);
-  const changesByItem = new Map<string, Array<{ kind: 'primarySingles' | 'overstockSingles' | 'damagedSingles'; delta: number }>>();
-  for (const { itemId, kind, delta } of deltas) {
-    changesByItem.set(itemId, [...(changesByItem.get(itemId) ?? []), { kind, delta }]);
-  }
-  const prefix = `${sessionId}:${locationId ?? 'legacy-primary'}:`;
-  for (const [itemId, changes] of changesByItem) {
-    const key = `${prefix}${itemId}`;
-    const draft = countDrafts.get(key);
-    if (!draft) continue;
-    const line = { ...draft.line };
-    const fields = { ...draft.fields };
-    let changed = false;
-    for (const { kind, delta } of changes) {
-      if (!delta) continue;
-      const quantity = line[kind] + delta;
-      if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1_000_000) continue;
-      line[kind] = quantity;
-      fields[kind] = String(quantity);
-      changed = true;
-    }
-    if (changed) publishCountDraft(key, { ...draft, line, fields });
-  }
 }
 function putEntryPhoto(url: string, file: File, onProgress: (progress: number) => void) {
   return new Promise<void>((resolve, reject) => {
@@ -1710,8 +1703,6 @@ function putEntryPhoto(url: string, file: File, onProgress: (progress: number) =
 }
 function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecycle, locationId, locationName, locationKind, readOnly: sessionReadOnly, applyLocked }: { item: CatalogItem; unitLengthOverride?: number; existing?: CountLine; sessionId: string; draftLifecycle: CountDraftLifecycle; locationId: string | null; locationName: string; locationKind: CountLocationKind; readOnly: boolean; applyLocked: boolean }) {
   const readOnly = sessionReadOnly || applyLocked;
-  const saveLine = useSaveCountLineForAccount();
-  const saveLocationLine = useSaveLocationCountLineForAccount();
   const uploadUrl = useRequestImageUploadUrl();
   const client = useQueryClient();
   const draftKey = countDraftKey(sessionId, locationId, item.id);
@@ -1722,17 +1713,27 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
     damagedSingles: String(line.damagedSingles ?? 0),
     ...Object.fromEntries(line.overstockLifts.map(lift => [`lift-${lift.piecesPerLift}`, String(lift.liftCount)])),
   });
-  const fromExisting = (): CountDraft => {
+  const fromExisting = (existing: CountLine | undefined): CountDraft => {
     const line: CountLineInput = existing ? { primarySingles: existing.primarySingles, primaryBundleCount: existing.primaryBundleCount, primaryBundleSize: existing.primaryBundleSize, overstockSingles: existing.overstockSingles, overstockLifts: existing.overstockLifts.map(l => ({ ...l })), damagedSingles: existing.damagedSingles ?? 0, entryNote: existing.entryNote ?? '', entryPhotos: [...(existing.entryPhotos ?? [])] } : initialLine();
-    return { line, bundleEnabled: !!existing?.primaryBundleCount, bundleSizeChosen: !!existing?.primaryBundleCount, fields: existing ? fieldsForLine(line) : {}, photoFiles: [], extraLiftSize: '' };
+    return { baseline: revisionOf(existing), line, bundleEnabled: !!existing?.primaryBundleCount, bundleSizeChosen: !!existing?.primaryBundleCount, fields: existing ? fieldsForLine(line) : {}, photoFiles: [], extraLiftSize: '' };
   };
   const [draft, setDraft] = useState<CountDraft>(() => {
-    const cached = countDrafts.get(draftKey) ?? fromExisting();
+    const cached = countDrafts.get(draftKey) ?? fromExisting(existing);
     const next = { ...cached, photoFiles: cached.photoFiles.map(photo => ({ ...photo, url: '' })) };
     countDrafts.set(draftKey, next);
     return next;
   });
   const { line, bundleEnabled } = draft;
+  const request = { headers: { ...sessionYardHeaders(), ...matchCountRevision(draft.baseline) } };
+  const saveLine = useSaveCountLineForAccount({ request, mutation: { networkMode: 'always' } });
+  const saveLocationLine = useSaveLocationCountLineForAccount({ request, mutation: { networkMode: 'always' } });
+  const deleteLine = useDeleteCountLineForAccount({ request, mutation: { networkMode: 'always' } });
+  const deleteLocationLine = useDeleteLocationCountLineForAccount({ request, mutation: { networkMode: 'always' } });
+  const existingRevision = revisionOf(existing);
+  const dirty = hasUnsavedCountEntryDraft(Boolean(draft.fields.dirty), draft.extraLiftSize, draft.photoFiles.length);
+  const needsReview = draft.conflict || (dirty && draft.baseline !== existingRevision);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewFailed, setReviewFailed] = useState(false);
   const commitDraft = (next: CountDraft) => { if (draftLifecycle.status === 'disposed') return; publishCountDraft(draftKey, next); setDraft(next); };
   const lifecycleDisposed = () => draftLifecycle.status === 'disposed';
   useEffect(() => {
@@ -1740,7 +1741,11 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
     const listener = (value: CountDraft) => setDraft(value);
     listeners.add(listener);
     countDraftListeners.set(draftKey, listeners);
-    if (!countDrafts.has(draftKey)) commitDraft(fromExisting());
+    const current = countDrafts.get(draftKey);
+    if (!current || (current.baseline !== existingRevision && !current.conflict &&
+        !hasUnsavedCountEntryDraft(Boolean(current.fields.dirty), current.extraLiftSize, current.photoFiles.length))) {
+      commitDraft(fromExisting(existing));
+    }
     return () => { listeners.delete(listener); if (!listeners.size) countDraftListeners.delete(draftKey); };
   }, [draftKey, existing]);
   const [message, setMessage] = useState('');
@@ -1776,7 +1781,7 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
   const stockLength = unitLengthOverride ?? item.unitLength;
   const previewFeet = unchangedSavedQuantities ? existing!.totalLinearFeet : pieces * stockLength;
   const feet = previewFeet;
-  const saving = saveLine.isPending || saveLocationLine.isPending;
+  const saving = saveLine.isPending || saveLocationLine.isPending || deleteLine.isPending || deleteLocationLine.isPending;
   const updatePhotoFiles = (update: (files: EntryPhotoDraft[]) => EntryPhotoDraft[]) => {
     const current = countDrafts.get(draftKey) ?? draft;
     commitDraft({ ...current, photoFiles: update(current.photoFiles) });
@@ -1786,7 +1791,17 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
     const nextLine = typeof next === 'function' ? next(currentDraft.line) : next;
     commitDraft({ ...currentDraft, line: nextLine, fields: { ...currentDraft.fields, dirty: '1' } });
   };
-  const save = () => {
+  const detailKey = sessionCountKey(sessionId);
+  const refreshAfterError = async () => {
+    setReviewLoading(true);
+    try {
+      await client.refetchQueries({ queryKey: detailKey, exact: true }, { throwOnError: true });
+      setReviewFailed(false);
+    } catch { setReviewFailed(true); }
+    finally { setReviewLoading(false); }
+  };
+  const save = async () => {
+    if (readOnly || saving || needsReview || draft.baseline !== existingRevision) return;
     if (draft.extraLiftSize.trim()) { setMessage('Add or clear the lift size before saving.'); return; }
     const validationMessage = validateCountEntryForm(draft.fields, {
       bundlesEnabled: (locationKind === 'primary' || locationKind === 'area') && bundleEnabled,
@@ -1796,14 +1811,64 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
       countKind: locationKind,
     });
     if (validationMessage) { setMessage(validationMessage); return; }
-    const onSuccess = async (persisted: CountLine) => {
-      photoFiles.forEach(photo => { if (photo.url) URL.revokeObjectURL(photo.url); });
-      setMessage(`Saved · ${fmt(persisted.totalLinearFeet)} ft`); const savedLine = { ...persisted, damagedSingles: persisted.damagedSingles ?? 0, entryNote: persisted.entryNote ?? '', entryPhotos: [...(persisted.entryPhotos ?? [])] }; const savedDraft: CountDraft = { line: savedLine, bundleEnabled: !!persisted.primaryBundleCount, bundleSizeChosen: !!persisted.primaryBundleCount, fields: fieldsForLine(savedLine), photoFiles: [], extraLiftSize: '' }; commitDraft(savedDraft); window.setTimeout(() => setMessage(''), 3000);
-      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(sessionId) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
-    };
-    const onError = () => setMessage('Could not save. Try again.');
-    if (locationId) saveLocationLine.mutate({ sessionId, locationId, itemId: item.id, data: line }, { onSuccess, onError });
-    else saveLine.mutate({ sessionId, itemId: item.id, data: line }, { onSuccess, onError });
+    try {
+      const persisted = await (locationId
+        ? saveLocationLine.mutateAsync({ sessionId, locationId, itemId: item.id, data: line })
+        : saveLine.mutateAsync({ sessionId, itemId: item.id, data: line }));
+      if (lifecycleDisposed()) return;
+      await client.cancelQueries({ queryKey: detailKey, exact: true });
+      if (lifecycleDisposed()) return;
+      client.setQueryData<CountSessionDetail>(detailKey, current => {
+        if (!current) return current;
+        const matches = (row: CountLine) => row.itemId === item.id && row.locationId === locationId;
+        if (revisionOf(current.lines.find(matches)) !== draft.baseline) return current;
+        return { ...current, lines: [...current.lines.filter(row => !matches(row)), persisted] };
+      });
+      const latestDraft = countDrafts.get(draftKey);
+      if (latestDraft && (latestDraft.line !== draft.line || latestDraft.fields !== draft.fields ||
+          latestDraft.extraLiftSize !== draft.extraLiftSize || latestDraft.photoFiles.some(photo => !photoFiles.some(before => before.id === photo.id)))) {
+        commitDraft({ ...latestDraft, baseline: revisionOf(persisted), conflict: false });
+      } else {
+        photoFiles.forEach(photo => { if (photo.url) URL.revokeObjectURL(photo.url); });
+        commitDraft(fromExisting(persisted));
+      }
+      setMessage(`Saved · ${fmt(persisted.totalLinearFeet)} ft`);
+      void Promise.all([client.invalidateQueries({ queryKey: detailKey }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+    } catch (error) {
+      if (lifecycleDisposed()) return;
+      if (countConflict(error)) {
+        commitDraft({ ...(countDrafts.get(draftKey) ?? draft), conflict: true });
+        await refreshAfterError();
+      } else {
+        setMessage('Could not save this count. Your edits are still here.');
+        void refreshAfterError();
+      }
+    }
+  };
+  const removeSavedCount = async () => {
+    if (readOnly || saving || needsReview || dirty || !existing || draft.baseline !== existingRevision ||
+        !window.confirm('Delete this saved count and remove it from the session totals?')) return;
+    try {
+      if (locationId) await deleteLocationLine.mutateAsync({ sessionId, locationId, itemId: item.id });
+      else await deleteLine.mutateAsync({ sessionId, itemId: item.id });
+      if (lifecycleDisposed()) return;
+      await client.cancelQueries({ queryKey: detailKey, exact: true });
+      if (lifecycleDisposed()) return;
+      client.setQueryData<CountSessionDetail>(detailKey, current => current && ({
+        ...current, lines: current.lines.filter(row => row.locationId !== locationId || row.itemId !== item.id || revisionOf(row) !== draft.baseline),
+      }));
+      const latest = countDrafts.get(draftKey);
+      if (latest && hasUnsavedCountEntryDraft(Boolean(latest.fields.dirty), latest.extraLiftSize, latest.photoFiles.length)) {
+        commitDraft({ ...latest, baseline: 'absent' });
+      } else commitDraft(fromExisting(undefined));
+      setMessage('Saved count deleted.');
+      void Promise.all([client.invalidateQueries({ queryKey: detailKey }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+    } catch (error) {
+      if (lifecycleDisposed()) return;
+      if (countConflict(error)) commitDraft({ ...(countDrafts.get(draftKey) ?? draft), conflict: true });
+      else setMessage('Could not delete this count. Check the latest saved values.');
+      await refreshAfterError();
+    }
   };
   const setNumber = (key: 'primarySingles' | 'primaryBundleCount' | 'overstockSingles' | 'damagedSingles', value: string) => {
     const current = countDrafts.get(draftKey) ?? draft;
@@ -1910,7 +1975,13 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
        </section></>}
        {(locationKind === 'damaged' || locationKind === 'area') && <section className="rounded-lg border border-[#e3e0d6] p-3 sm:p-4"><h4 className="mb-3 flex items-center gap-2 text-sm font-bold"><span className="flex h-6 w-6 items-center justify-center rounded bg-[#f7e9e5] text-[#8e463b]">4</span>Damaged</h4><NumberField label="Damaged individual pieces" value={draft.fields.damagedSingles ?? ''} onChange={v => setNumber('damagedSingles', v)} disabled={readOnly} testId={`input-damaged-singles-${item.id}`}/></section>}
        <section className="sm:col-span-2"><div className="flex flex-wrap gap-2"><button type="button" onClick={() => setNoteOpen(v=>!v)} aria-expanded={noteOpen} className="rounded-lg border px-3 py-2 text-xs font-bold" data-testid={`button-toggle-note-${item.id}`}>{noteOpen ? 'Hide note' : line.entryNote ? 'Show note' : 'Add note'}</button><button type="button" onClick={() => setPhotosOpen(v=>!v)} aria-expanded={photosOpen} className="rounded-lg border px-3 py-2 text-xs font-bold" data-testid={`button-toggle-photos-${item.id}`}><ImagePlus size={14} className="mr-1 inline"/>{photosOpen ? 'Hide photos' : `Photos${line.entryPhotos.length ? ` · ${line.entryPhotos.length}` : ''}`}</button></div>{noteOpen && <label className="mt-3 block text-xs font-semibold text-[#69736d]">Entry note<textarea maxLength={5000} value={line.entryNote} disabled={readOnly} onChange={event=>setLine(current=>({...current,entryNote:event.target.value}))} className="form-field min-h-20" data-testid={`textarea-entry-note-${item.id}`}/></label>}{photosOpen && <div className="mt-3 rounded-lg border border-dashed p-3"><input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={readOnly || photoSlotCount>=12} onChange={event=>{selectPhotos(event.target.files);event.currentTarget.value='';}} className="sr-only" data-testid={`input-entry-photos-${item.id}`}/><button type="button" disabled={readOnly || photoSlotCount>=12} onClick={()=>fileRef.current?.click()} className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50"><ImagePlus size={15}/>Choose photos <span className="font-normal text-[#788079]">JPG, PNG, WEBP · 10 MB · max 12</span></button><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{line.entryPhotos.filter(path => !photoFiles.some(file => file.path === path)).map(path=><div key={path} className="relative"><img src={imageUrl(path)} alt="Saved count attachment" className="h-24 w-full rounded-md object-cover"/>{!readOnly&&<button type="button" aria-label="Remove saved photo" onClick={()=>setLine(current=>({...current,entryPhotos:current.entryPhotos.filter(value=>value!==path)}))} className="absolute right-1 top-1 rounded bg-white p-1"><X size={14}/></button>}</div>)}{photoFiles.map(file=><div key={file.id} className="relative rounded-md border p-1"><img src={file.url} alt={`Selected ${file.file.name}`} className="h-20 w-full rounded object-cover"/><p className="truncate text-[10px]" role="status">{file.status==='uploading'?`Uploading · ${file.progress}%`:file.status==='failed'?'Upload failed':file.status==='uploaded'?'Uploaded, not yet saved':'Selected'}</p>{file.status==='uploading'&&<div role="progressbar" aria-label={`Upload progress for ${file.file.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={file.progress} className="mt-1 h-1.5 overflow-hidden rounded bg-[#e5e5db]"><div className="h-full bg-[#315e45] transition-[width]" style={{width:`${file.progress}%`}}/></div>}{file.error&&<p role="alert" className="text-[10px] text-[#9d3c32]">{file.error}</p>}{file.status==='failed'&&!readOnly&&<button type="button" onClick={()=>void uploadPhoto(file.file,file.id)} className="text-xs font-bold text-[#315e45]">Retry</button>}{!readOnly&&<button type="button" aria-label={`Remove ${file.file.name}`} onClick={()=>removePhoto(file.id,file.path)} className="absolute right-1 top-1 rounded bg-white p-1"><X size={14}/></button>}</div>)}</div></div>}</section>
-       {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span aria-live="polite" className={cx('text-xs', message && !message.startsWith('Saved') ? 'text-[#9d3c32]' : 'text-[#54705a]')}>{saving ? 'Saving to your session…' : photoFiles.some(file=>file.status==='uploading') ? 'Wait for photo uploads before saving.' : photoFiles.some(file=>file.status!=='uploaded') ? 'Retry or remove every photo that has not uploaded before saving.' : photoFiles.length ? 'Save to attach the uploaded photos.' : draft.extraLiftSize.trim() ? 'Add or clear the unfinished lift size.' : draft.fields.dirty ? 'Unsaved changes. Save to update this item.' : message || (existing ? `Last saved ${dateLabel(existing.updatedAt)}` : 'Not saved yet')}</span><Button onClick={save} disabled={saving || photoFiles.some(file=>file.status!=='uploaded')} className="bg-[#315e45] text-white" data-testid={`button-save-line-${item.id}`}><Save size={15}/>{saving ? 'Saving…' : 'Save count'}</Button></div>}
+       {needsReview && <section className="space-y-2 rounded-lg border border-[#d8c8a6] bg-[#fbf6e9] p-3 text-sm sm:col-span-2" data-testid={`count-conflict-${item.id}`}>
+         <p role="alert" className="font-bold">The saved count changed. Your inputs above are still unsaved.</p>
+         <p className="font-semibold">Saved values</p>
+         {existing ? <><p>Singles: {existing.primarySingles} · Bundles: {existing.primaryBundleCount} × {existing.primaryBundleSize} · Overstock: {existing.overstockSingles} · Damaged: {existing.damagedSingles ?? 0}</p><p>Lifts: {existing.overstockLifts.map(lift => `${lift.liftCount} × ${lift.piecesPerLift}`).join(', ') || 'None'} · Total: {fmt(existing.totalPieces)} pcs / {fmt(existing.totalLinearFeet)} ft</p><p className="whitespace-pre-wrap break-words">Note: {existing.entryNote || 'None'}</p><div className="flex flex-wrap gap-2">{existing.entryPhotos.map((path, index) => <a key={path} href={imageUrl(path)} target="_blank" rel="noreferrer" className="underline">Saved photo {index + 1}</a>)}</div></> : <p>No line is currently saved.</p>}
+         {!readOnly && (reviewFailed ? <Button variant="outline" onClick={() => void refreshAfterError()}>Reload saved values</Button> : <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={reviewLoading || saving} onClick={() => commitDraft({ ...draft, baseline: existingRevision, conflict: false, fields: { ...draft.fields, dirty: '1' } })}>Keep my inputs for the next save</Button><Button variant="outline" disabled={reviewLoading || saving} onClick={() => { photoFiles.forEach(photo => { if (photo.url) URL.revokeObjectURL(photo.url); }); commitDraft(fromExisting(existing)); setMessage(''); }}>Use saved values</Button></div>)}
+       </section>}
+       {!readOnly && <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2"><span aria-live="polite" className={cx('text-xs', message && !message.startsWith('Saved') ? 'text-[#9d3c32]' : 'text-[#54705a]')}>{saving ? 'Saving to your session…' : photoFiles.some(file=>file.status==='uploading') ? 'Wait for photo uploads before saving.' : photoFiles.some(file=>file.status!=='uploaded') ? 'Retry or remove every photo that has not uploaded before saving.' : photoFiles.length ? 'Save to attach the uploaded photos.' : draft.extraLiftSize.trim() ? 'Add or clear the unfinished lift size.' : message || (draft.fields.dirty ? 'Unsaved changes. Save to update this item.' : '') || (existing ? `Last saved ${dateLabel(existing.updatedAt)}` : 'Not saved yet')}</span><Button onClick={save} disabled={saving || needsReview || photoFiles.some(file=>file.status!=='uploaded')} className="bg-[#315e45] text-white" data-testid={`button-save-line-${item.id}`}><Save size={15}/>{saving ? 'Saving…' : 'Save count'}</Button>{getSelectedYard() && existing && !dirty && !needsReview && <Button variant="outline" onClick={removeSavedCount} disabled={saving} data-testid={`button-delete-line-${item.id}`}><Trash2 size={15}/>Delete saved count</Button>}</div>}
     </div>
   </article>;
 }

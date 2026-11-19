@@ -87,6 +87,8 @@ test("yard PDF downloads only saved quantities and opt-in protected evidence", {
       } });
       if (pathname === '/api/yard/items') return route.fulfill({ json: long ? items : items.slice(0, 2) });
       if (pathname === `/api/yard/sessions/${id}/photo-sets`) {
+        // Count requests made by the export itself, not the open editor's live refresh.
+        if (route.request().headers()['x-count-scope'] === 'selected') return route.fulfill({ json: [] });
         setsRead++;
         if (!long) return route.fulfill({ json: [] });
         return route.fulfill({ json: [
@@ -574,7 +576,7 @@ test("a second tab cannot retarget a dirty count; keep, review and discard are r
     await first.getByText('B saved count', { exact: true }).waitFor();
     assert.equal(requests.filter(r => r.method !== 'GET').length, 1, 'discard does not save the old draft');
     assert.deepEqual(errors, []);
-  });
+  }, { withSecondTab: true });
 });
 
 test("photo pile uploads, manual pins, reviewed totals, and saved coordinates survive reopening", { timeout: 180000 }, async () => {
@@ -659,6 +661,7 @@ test("photo pile uploads, manual pins, reviewed totals, and saved coordinates su
     const savedPosition = await pinMarker.evaluate(element => ({ left: element.style.left, top: element.style.top }));
     assert.notEqual(savedPosition.left, "50%");
 
+    await first.getByTestId("button-review-photo-apply").click();
     await first.getByTestId("button-apply-pin-totals").click();
     await first.getByText("Applied 1 grouped catalog total to this count.").waitFor();
     const primaryCount = first.getByTestId(`input-primary-singles-${syncItem}`);
@@ -1485,7 +1488,7 @@ test("session progress uses saved lines for the active location and distinguishe
 });
 
 test("session header exposes status, dates, icon-only navigation, and calculator", () => {
-  assert.match(sessionPage, /headerMeta=\{detail\.data && <div[^>]*data-testid="session-header-metadata"/);
+  assert.match(sessionPage, /headerMeta=\{!accessLost && detail\.data && <div[^>]*data-testid="session-header-metadata"/);
   assert.match(sessionPage, /data-testid="session-header-status"[^>]*>[\s\S]*?\{statusLabel\(detail\.data\.status\)\}/);
   assert.match(sessionPage, /data-testid="session-header-count-started">Count Started: \{dateLabel\(detail\.data\.countDate\)\}<\/span>/);
   assert.match(sessionPage, /data-testid="session-header-last-saved">Last Saved: \{dateLabel\(detail\.data\.updatedAt\)\}<\/span>/);
@@ -2069,4 +2072,85 @@ test("catalog update failure keeps edited fields available for an explicit retry
     if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
     if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
   }
+});
+
+test('two devices refresh shared counts without replacing exact local inputs or old-Yard results', { timeout: 120000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, requests, errors, select, newDevice, configureSession, photoSets }) => {
+    const { page: teammate, device } = await newDevice();
+    const url = `${origin}/sessions/${syncSession}`;
+    const refreshOnFocus = () => first.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    const pick = async page => {
+      await page.goto(url, { waitUntil: 'domcontentloaded' });
+      const search = page.getByTestId('input-session-item-search');
+      await search.fill('SYNC-1');
+      await page.getByTestId(`option-session-item-${syncItem}`).click();
+    };
+    const singles = `input-primary-singles-${syncItem}`;
+    const save = `button-save-line-${syncItem}`;
+    const note = `textarea-entry-note-${syncItem}`;
+    const photo = { id: 'shared-set', sessionId: syncSession, locationId: 'primary', title: 'Shared rack', revision: 'photo-one',
+      compositionMode: 'horizontal', photos: [], pins: [{ id: 'pin-one', x: 50, y: 50, label: 'Stack', quantity: 2, itemId: syncItem }],
+      appliedTotals: [], appliedCountKind: null, createdAt: '2026-10-27', updatedAt: '2026-10-27' };
+    photoSets.push(photo);
+    await Promise.all([pick(first), pick(teammate)]);
+    await first.getByTestId(singles).fill('09');
+    await first.getByTestId(`button-toggle-note-${syncItem}`).click();
+    await first.getByTestId(note).fill('  Rack note\nwith exact spacing  ');
+    await teammate.getByTestId(singles).fill('7');
+    await teammate.getByTestId(save).click();
+    await teammate.getByText('Saved · 140 ft').waitFor();
+    const conflict = first.getByTestId(`count-conflict-${syncItem}`);
+    await conflict.getByText(/Singles: 7/).waitFor({ timeout: 10000 });
+    assert.equal(await first.getByTestId(singles).inputValue(), '09');
+    assert.equal(await first.getByTestId(note).inputValue(), '  Rack note\nwith exact spacing  ');
+    assert.equal(await first.getByTestId(save).isDisabled(), true);
+    await conflict.getByRole('button', { name: 'Keep my inputs for the next save' }).click();
+    await first.getByTestId(save).click();
+    await first.getByText('Saved · 180 ft').waitFor();
+    // A device that reconnects catches up without a navigation or form reset.
+    await device.setOffline(true);
+    await device.setOffline(false);
+    await teammate.evaluate(() => window.dispatchEvent(new Event('online')));
+    await teammate.waitForFunction(id => document.querySelector(`[data-testid="${id}"]`)?.value === '9', singles, { timeout: 10000 });
+    await first.getByTestId('button-review-photo-apply').click();
+    await teammate.getByTestId(singles).fill('11');
+    await teammate.getByTestId(save).click();
+    await teammate.getByText('Saved · 220 ft').waitFor();
+    await refreshOnFocus();
+    await first.getByTestId('photo-apply-inputs').getByText(/11 → 13/).waitFor({ timeout: 10000 });
+    assert.equal(await first.getByTestId('button-apply-pin-totals').isDisabled(), true, 'changed count input invalidates the reviewed apply');
+    const photoTitle = first.getByTestId('input-photo-set-title');
+    await photoTitle.fill('  Unsaved layout  ');
+    await teammate.getByTestId('input-photo-set-title').fill('Saved from teammate');
+    await teammate.getByTestId('button-save-photo-set').click();
+    await teammate.getByTestId('status-photo-pile-success').filter({ hasText: /saved/i }).waitFor();
+    await refreshOnFocus();
+    await first.getByTestId('photo-set-conflict').getByText(/Saved from teammate/).waitFor({ timeout: 10000 });
+    assert.equal(await photoTitle.inputValue(), '  Unsaved layout  ');
+    await first.getByRole('button', { name: 'Use saved photo sets' }).click();
+    await first.waitForFunction(() => document.querySelector('[data-testid="input-photo-set-title"]')?.value === 'Saved from teammate');
+    configureSession({ status: 'completed' });
+    await refreshOnFocus();
+    await first.getByTestId('session-header-status').getByText('Complete', { exact: true }).waitFor({ timeout: 10000 });
+    assert.equal(await first.getByTestId(singles).isDisabled(), true);
+    assert.equal(await photoTitle.isDisabled(), true);
+    const oldReads = requests.filter(x => x.method === 'GET' && x.scope === yardA && x.pathname === `/api/yard/sessions/${syncSession}`).length;
+    let release, reached;
+    const waiting = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { reached = resolve; });
+    await first.route(`**/api/yard/sessions/${syncSession}`, async route => {
+      if (route.request().headers()['x-workspace-id'] !== yardA) return route.fallback();
+      reached();
+      await waiting;
+      await route.fulfill({ json: { title: 'Late old-Yard result' } }).catch(() => {});
+    });
+    await refreshOnFocus();
+    await started;
+    await select(first, yardB);
+    release();
+    await first.getByText('B saved count').waitFor();
+    assert.equal(await first.getByText('Late old-Yard result').count(), 0);
+    assert.ok(oldReads > 1, 'the open session fetched more than its initial result');
+    assert.deepEqual(errors, []);
+  });
 });

@@ -47,9 +47,9 @@ test("barcode cycle counts retain exact shelf quantities and deny inactive or cr
     await new Promise<void>(resolve => server.once("listening", resolve));
     const address = server.address();
     assert.ok(address && typeof address !== "string");
-    const request = async (path: string, method = "GET", body?: unknown, scope: string | null = workspace) => {
+    const request = async (path: string, method = "GET", body?: unknown, scope: string | null = workspace, revision?: string) => {
       const response = await fetch(`http://127.0.0.1:${address.port}/api/yard${path}`, {
-        method, headers: { "content-type": "application/json", ...(scope ? { "x-workspace-id": scope } : {}) },
+        method, headers: { "content-type": "application/json", ...(scope ? { "x-workspace-id": scope } : {}), ...(revision ? { "if-match": JSON.stringify(revision) } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(10000),
       });
@@ -103,11 +103,12 @@ test("barcode cycle counts retain exact shelf quantities and deny inactive or cr
       primarySingles: pieces, primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0,
       overstockLifts: [], damagedSingles: 0, entryNote: "", entryPhotos: [],
     });
-    const save = (location: string, pieces: number, scope: string | null = workspace, item = itemId) =>
-      request(`/sessions/${sessionId}/locations/${location}/items/${item}`, "PUT", payload(pieces), scope);
-    assert.equal((await save(a.body.id, 7)).status, 200);
+    const save = (location: string, pieces: number, scope: string | null = workspace, item = itemId, revision = "absent") =>
+      request(`/sessions/${sessionId}/locations/${location}/items/${item}`, "PUT", payload(pieces), scope, revision);
+    const firstSave = await save(a.body.id, 7);
+    assert.equal(firstSave.status, 200);
     assert.equal((await save(b.body.id, 11)).status, 200);
-    assert.equal((await save(a.body.id, 9)).status, 200);
+    assert.equal((await save(a.body.id, 9, workspace, itemId, firstSave.body.revision)).status, 200);
     assert.equal((await save(a.body.id, 888, otherWorkspace)).status, 404);
     assert.equal((await save(a.body.id, 888, null)).status, 404);
     assert.equal((await save(a.body.id, 888, workspace, foreignItem)).status, 404);
@@ -233,10 +234,10 @@ test("count saves and deletes serialize with completion on the real session row"
     });
     const address = server.address();
     assert.ok(address && typeof address !== "string");
-    const request = async (path: string, method: string, body?: unknown) => {
+    const request = async (path: string, method: string, body?: unknown, revision?: string) => {
       const response = await fetch(`http://127.0.0.1:${address.port}/api${path}`, {
         method,
-        headers: { "content-type": "application/json", "x-workspace-id": workspaceId },
+        headers: { "content-type": "application/json", "x-workspace-id": workspaceId, ...(revision ? { "if-match": JSON.stringify(revision) } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(10000),
       });
@@ -279,6 +280,8 @@ test("count saves and deletes serialize with completion on the real session row"
               `INSERT INTO ${lineTable} (${keyColumn}, item_id, primary_singles, entry_note, unit_length_snapshot)
                VALUES ($1, $2, 3, 'Before race', 16)`, [key, itemId],
             );
+            const current = await request(`/yard/sessions/${sessionId}`, "GET");
+            const revision = current.body.lines[0].revision;
             const before = await pool.query(`SELECT * FROM ${lineTable} WHERE ${keyColumn} = $1`, [key]);
             const firstLocked = deferredSignal();
             const secondAttempted = deferredSignal();
@@ -328,7 +331,7 @@ test("count saves and deletes serialize with completion on the real session row"
               entryNote: "After race", entryPhotos: [],
             };
             const complete = () => request(path, "PATCH", { title: "Race count", status: "completed" });
-            const mutate = () => request(linePath, method, method === "PUT" ? saveBody : undefined);
+            const mutate = () => request(linePath, method, method === "PUT" ? saveBody : undefined, revision);
             const pending: ReturnType<typeof request>[] = [];
             try {
               pending.push(completionFirst ? complete() : mutate());
@@ -428,13 +431,14 @@ test("manual photo sets respect session and location boundaries and apply only r
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     const port = address.port;
-    const request = async (path: string, method: string, body?: unknown, userId = ownerId) => {
+    const request = async (path: string, method: string, body?: unknown, userId = ownerId, revision?: string) => {
       const response = await fetch(`http://127.0.0.1:${port}/api${path}`, {
         method,
         headers: {
           "content-type": "application/json",
           "x-workspace-id": workspaceId,
           "x-test-user": userId,
+          ...(revision ? { "if-match": JSON.stringify(revision) } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(10000),
@@ -487,12 +491,24 @@ test("manual photo sets respect session and location boundaries and apply only r
       404,
       "a location from another session cannot be attached",
     );
-    const update = (quantity: number, pins = [{
+    let photoRevision = created.body.revision as string;
+    const update = async (quantity: number, pins = [{
       id: "manual-pin-1", x: 42.5, y: 63, label: "Upper row", quantity, itemId,
-    }]) => request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, pins });
+    }]) => {
+      const saved = await request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, pins }, ownerId, photoRevision);
+      if (saved.status === 200) photoRevision = saved.body.revision;
+      return saved;
+    };
     assert.equal((await update(7)).status, 200);
     const applyPath = `/yard/photo-sets/${photoSetId}/apply`;
-    assert.equal((await request(applyPath, "POST", {})).status, 200);
+    const apply = async () => {
+      const latest = await request(`/yard/sessions/${sessionId}`, "GET");
+      const line = latest.body.lines[0];
+      const result = await request(applyPath, "POST", { lines: [{ itemId, revision: line.revision, unitLength: 16 }] }, ownerId, photoRevision);
+      if (result.status === 200) photoRevision = result.body.photoSet.revision;
+      return result;
+    };
+    assert.equal((await apply()).status, 200);
     let [line] = (await pool.query(
       `SELECT primary_singles, primary_bundle_count, overstock_singles, damaged_singles, unit_length_snapshot
        FROM yard_count_location_lines WHERE location_id = $1 AND item_id = $2`,
@@ -505,9 +521,9 @@ test("manual photo sets respect session and location boundaries and apply only r
       damaged_singles: 3,
       unit_length_snapshot: 16,
     });
-    assert.equal((await request(applyPath, "POST", {})).status, 200, "re-applying identical pins does not double count");
+    assert.equal((await apply()).status, 200, "re-applying identical pins does not double count");
     await update(9);
-    assert.equal((await request(applyPath, "POST", {})).status, 200);
+    assert.equal((await apply()).status, 200);
     [line] = (await pool.query(
       `SELECT primary_singles, primary_bundle_count, overstock_singles, damaged_singles
        FROM yard_count_location_lines WHERE location_id = $1 AND item_id = $2`,
@@ -520,8 +536,8 @@ test("manual photo sets respect session and location boundaries and apply only r
       damaged_singles: 3,
     });
     assert.equal((await update(9, [])).status, 200);
-    assert.equal((await request(applyPath, "POST", {})).status, 200, "clearing pins reverses only their prior contribution");
-    assert.equal((await request(`/yard/photo-sets/${photoSetId}`, "DELETE")).status, 204);
+    assert.equal((await apply()).status, 200, "clearing pins reverses only their prior contribution");
+    assert.equal((await request(`/yard/photo-sets/${photoSetId}`, "DELETE", undefined, ownerId, photoRevision)).status, 204);
 
     const completedSet = await request(`/yard/sessions/${completedSessionId}/photo-sets`, "POST", {
       ...setBody,
@@ -658,7 +674,7 @@ test("item deletion and primary/location saves preserve history in both lock ord
             const request = async (save: boolean) => {
               const response = await fetch(`${baseUrl}${save ? savePath : `/yard/items/${itemId}`}`, {
                 method: save ? "PUT" : "DELETE",
-                headers: { "content-type": "application/json" },
+                headers: { "content-type": "application/json", ...(save ? { "if-match": '"absent"' } : {}) },
                 ...(save ? { body: JSON.stringify({
                   primarySingles: 7,
                   primaryBundleCount: 0,
@@ -1365,12 +1381,14 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       method = "GET",
       body?: unknown,
       expectedStatus = 200,
+      revision?: string,
     ): Promise<T> => {
       const response = await fetch(`${baseUrl}${path}`, {
         method,
         headers: {
           "content-type": "application/json",
           ...(workspaceId ? { "x-workspace-id": workspaceId } : {}),
+          ...(revision ? { "if-match": JSON.stringify(revision) } : {}),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
@@ -1524,6 +1542,7 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
     };
     const primary = await requestJson<{
       locations: Array<{ id: string | null; name: string; kind: string; position: number }>;
+      lines: Array<{ locationId: string; itemId: string; revision: string }>;
     }>(`/yard/sessions/${session.id}`);
     const locationByName = new Map(primary.locations.map((location) => [location.name, location]));
 
@@ -1544,7 +1563,7 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       }>(
         `/yard/sessions/${session.id}/locations/${location.id}/items/${item.id}`,
         "PUT",
-        area.count,
+        area.count, 200, primary.lines.find(line => line.locationId === location.id && line.itemId === item.id)?.revision ?? "absent",
       );
       assert.equal(saved.locationId, location.id);
       assert.equal(saved.locationName, area.name);
@@ -1693,5 +1712,102 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
         server.close((error) => error ? reject(error) : resolve());
       });
     }
+  }
+});
+
+test("two Yard members can save independently but cannot overwrite an unreviewed count or photo set", { timeout: 60000 }, async () => {
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+  const workspace = randomUUID(), owner = `counter-${randomUUID()}`, member = `counter-${randomUUID()}`;
+  const item = randomUUID(), otherItem = randomUUID(), privateSession = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const userId = req.get("x-test-user");
+    const auth = Object.assign(() => ({ userId, tokenType: "session_token" }), { [Symbol.for("@clerk/express.auth")]: true });
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => { server.once("listening", resolve); server.once("error", reject); });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const request = async (actor: string, path: string, method = "GET", body?: unknown, expected?: string, scope: string = workspace) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard${path}`, {
+        method, signal: AbortSignal.timeout(10000), headers: { "content-type": "application/json", "x-test-user": actor,
+          "x-workspace-id": scope, "x-count-scope": "selected", ...(expected === undefined ? {} : { "if-match": JSON.stringify(expected) }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) : null };
+    };
+    const count = (primarySingles: number) => ({ primarySingles, primaryBundleCount: 0, primaryBundleSize: 5,
+      overstockSingles: 0, overstockLifts: [], damagedSingles: 0, entryNote: "Exact values", entryPhotos: [] });
+    await pool.query("INSERT INTO yard_workspaces (id,name) VALUES ($1,'Shared count fixture')", [workspace]);
+    await pool.query("INSERT INTO yard_workspace_members (workspace_id,user_id,role) VALUES ($1,$2,'owner'),($1,$3,'member')", [workspace, owner, member]);
+    await pool.query("INSERT INTO yard_items (id,user_id,workspace_id,vendor,sku,description,unit_length) VALUES ($1,$3,$4,'Fixture',$1::uuid::text,'Pipe',20),($2,$3,$4,'Fixture',$2::uuid::text,'Pipe',20)", [item, otherItem, owner, workspace]);
+    await pool.query("INSERT INTO yard_count_sessions (id,user_id,title,count_date) VALUES ($1,$2,'Private','2026-11-19')", [privateSession, owner]);
+    assert.notEqual((await request(member, `/sessions/${privateSession}`, "GET", undefined, undefined, "")).status, 200);
+    for (const located of [false, true]) {
+      const session = randomUUID(), locationId = located ? randomUUID() : null;
+      const path = `/sessions/${session}`;
+      const line = (id: string) => `${path}${locationId ? `/locations/${locationId}` : ""}/items/${id}`;
+      await pool.query("INSERT INTO yard_count_sessions (id,user_id,workspace_id,title,count_date) VALUES ($1,$2,$3,'Shared count','2026-11-19')", [session, owner, workspace]);
+      if (locationId) {
+        await pool.query("INSERT INTO yard_count_locations (id,session_id,name,kind,position) VALUES ($1,$2,'Primary','primary',0)", [locationId, session]);
+        await pool.query("INSERT INTO yard_count_location_lines (location_id,item_id) VALUES ($1,$2)", [locationId, item]);
+      }
+      const snapshot = await request(owner, path);
+      const initial = snapshot.body.lines[0]?.revision ?? "absent";
+      const race = await Promise.all([
+        request(owner, line(item), "PUT", count(7), initial),
+        request(member, line(item), "PUT", count(8), initial),
+        request(member, line(otherItem), "PUT", count(2), "absent"),
+      ]);
+      assert.deepEqual(race.slice(0, 2).map(result => result.status).sort(), [200, 409]);
+      assert.equal(race[2].status, 200);
+      const winning = race.find(result => result.status === 200)!.body;
+      assert.equal((await request(member, line(item), "DELETE", undefined, initial)).status, 409);
+      assert.equal((await request(member, line(item), "PUT", count(99))).status, 409, "versionless clients cannot bypass shared protection");
+      const edit = await request(owner, line(item), "PUT", count(10), winning.revision);
+      assert.equal(edit.status, 200);
+      assert.equal(edit.body.totalLinearFeet, 200);
+      assert.equal((await request(owner, line(item), "PUT", count(10), edit.body.revision)).status, 200);
+      const photo = { locationId, title: "Rack", compositionMode: "horizontal", photos: [], pins: [] };
+      const created = await request(owner, `${path}/photo-sets`, "POST", photo);
+      const photoPath = `/photo-sets/${created.body.id}`;
+      const pinned = { ...photo, pins: [{ id: "pin", itemId: item, x: 50, y: 50, label: "Stack", quantity: 3 }] };
+      const pinRace = await Promise.all([request(owner, photoPath, "PUT", pinned, created.body.revision), request(member, photoPath, "PUT", pinned, created.body.revision)]);
+      assert.deepEqual(pinRace.map(result => result.status).sort(), [200, 409]);
+      assert.equal((await request(member, photoPath, "DELETE", undefined, created.body.revision)).status, 409);
+      const savedSet = (await request(member, `${path}/photo-sets`)).body[0];
+      const savedLine = (await request(member, path)).body.lines.find((row: { itemId: string }) => row.itemId === item);
+      const review = (revision: string) => ({ lines: [{ itemId: item, revision, unitLength: 20 }] });
+      const teammate = await request(member, line(item), "PUT", count(12), savedLine.revision);
+      assert.equal(teammate.status, 200);
+      assert.equal((await request(owner, `${photoPath}/apply`, "POST", review(savedLine.revision), savedSet.revision)).status, 409);
+      const applyRace = await Promise.all([owner, member].map(actor => request(actor, `${photoPath}/apply`, "POST", review(teammate.body.revision), savedSet.revision)));
+      assert.deepEqual(applyRace.map(result => result.status).sort(), [200, 409]);
+      const saved = (await request(owner, path)).body.lines;
+      assert.equal(saved.reduce((total: number, row: { totalPieces: number }) => total + row.totalPieces, 0), 17);
+      assert.equal(saved.reduce((total: number, row: { totalLinearFeet: number }) => total + row.totalLinearFeet, 0), 340);
+      assert.equal((await request(member, path, "GET", undefined, undefined, randomUUID())).status, 404);
+      const finalLine = saved.find((row: { itemId: string }) => row.itemId === item);
+      await pool.query("DELETE FROM yard_workspace_members WHERE workspace_id=$1 AND user_id=$2", [workspace, member]);
+      assert.equal((await request(member, path)).status, 404);
+      assert.equal((await request(member, line(item), "DELETE", undefined, finalLine.revision)).status, 404);
+      assert.equal((await request(owner, path, "PATCH", { title: "Shared count", status: "completed" })).status, 200);
+      assert.equal((await request(owner, line(item), "PUT", count(99), finalLine.revision)).status, 409);
+      assert.equal((await request(owner, `${photoPath}/apply`, "POST", review(finalLine.revision), savedSet.revision)).status, 409);
+      assert.equal((await request(owner, path)).body.status, "completed");
+      await pool.query("INSERT INTO yard_workspace_members (workspace_id,user_id) VALUES ($1,$2)", [workspace, member]);
+    }
+  } finally {
+    await pool.query("DELETE FROM yard_count_sessions WHERE id=$1", [privateSession]);
+    await pool.query("DELETE FROM yard_workspaces WHERE id=$1", [workspace]);
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

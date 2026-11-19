@@ -459,6 +459,8 @@ export type CountLine = CountLineInput & ({
      */
   unitLengthSnapshot: number | null;
   updatedAt: string;
+  /** Opaque saved-row revision */
+  revision?: string;
 });
 
 export type CountPhotoSetCompositionMode = typeof CountPhotoSetCompositionMode[keyof typeof CountPhotoSetCompositionMode];
@@ -573,6 +575,20 @@ export interface CountPhotoSet {
   appliedCountKind: CountPhotoSetAppliedCountKind;
   createdAt: string;
   updatedAt: string;
+  /** Opaque saved-row revision */
+  revision?: string;
+}
+
+export type CountPhotoReviewLinesItem = {
+  itemId: string;
+  /** @maxLength 80 */
+  revision: string;
+  unitLength: number;
+};
+
+export interface CountPhotoReview {
+  /** @maxItems 600 */
+  lines: CountPhotoReviewLinesItem[];
 }
 
 export type CountPhotoSetInputCompositionMode = typeof CountPhotoSetInputCompositionMode[keyof typeof CountPhotoSetInputCompositionMode];
@@ -943,6 +959,11 @@ export interface YardWorkspacePrivateCopy {
  * Target account ID, honored only for a verified administrator
  */
 export type TargetUserIdQueryParameter = string;
+
+/**
+ * Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.
+ */
+export type CountRevisionParameter = string;
 
 /**
  * Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.

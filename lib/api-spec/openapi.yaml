@@ -655,6 +655,7 @@ paths:
       tags: [pipeyard]
       summary: Save a catalog item's count in a session
       parameters:
+        - $ref: "#/components/parameters/CountRevision"
         - name: sessionId
           in: path
           required: true
@@ -687,6 +688,7 @@ paths:
       tags: [pipeyard]
       summary: Delete a catalog item's count line
       parameters:
+        - $ref: "#/components/parameters/CountRevision"
         - name: sessionId
           in: path
           required: true
@@ -712,6 +714,7 @@ paths:
       tags: [pipeyard]
       summary: Save a catalog item's count at one session location
       parameters:
+        - $ref: "#/components/parameters/CountRevision"
         - name: sessionId
           in: path
           required: true
@@ -744,6 +747,7 @@ paths:
       tags: [pipeyard]
       summary: Delete a catalog item's count line at one session location
       parameters:
+        - $ref: "#/components/parameters/CountRevision"
         - name: sessionId
           in: path
           required: true
@@ -812,6 +816,8 @@ paths:
       operationId: updateCountPhotoSet
       tags: [pipeyard]
       summary: Save photo order, composition, and manual pins
+      parameters:
+        - $ref: "#/components/parameters/CountRevision"
       requestBody:
         required: true
         content:
@@ -831,6 +837,8 @@ paths:
       operationId: deleteCountPhotoSet
       tags: [pipeyard]
       summary: Delete a photo set
+      parameters:
+        - $ref: "#/components/parameters/CountRevision"
       responses:
         "204":
           description: Photo set deleted
@@ -849,6 +857,12 @@ paths:
       operationId: applyCountPhotoSet
       tags: [pipeyard]
       summary: Apply reviewed pin totals to primary singles
+      parameters:
+        - $ref: "#/components/parameters/CountRevision"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CountPhotoReview" }
       responses:
         "200":
           description: Updated photo set and applied item totals
@@ -1212,6 +1226,12 @@ components:
       description: Target account ID, honored only for a verified administrator
       schema:
         type: string
+    CountRevision:
+      name: If-Match
+      in: header
+      required: false
+      description: Required in shared Yards. Send the quoted saved revision, or "absent" for a line that did not exist.
+      schema: { type: string }
     WorkspaceId:
       name: X-Workspace-Id
       in: header
@@ -1496,6 +1516,7 @@ components:
             totalLinearFeet: { type: integer }
             unitLengthSnapshot: { type: [integer, "null"], minimum: 0 }
             updatedAt: { type: string, format: date-time }
+            revision: { type: string, description: Opaque saved-row revision }
     CountPhotoSet:
       type: object
       required: [id, sessionId, locationId, title, compositionMode, photos, pins, appliedTotals, appliedCountKind, createdAt, updatedAt]
@@ -1519,6 +1540,21 @@ components:
         appliedCountKind: { type: ["string", "null"], enum: [primarySingles, overstockSingles, damagedSingles, null] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        revision: { type: string, description: Opaque saved-row revision }
+    CountPhotoReview:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          maxItems: 600
+          items:
+            type: object
+            required: [itemId, revision, unitLength]
+            properties:
+              itemId: { type: string, format: uuid }
+              revision: { type: string, maxLength: 80 }
+              unitLength: { type: integer }
     CountPhotoSetInput:
       type: object
       additionalProperties: false

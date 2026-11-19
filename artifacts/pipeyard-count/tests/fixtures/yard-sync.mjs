@@ -13,7 +13,7 @@ export const yardB = '22222222-2222-4222-8222-222222222222';
 export const itemId = 'sync-item';
 export const sessionId = 'sync-session';
 
-export async function yardSyncFixture(run) {
+export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const clerk = `${root}tests/fixtures/mobile-clerk.tsx`;
   const cacheDir = await mkdtemp(path.join(tmpdir(), 'yard-sync-'));
@@ -22,6 +22,7 @@ export async function yardSyncFixture(run) {
   let vite, browser;
   const requests = [], errors = [];
   const photoSets = [];
+  let revision = 0;
   let uploadedPhotoCount = 0;
   let personalSettings = { defaultCountMethod: null };
   let shouldFailNextPersonalSettingsSave = false;
@@ -52,11 +53,11 @@ export async function yardSyncFixture(run) {
       ['/repl/tools/bin/chromium', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => existsSync(p)),
       args: ['--no-sandbox', '--disable-dev-shm-usage'] });
     const context = await browser.newContext();
-    await context.route('**/api/**', async route => {
+    const handleApi = async route => {
       const request = route.request(), pathname = new URL(request.url()).pathname;
       const scope = request.headers()['x-workspace-id'] ?? null;
       const method = request.method();
-      const entry = { pathname, scope, method, data: request.postDataJSON() };
+      const entry = { pathname, scope, method, data: request.postDataJSON(), baseline: request.headers()['if-match'] };
       requests.push(entry);
       let json;
       if (method !== 'GET') {
@@ -88,14 +89,23 @@ export async function yardSyncFixture(run) {
           json = session;
         } else if (pathname === '/api/yard/items') json = { ...item, ...entry.data };
         else if (pathname === `/api/yard/sessions/${sessionId}/locations/primary/items/${itemId}`) {
-          json = { ...entry.data, id: 'saved-line', itemId, locationId: 'primary',
+          const saved = session.lines.find(line => line.locationId === 'primary' && line.itemId === itemId);
+          if (entry.baseline !== JSON.stringify(saved?.revision ?? saved?.updatedAt ?? 'absent')) {
+            return route.fulfill({ status: 409, json: { code: 'count_conflict', error: 'Saved values changed' } });
+          }
+          if (method === 'DELETE') {
+            session.lines = session.lines.filter(line => line !== saved);
+            return route.fulfill({ status: 204, body: '' });
+          }
+          json = { ...entry.data, id: 'saved-line', itemId, locationId: 'primary', revision: String(++revision),
             totalPieces: entry.data.primarySingles, totalLinearFeet: entry.data.primarySingles * 20 };
-          session.lines = [json];
+          session.lines = [...session.lines.filter(line => line !== saved), json];
         } else if (method === 'POST' && pathname === `/api/yard/sessions/${session.id}/photo-sets`) {
           json = {
             id: `photo-set-${photoSets.length + 1}`,
             sessionId: session.id,
             ...entry.data,
+            revision: String(++revision),
             appliedTotals: [],
             appliedCountKind: null,
             createdAt: '2026-10-27T00:00:00.000Z',
@@ -106,7 +116,7 @@ export async function yardSyncFixture(run) {
           const id = pathname.split('/').at(-1);
           const photoSet = photoSets.find(set => set.id === id);
           if (!photoSet) return route.fulfill({ status: 404, json: { error: 'Photo set not found' } });
-          Object.assign(photoSet, entry.data, { updatedAt: '2026-10-27T00:01:00.000Z' });
+          Object.assign(photoSet, entry.data, { updatedAt: '2026-10-27T00:01:00.000Z', revision: String(++revision) });
           json = photoSet;
         } else if (method === 'POST' && pathname.startsWith('/api/yard/photo-sets/') && pathname.endsWith('/apply')) {
           const id = pathname.split('/').at(-2);
@@ -130,6 +140,7 @@ export async function yardSyncFixture(run) {
               entryNote: line?.entryNote ?? '',
               entryPhotos: line?.entryPhotos ?? [],
               unitLengthSnapshot: line?.unitLengthSnapshot ?? 20,
+              revision: String(++revision),
               totalPieces: primarySingles + (line?.primaryBundleCount ?? 0) * (line?.primaryBundleSize ?? 5)
                 + (line?.overstockSingles ?? 0) + (line?.damagedSingles ?? 0),
               totalLinearFeet: primarySingles * 20,
@@ -171,9 +182,22 @@ export async function yardSyncFixture(run) {
         return route.fulfill({ status: 500, json: { error: 'Unexpected read' } });
       }
       await route.fulfill({ json });
-    });
-    const first = await context.newPage(), second = await context.newPage();
-    for (const page of [first, second]) {
+    };
+    await context.route('**/api/**', handleApi);
+    const newDevice = async () => {
+      const device = await browser.newContext();
+      await device.addInitScript(id => {
+        localStorage.setItem('layout.signedIn', 'yes');
+        if (!localStorage.getItem('pipeyard.activeWorkspaceId')) localStorage.setItem('pipeyard.activeWorkspaceId', id);
+      }, yardA);
+      await device.route('**/api/**', handleApi);
+      const page = await device.newPage();
+      page.on('pageerror', error => errors.push(error.stack || error.message));
+      return { device, page };
+    };
+    const first = await context.newPage();
+    const second = withSecondTab ? await context.newPage() : undefined;
+    for (const page of second ? [first, second] : [first]) {
       page.setDefaultTimeout(15000);
       page.setDefaultNavigationTimeout(45000);
       page.on('pageerror', error => errors.push(error.stack || error.message));
@@ -184,14 +208,14 @@ export async function yardSyncFixture(run) {
       localStorage.setItem('pipeyard.activeWorkspaceId', id);
     }, yardA);
     await first.goto(`${origin}/sessions`, { waitUntil: 'domcontentloaded' });
-    await second.goto(`${origin}/sessions`, { waitUntil: 'domcontentloaded' });
+    await second?.goto(`${origin}/sessions`, { waitUntil: 'domcontentloaded' });
     await first.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
-    await second.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
+    await second?.getByTestId('button-yard-menu').filter({ hasText: 'A workspace exact' }).waitFor();
     const select = async (page, id) => {
       await page.getByTestId('button-yard-menu').click();
       await page.getByTestId(`yard-choice-${id ?? 'personal'}`).click();
     };
-    await run({ first, second, origin, select, requests, errors, context, failNextPersonalSettingsSave,
+    await run({ first, second, origin, select, requests, errors, context, newDevice, failNextPersonalSettingsSave,
       photoSets, configureSession: patch => Object.assign(session, patch) });
   } catch (error) {
     console.error('Yard synchronization fixture failure:', error, 'Browser errors:', errors);

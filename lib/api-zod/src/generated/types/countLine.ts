@@ -22,4 +22,6 @@ export type CountLine = CountLineInput & ({
      */
   unitLengthSnapshot: number | null;
   updatedAt: Date;
+  /** Opaque saved-row revision */
+  revision?: string;
 });
