@@ -52,6 +52,53 @@ try {
     );
   }
 
+  test('catalog cards show exact bundle footage independently from vendor lifts', () => {
+    for (const [unitLength, footage] of [[10, 50], [16, 80], [20, 100]]) {
+      const html = renderCard({ bundleSize: 5, unitLength });
+      assert.match(html, /data-testid="bundle-size-test-item">5 sticks</);
+      assert.match(html, new RegExp(`data-testid="bundle-feet-test-item">${footage} ft<`));
+      assert.match(html, /Vendor lift sizes.*>140</);
+    }
+    for (const bundleSize of [undefined, null]) {
+      const html = renderCard({ bundleSize });
+      assert.match(html, /data-testid="bundle-size-test-item">Not set</);
+      assert.doesNotMatch(html, /Feet per bundle|bundle-feet-test-item/);
+    }
+  });
+
+  test('EMT tape reference names exactly the recognized sizes without inferring a bundle', () => {
+    for (const [code, size, color] of [
+      ['12', '½', 'Black'], ['34', '¾', 'Red'], ['1', '1', 'Blue'],
+      ['114', '1¼', 'Red'], ['112', '1½', 'Black'], ['2', '2', 'Blue'],
+      ['212', '2½', 'Black'], ['3', '3', 'Blue'], ['312', '3½', 'Black'], ['4', '4', 'Blue'],
+    ]) {
+      for (const item of [{ sku: `EMT${code}`, description: 'EMT conduit' }, { sku: 'CUSTOM', description: `${size}″ EMT conduit` }]) {
+        const html = renderCard({ ...item, bundleSize: null });
+        assert.match(html, new RegExp(`data-testid="emt-tape-test-item">${color}<`));
+        assert.match(html, /data-testid="bundle-size-test-item">Not set</);
+        assert.doesNotMatch(html, /bundle-feet-test-item/);
+      }
+    }
+    for (const [sku, description, color] of [
+      ['EMT34RED', '3/4" EMT RED', 'Red'], ['EMT1BLUE', '1" EMT BLUE', 'Blue'],
+      ['CUSTOM', '1-1/4-inch electrical metallic tubing', 'Red'],
+      ['CUSTOM', '2 1/2 in. EMT conduit', 'Black'], ['CUSTOM', 'EMT conduit, 1.25 inches', 'Red'],
+    ]) {
+      assert.match(renderCard({ sku, description }), new RegExp(`data-testid="emt-tape-test-item">${color}<`));
+    }
+    for (const [sku, description] of [
+      ['PVC12', '1/2" PVC conduit'], ['EMT12', '1/2" rigid conduit'], ['EMT12', '1/2" EMT coupling'],
+      ['CUSTOM', '1/2" EMT conduit clamp'], ['EMT1-ELBOW', '1" EMT'], ['CUSTOM', 'EMT conduit'],
+      ['EMT20', 'EMT conduit'], ['CUSTOM', '5/8" EMT conduit'], ['CUSTOM', '11/2" EMT conduit'],
+      ['CUSTOM', '12" EMT conduit'], ['CUSTOM', '1/2" or 3/4" EMT conduit'],
+      ['CUSTOM', '1–2" EMT conduit'], ['CUSTOM', '1 to 2" EMT conduit'], ['EMT1', '4" EMT conduit'],
+      ['CUSTOM', '1/2 & 3/4" EMT conduit'], ['CUSTOM', '1/2, 3/4" EMT conduit'],
+      ['CUSTOM', '2" EMT conduit body'], ['CUSTOM', '2" EMT expansion joint'],
+    ]) {
+      assert.doesNotMatch(renderCard({ sku, description }), /EMT tape color/, description);
+    }
+  });
+
   test('10-foot preset renders its supplier reference and lift conversion', () => {
     const html = renderCard({
       id: 'rigid-10',

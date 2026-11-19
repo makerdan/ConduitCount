@@ -1,4 +1,5 @@
 import { ApiError, type CatalogItemInput } from '@workspace/api-client-react';
+import { bundleSizeError } from './catalog-bundles';
 
 const fieldCorrections = {
   vendor: 'Enter a vendor name up to 20 characters.',
@@ -6,6 +7,7 @@ const fieldCorrections = {
   description: 'Enter a description up to 1,000 characters.',
   expandedDescription: 'Shorten the expanded description to 2,000 characters or fewer.',
   unitLength: 'Choose a stock length of 10, 16, or 20 feet.',
+  bundleSize: bundleSizeError,
   liftSizes: 'Use whole numbers from 1 to 10,000 for vendor lift sizes.',
   idNotes: 'Shorten ID Notes to 5,000 characters or fewer.',
   images: 'Keep up to 12 item photos. Remove and re-add any photo that cannot be saved.',

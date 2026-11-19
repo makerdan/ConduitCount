@@ -559,6 +559,8 @@ export const ListYardItemsHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
+export const listYardItemsResponseBundleSizeMax = 2147483647;
+
 
 
 
@@ -569,6 +571,7 @@ export const ListYardItemsResponseItem = zod.object({
   "description": zod.string(),
   "expandedDescription": zod.string().nullish(),
   "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
+  "bundleSize": zod.number().int().min(1).max(listYardItemsResponseBundleSizeMax).nullish().describe('Sticks per taped bundle when known'),
   "liftSizes": zod.array(zod.number().int().min(1)),
   "idNotes": zod.string().nullable(),
   "images": zod.array(zod.string()),
@@ -597,6 +600,8 @@ export const createYardItemBodyDescriptionMax = 1000;
 
 export const createYardItemBodyExpandedDescriptionMax = 2000;
 
+export const createYardItemBodyBundleSizeMax = 2147483647;
+
 export const createYardItemBodyLiftSizesItemMax = 10000;
 
 export const createYardItemBodyIdNotesMax = 5000;
@@ -613,10 +618,13 @@ export const CreateYardItemBody = zod.object({
   "description": zod.string().min(1).max(createYardItemBodyDescriptionMax),
   "expandedDescription": zod.string().max(createYardItemBodyExpandedDescriptionMax).nullish(),
   "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
+  "bundleSize": zod.number().int().min(1).max(createYardItemBodyBundleSizeMax).nullish().describe('Sticks per taped bundle. Null clears the value; omission preserves it on edit.'),
   "liftSizes": zod.array(zod.number().int().min(1).max(createYardItemBodyLiftSizesItemMax)),
   "idNotes": zod.string().max(createYardItemBodyIdNotesMax).nullish(),
   "images": zod.array(zod.string().max(createYardItemBodyImagesItemMax)).max(createYardItemBodyImagesMax)
 })
+
+export const createYardItemResponseBundleSizeMax = 2147483647;
 
 
 
@@ -628,6 +636,7 @@ export const CreateYardItemResponse = zod.object({
   "description": zod.string(),
   "expandedDescription": zod.string().nullish(),
   "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
+  "bundleSize": zod.number().int().min(1).max(createYardItemResponseBundleSizeMax).nullish().describe('Sticks per taped bundle when known'),
   "liftSizes": zod.array(zod.number().int().min(1)),
   "idNotes": zod.string().nullable(),
   "images": zod.array(zod.string()),
@@ -758,6 +767,8 @@ export const updateYardItemForAccountBodyDescriptionMax = 1000;
 
 export const updateYardItemForAccountBodyExpandedDescriptionMax = 2000;
 
+export const updateYardItemForAccountBodyBundleSizeMax = 2147483647;
+
 export const updateYardItemForAccountBodyLiftSizesItemMax = 10000;
 
 export const updateYardItemForAccountBodyIdNotesMax = 5000;
@@ -774,10 +785,13 @@ export const UpdateYardItemForAccountBody = zod.object({
   "description": zod.string().min(1).max(updateYardItemForAccountBodyDescriptionMax),
   "expandedDescription": zod.string().max(updateYardItemForAccountBodyExpandedDescriptionMax).nullish(),
   "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
+  "bundleSize": zod.number().int().min(1).max(updateYardItemForAccountBodyBundleSizeMax).nullish().describe('Sticks per taped bundle. Null clears the value; omission preserves it on edit.'),
   "liftSizes": zod.array(zod.number().int().min(1).max(updateYardItemForAccountBodyLiftSizesItemMax)),
   "idNotes": zod.string().max(updateYardItemForAccountBodyIdNotesMax).nullish(),
   "images": zod.array(zod.string().max(updateYardItemForAccountBodyImagesItemMax)).max(updateYardItemForAccountBodyImagesMax)
 })
+
+export const updateYardItemForAccountResponseBundleSizeMax = 2147483647;
 
 
 
@@ -789,6 +803,7 @@ export const UpdateYardItemForAccountResponse = zod.object({
   "description": zod.string(),
   "expandedDescription": zod.string().nullish(),
   "unitLength": zod.union([zod.literal(10),zod.literal(16),zod.literal(20)]),
+  "bundleSize": zod.number().int().min(1).max(updateYardItemForAccountResponseBundleSizeMax).nullish().describe('Sticks per taped bundle when known'),
   "liftSizes": zod.array(zod.number().int().min(1)),
   "idNotes": zod.string().nullable(),
   "images": zod.array(zod.string()),

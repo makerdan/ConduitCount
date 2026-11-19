@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { ChevronDown, Package, Trash2 } from 'lucide-react';
 import type { CatalogItem } from '@workspace/api-client-react';
+import { CatalogBundleDetails } from './catalog-bundle-details';
 
 type CatalogItemCardProps = {
   item: CatalogItem;
@@ -125,6 +126,7 @@ export function CatalogItemCard({
               <span className="mt-1 inline-block font-semibold">Schedule {schedule}</span>
             </div>
           )}
+          <CatalogBundleDetails item={item}/>
           {item.liftSizes.length > 0 && (
             <div
               className="col-span-2 rounded-md bg-[#f1f3eb] p-2"

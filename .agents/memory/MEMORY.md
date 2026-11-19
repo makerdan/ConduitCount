@@ -24,3 +24,4 @@
 - [Shared count review boundaries](shared-count-review-boundaries.md) — pin reviews bind both the set and destination lines; live Yard reads must not alter account/history semantics.
 - [Photo capture handoff](photo-capture-handoff.md) — upload success alone does not make a photo set ready for a teammate.
 - [Photo cleanup claims](photo-cleanup-claims.md) — revoke attachability durably before deleting bytes; attachment writers must share the claim's lock.
+- [Catalog uniqueness follows Yards](catalog-yard-uniqueness.md) — a private-to-shared copy must reuse vendor/SKU without colliding with its source.

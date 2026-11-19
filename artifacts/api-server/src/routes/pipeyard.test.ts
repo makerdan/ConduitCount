@@ -253,6 +253,89 @@ test("catalog PATCH reports safe field names and leaves the row unchanged on rej
   }
 });
 
+test("catalog bundle size survives legacy edits and private-to-shared copies and can be cleared", { timeout: 30000 }, async () => {
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+  const userId = `catalog-bundle-${randomUUID()}`;
+  const workspaceId = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(() => ({ userId, tokenType: "session_token" }), { [Symbol.for("@clerk/express.auth")]: true });
+    Object.assign(req, { auth, log: { error: () => {} } });
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    await pool.query("INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Bundle copy fixture')", [workspaceId]);
+    await pool.query("INSERT INTO yard_workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')", [workspaceId, userId]);
+    const send = async (path: string, method = "GET", data?: unknown, shared = false) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard${path}`, {
+        method, headers: { "content-type": "application/json", ...(shared && { "x-workspace-id": workspaceId }) },
+        body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(5000),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const input = { ...listSuppliedCatalog().find(item => item.sku === "EMT12")!, images: [] };
+    for (const bundleSize of [0, -1, 1.5, 2_147_483_648, "5", true]) {
+      assert.equal((await send("/items", "POST", { ...input, bundleSize })).status, 400);
+    }
+    const created = await send("/items", "POST", { ...input, bundleSize: 5 });
+    assert.equal(created.status, 201);
+    const saved = CreateYardItemResponse.parse(created.body);
+    assert.equal(saved.bundleSize, 5);
+    const read = async (shared = false) => {
+      const result = await send("/items", "GET", undefined, shared);
+      assert.equal(result.status, 200);
+      return ListYardItemsResponse.parse(result.body);
+    };
+    assert.deepEqual(await read(), [saved]);
+    const edited = await send(`/items/${saved.id}`, "PATCH", { ...input, unitLength: 16 });
+    assert.equal(edited.status, 200);
+    const editedItem = UpdateYardItemForAccountResponse.parse(edited.body);
+    assert.equal(editedItem.bundleSize, 5);
+    for (const bundleSize of [0, -1, 1.5, 2_147_483_648, "5", true]) {
+      const rejected = await send(`/items/${saved.id}`, "PATCH", { ...input, bundleSize });
+      assert.deepEqual(rejected, { status: 400, body: { error: "Invalid catalog item fields", invalidFields: ["bundleSize"] } });
+    }
+    assert.deepEqual(await read(), [editedItem]);
+    const blank = await send("/items", "POST", { ...input, sku: "BUNDLE-UNSET" });
+    assert.equal(blank.status, 201);
+    assert.equal(CreateYardItemResponse.parse(blank.body).bundleSize, null);
+    const copy = await send(`/workspaces/${workspaceId}/private-copy`, "POST");
+    assert.equal(copy.status, 200, JSON.stringify(copy.body));
+    const copied = (await read(true)).find(item => item.sku === input.sku);
+    assert.ok(copied);
+    assert.notEqual(copied.id, saved.id);
+    assert.equal(copied.bundleSize, 5);
+    assert.equal(copied.unitLength, 16);
+    assert.equal((await read(true)).find(item => item.sku === "BUNDLE-UNSET")?.bundleSize, null);
+    for (const shared of [false, true]) {
+      const imported = await send("/items/import-supplied", "POST", undefined, shared);
+      assert.equal(imported.status, 200);
+      const matching = (await read(shared)).filter(item => item.vendor === input.vendor && item.sku === input.sku);
+      assert.equal(matching.length, 1, "same-Yard import deduplication still applies");
+      assert.equal(matching[0].bundleSize, 5, "import must not overwrite the saved quantity");
+    }
+    const cleared = await send(`/items/${saved.id}`, "PATCH", { ...input, bundleSize: null });
+    assert.equal(cleared.status, 200);
+    assert.equal((await read()).find(item => item.id === saved.id)?.bundleSize, null);
+    assert.equal((await read(true)).find(item => item.id === copied.id)?.bundleSize, 5);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await pool.query("DELETE FROM yard_items WHERE user_id = $1", [userId]);
+    await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+  }
+});
+
 function responseRecorder() {
   const result: { statusCode: number; body: unknown } = { statusCode: 200, body: undefined };
   const response = {

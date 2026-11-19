@@ -144,6 +144,90 @@ test("a copied private photo link opens only its exact saved set for a teammate 
   });
 });
 
+test("catalog bundle editor previews, saves, reloads and clears the exact footage", { timeout: 90000 }, async () => {
+  await yardSyncFixture(async ({ first, context, origin, errors }) => {
+    const items = [];
+    const writes = [];
+    await context.route('**/api/yard/items**', async route => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      if (pathname === '/api/yard/items' && request.method() === 'GET') return route.fulfill({ json: items });
+      if (pathname === '/api/yard/items' && request.method() === 'POST') {
+        const data = request.postDataJSON();
+        const id = `bundle-item-${items.length + 1}`;
+        writes.push(data);
+        const item = { id, bundleSize: null, ...data };
+        items.push(item);
+        return route.fulfill({ status: 201, json: item });
+      }
+      if (pathname === '/api/yard/items/bundle-item-1' && request.method() === 'PATCH') {
+        const data = request.postDataJSON();
+        writes.push(data);
+        Object.assign(items[0], data);
+        return route.fulfill({ json: items[0] });
+      }
+      return route.fallback();
+    });
+    await first.goto(`${origin}/catalog`);
+    const add = async (sku, description) => {
+      await first.getByTestId('button-add-item').click();
+      await first.getByTestId('input-item-vendor').fill('Bundle fixture');
+      await first.getByTestId('input-item-sku').fill(sku);
+      await first.getByTestId('input-item-description').fill(description);
+      await first.getByTestId('select-item-length').selectOption('10');
+    };
+    await add('EMT12', '½″ EMT conduit');
+    const size = first.getByTestId('input-item-bundle-size');
+    const length = first.getByTestId('select-item-length');
+    const preview = first.getByTestId('output-item-bundle-feet');
+    const save = first.getByTestId('button-save-item');
+    const expectFeet = text => preview.getByText(text, { exact: true }).waitFor();
+    await expectFeet('Not set');
+    await size.fill('1.5');
+    await save.click();
+    await first.getByRole('alert').getByText(/positive whole number/).waitFor();
+    assert.equal(writes.length, 0);
+    await size.fill('4');
+    await expectFeet('40 ft');
+    await size.fill('5');
+    await expectFeet('50 ft');
+    await length.selectOption('16');
+    await expectFeet('80 ft');
+    await length.selectOption('20');
+    await expectFeet('100 ft');
+    await save.click();
+    await save.waitFor({ state: 'hidden' });
+    assert.equal(writes[0].bundleSize, 5);
+    const shownFeet = first.getByTestId('bundle-feet-bundle-item-1');
+    await first.reload();
+    await shownFeet.getByText('100 ft', { exact: true }).waitFor();
+    const edit = first.getByTestId('button-edit-item-bundle-item-1');
+    await edit.click();
+    assert.equal(await size.inputValue(), '5');
+    await length.selectOption('16');
+    await expectFeet('80 ft');
+    await save.click();
+    await shownFeet.getByText('80 ft', { exact: true }).waitFor();
+    assert.equal(Object.hasOwn(writes[1], 'bundleSize'), false);
+    await edit.click();
+    assert.equal(await size.inputValue(), '5');
+    await size.fill('');
+    await expectFeet('Not set');
+    await save.click();
+    await save.waitFor({ state: 'hidden' });
+    assert.equal(writes[2].bundleSize, null);
+    await first.reload();
+    await first.getByTestId('bundle-size-bundle-item-1').getByText('Not set', { exact: true }).waitFor();
+    await first.getByTestId('emt-tape-bundle-item-1').getByText('Black', { exact: true }).waitFor();
+    assert.equal(await shownFeet.count(), 0);
+    await add('LEGACY', 'Unmarked conduit');
+    await save.click();
+    await first.getByTestId('bundle-size-bundle-item-2').getByText('Not set', { exact: true }).waitFor();
+    assert.equal(Object.hasOwn(writes[3], 'bundleSize'), false);
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("yard PDF downloads only saved quantities and opt-in protected evidence", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, context, origin, errors }) => {
     const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -2375,8 +2459,11 @@ test("sequential EMT edits preserve untouched ID Notes, reject invalid details, 
     await form.waitFor({ state: "hidden" });
 
     await search.fill("emt34");
-    await card(neighbor).getByText("EMT34RED", { exact: true }).waitFor();
-    await card(target).getByText("EMT34", { exact: true }).waitFor();
+    for (const item of [neighbor, target]) {
+      const identifier = card(item).getByTestId(`text-item-identifier-${item.id}`);
+      await identifier.waitFor();
+      assert.equal(await identifier.textContent(), `${item.sku} -${item.vendor}`);
+    }
     await open(target);
     assert.equal(await input("vendor").inputValue(), "CON");
     assert.equal(await input("sku").inputValue(), "EMT34");

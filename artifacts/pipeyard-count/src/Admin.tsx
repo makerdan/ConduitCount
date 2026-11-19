@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useRoute } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { filterAdminCatalogItems } from './lib/admin-catalog';
+import { CatalogBundleDetails, CatalogBundleFields } from './components/catalog-bundle-details';
+import { bundleSizeError, parseBundleSize } from './lib/catalog-bundles';
 import {
   AlertTriangle, ArrowLeft, BarChart3, Check, ChevronDown, ChevronRight, ClipboardList, Image as ImageIcon,
   LoaderCircle, Package, Plus, Search, ShieldCheck, Trash2, UserRound, X
@@ -153,10 +155,10 @@ function AdminAccounts({ onSelect }: { onSelect: (account: PipeyardAccount) => v
   </div>;
 }
 
-type Draft = { vendor: string; sku: string; description: string; expandedDescription: string; unitLength: 10 | 16 | 20 | ''; liftSizes: string; idNotes: string; images: string[] };
-const emptyDraft = (): Draft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: '', liftSizes: '', idNotes: '', images: [] });
+type Draft = { vendor: string; sku: string; description: string; expandedDescription: string; unitLength: 10 | 16 | 20 | ''; liftSizes: string; bundleSize: string; idNotes: string; images: string[] };
+const emptyDraft = (): Draft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: '', liftSizes: '', bundleSize: '', idNotes: '', images: [] });
 function itemDraft(item?: CatalogItem): Draft {
-  return item ? { vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription || '', unitLength: item.unitLength, liftSizes: item.liftSizes.join(', '), idNotes: item.idNotes || '', images: [...item.images] } : emptyDraft();
+  return item ? { vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription || '', unitLength: item.unitLength, liftSizes: item.liftSizes.join(', '), bundleSize: String(item.bundleSize ?? ''), idNotes: item.idNotes || '', images: [...item.images] } : emptyDraft();
 }
 function AdminCatalog({ userId }: { userId: string }) {
   const client = useQueryClient();
@@ -169,7 +171,10 @@ function AdminCatalog({ userId }: { userId: string }) {
   const save = () => {
     if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { setError('Vendor, SKU, description and stock length are required.'); return; }
     const sizes = draft.liftSizes.split(/[,\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0 && n <= 10000);
-    const data: CatalogItemInput = { vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(), expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength, liftSizes: [...new Set(sizes)], idNotes: draft.idNotes.trim() || null, images: draft.images };
+    const bundleSize = parseBundleSize(draft.bundleSize);
+    if (bundleSize === undefined) { setError(bundleSizeError); return; }
+    const originalBundleSize = target && target !== 'new' ? target.bundleSize ?? null : null;
+    const data: CatalogItemInput = { vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(), expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength, liftSizes: [...new Set(sizes)], ...(bundleSize !== originalBundleSize && { bundleSize }), idNotes: draft.idNotes.trim() || null, images: draft.images };
     const done = async () => { await invalidate(); setTarget(null); setFeedback(target === 'new' ? 'Catalog item created.' : 'Catalog item updated.'); };
     if (target === 'new') create.mutate({ data, params: q(userId) }, { onSuccess: done, onError: () => setError('Could not save this item. Try again.') });
     else if (target) update.mutate({ itemId: target.id, data }, { onSuccess: done, onError: () => setError('Could not save this item. Try again.') });
@@ -193,6 +198,7 @@ function AdminCatalog({ userId }: { userId: string }) {
       !items.data?.length ? <div className="rounded-2xl border border-dashed border-[#c9c6bb] bg-[#f7f6f0] px-6 py-12 text-center"><Package size={26} className="mx-auto text-[#55705e]"/><h3 className="brand mt-3 text-xl font-bold">This catalog is empty.</h3><p className="mt-2 text-sm text-[#69746d]">Add this account’s first stock item.</p><button onClick={() => open()} className={`${button} mt-5 bg-[#315e45] text-white`} data-testid="button-admin-empty-add"><Plus size={15}/>Add catalog item</button></div> :
        filtered.length ? <div className="space-y-3">{filtered.map(item => <AdminCatalogItemCard key={item.id} item={item} onEdit={() => open(item)} onDelete={() => { setConfirm(item); setError(''); }} imageUrl={protectedPhotoUrl}/>)}</div> : <div className="rounded-xl border border-dashed border-[#d1cec3] p-8 text-center"><p className="font-semibold">No items match this filter.</p><button className="mt-2 text-sm font-bold text-[#315e45]" onClick={() => setSearch('')} data-testid="button-admin-clear-filter">Clear filter</button></div>}
     {target && <Dialog title={target === 'new' ? 'Add catalog item' : 'Edit catalog item'} close={() => setTarget(null)}><div className="grid gap-3 sm:grid-cols-2">
+       <CatalogBundleFields prefix="admin-item" value={draft.bundleSize} onChange={bundleSize => setDraft({ ...draft, bundleSize })} length={draft.unitLength} inputClassName={field}/>
        <label className="text-sm font-semibold">Vendor<input className={field} value={draft.vendor} onChange={e => setDraft({ ...draft, vendor: e.target.value })} data-testid="input-admin-vendor"/></label><label className="text-sm font-semibold">SKU<input className={field} value={draft.sku} onChange={e => setDraft({ ...draft, sku: e.target.value })} data-testid="input-admin-sku"/></label><label className="text-sm font-semibold sm:col-span-2">Description<input className={field} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} data-testid="input-admin-description"/></label><label className="text-sm font-semibold sm:col-span-2">Expanded description<textarea className={field} rows={2} value={draft.expandedDescription} onChange={e => setDraft({ ...draft, expandedDescription: e.target.value })} data-testid="input-admin-expanded-description"/></label><label className="text-sm font-semibold">Unit length<select className={field} value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: e.target.value ? Number(e.target.value) as 10 | 16 | 20 : '' })} data-testid="select-admin-unit-length"><option value="">Choose stock length</option><option value={10}>10 ft</option><option value={16}>16 ft</option><option value={20}>20 ft</option></select></label><label className="text-sm font-semibold">Lift sizes<input className={field} value={draft.liftSizes} onChange={e => setDraft({ ...draft, liftSizes: e.target.value })} placeholder="e.g. 25, 50" data-testid="input-admin-lift-sizes"/></label><label className="text-sm font-semibold sm:col-span-2">Identification notes<textarea className={field} rows={2} value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} data-testid="input-admin-id-notes"/></label>
        <div className="sm:col-span-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d8d5ca] bg-[#f8f7f1] px-3 py-2 text-sm font-bold"><ImageIcon size={15}/>{uploading ? 'Uploading…' : 'Add protected photo'}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} onChange={e => uploadPhoto(e.target.files?.[0])} data-testid="input-admin-photo"/></label><p className="mt-1 text-xs text-[#788079]">JPG, PNG or WEBP · up to 10 MB</p><div className="mt-3 flex flex-wrap gap-2">{draft.images.map((image, index) => <span key={`${image}-${index}`} className="flex items-center gap-2 rounded-lg bg-[#e9eee6] px-2 py-1 text-xs"><img src={protectedPhotoUrl(image)} alt="" className="h-8 w-10 rounded object-cover"/><span className="max-w-[150px] truncate">{image.split('/').at(-1)}</span><button onClick={() => setImageToRemove(index)} aria-label="Remove photo" data-testid={`button-remove-admin-photo-${index}`}><X size={14}/></button></span>)}</div></div>
     </div>{error && <p className="mt-4 text-sm text-[#9b3d33]" role="alert" data-testid="status-admin-item-error">{error}</p>}<div className="mt-6 flex justify-end gap-2"><button className={`${button} border border-[#d8d5ca]`} onClick={() => setTarget(null)} data-testid="button-cancel-admin-item">Cancel</button><button className={`${button} bg-[#315e45] text-white`} onClick={save} disabled={create.isPending || update.isPending || uploading} data-testid="button-save-admin-item">{create.isPending || update.isPending ? 'Saving…' : 'Save item'}</button></div></Dialog>}
@@ -235,6 +241,7 @@ function AdminCatalogItemCard({ item, onEdit, onDelete, imageUrl }: {
           </ul>
         </div>}
         <p className="mt-3 text-xs text-[#6f7971]"><span className="mono">{item.unitLength} ft</span> per piece · lifts {item.liftSizes.length ? item.liftSizes.join(', ') : 'not specified'}</p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs"><CatalogBundleDetails item={item}/></div>
         {item.idNotes && <p className="mt-2 text-xs text-[#777c73]">ID notes: {item.idNotes}</p>}
       </div>
       <div className="flex shrink-0 gap-2">

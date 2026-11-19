@@ -122,6 +122,13 @@ export interface CatalogItem {
   /** @nullable */
   expandedDescription?: string | null;
   unitLength: CatalogItemUnitLength;
+  /**
+     * Sticks per taped bundle when known
+     * @minimum 1
+     * @maximum 2147483647
+     * @nullable
+     */
+  bundleSize?: number | null;
   /** @items.minimum 1 */
   liftSizes: number[];
   /** @nullable */
@@ -168,6 +175,13 @@ export interface CatalogItemInput {
      */
   expandedDescription?: string | null;
   unitLength: CatalogItemInputUnitLength;
+  /**
+     * Sticks per taped bundle. Null clears the value; omission preserves it on edit.
+     * @minimum 1
+     * @maximum 2147483647
+     * @nullable
+     */
+  bundleSize?: number | null;
   /**
      * @items.minimum 1
      * @items.maximum 10000

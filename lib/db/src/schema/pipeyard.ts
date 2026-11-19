@@ -86,6 +86,7 @@ export const yardItemsTable = pgTable(
     description: text("description").notNull(),
     expandedDescription: text("expanded_description"),
     unitLength: integer("unit_length").notNull(),
+    bundleSize: integer("bundle_size"),
     liftSizes: integer("lift_sizes").array().notNull().default(sql`'{}'::integer[]`),
     idNotes: text("id_notes"),
     images: text("images").array().notNull().default(sql`'{}'::text[]`),
@@ -93,7 +94,10 @@ export const yardItemsTable = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
   },
   (table) => [
-    uniqueIndex("yard_items_user_vendor_sku_idx").on(table.userId, table.vendor, table.sku),
+    // Use a new name: the schema push tool ignores predicate-only index changes.
+    uniqueIndex("yard_items_private_user_vendor_sku_idx")
+      .on(table.userId, table.vendor, table.sku)
+      .where(sql`${table.workspaceId} IS NULL`),
     uniqueIndex("yard_items_workspace_vendor_sku_idx").on(table.workspaceId, table.vendor, table.sku),
     index("yard_items_user_idx").on(table.userId),
     index("yard_items_workspace_idx").on(table.workspaceId),

@@ -63,6 +63,9 @@ import { buildCountReport } from '@/lib/count-report-data';
 
 import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevision, revisionOf, sessionCountKey, sessionYardHeaders, sharedRefresh } from '@/lib/shared-count';
 
+import { CatalogBundleFields } from '@/components/catalog-bundle-details';
+import { bundleSizeError, parseBundleSize } from '@/lib/catalog-bundles';
+
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -1029,9 +1032,9 @@ function SessionRow({ session, completed = false }: { session: CountSessionSumma
 
 type ItemDraft = {
   vendor: string; sku: string; description: string; expandedDescription: string;
-  unitLength: 10 | 16 | 20 | ''; liftSizesText: string; idNotes: string; images: string[];
+  unitLength: 10 | 16 | 20 | ''; liftSizesText: string; bundleSize: string; idNotes: string; images: string[];
 };
-const blankDraft = (): ItemDraft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: '', liftSizesText: '', idNotes: '', images: [] });
+const blankDraft = (): ItemDraft => ({ vendor: '', sku: '', description: '', expandedDescription: '', unitLength: '', liftSizesText: '', bundleSize: '', idNotes: '', images: [] });
 function CatalogPage() {
   const [, setLocation] = useLocation();
   const requestedReturnSessionId = new URLSearchParams(window.location.search).get('returnTo');
@@ -1063,7 +1066,7 @@ function CatalogPage() {
   useYardDraftProtection(shelvesOpen && shelfDraftDirty);
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
-    setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
+    setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), bundleSize: String(item.bundleSize ?? ''), idNotes: item.idNotes ?? '', images: [...item.images] });
     setError(''); setNotice(''); setEditing(item);
   };
   const closeForm = () => {
@@ -1075,11 +1078,14 @@ function CatalogPage() {
   const save = () => {
     const sizes = draft.liftSizesText.split(/[,\s]+/).map(v => Number(v)).filter(v => Number.isInteger(v) && v > 0 && v <= 10000);
     if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { setError('Vendor, SKU, description and stock length are required.'); return; }
+    const bundleSize = parseBundleSize(draft.bundleSize);
+    if (bundleSize === undefined) { setError(bundleSizeError); return; }
     const payload: CatalogItemInput = {
       vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(),
       expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength,
       liftSizes: [...new Set(sizes)], images: draft.images,
     };
+    if (bundleSize !== (editing?.bundleSize ?? null)) payload.bundleSize = bundleSize;
     // Omission leaves stored notes intact; null explicitly clears them.
     if (!editing || draft.idNotes !== (editing.idNotes ?? '')) {
       payload.idNotes = draft.idNotes.trim() || null;
@@ -1161,6 +1167,7 @@ function CatalogPage() {
       <label className="text-sm font-semibold sm:col-span-2">Expanded description <span className="font-normal text-[#7b837c]">(optional)</span><textarea value={draft.expandedDescription} onChange={e => setDraft({ ...draft, expandedDescription: e.target.value })} rows={2} className="form-field resize-y" maxLength={2000} data-testid="input-item-expanded-description"/></label>
       <label className="text-sm font-semibold">Item length<select value={draft.unitLength} onChange={e => setDraft({ ...draft, unitLength: e.target.value ? Number(e.target.value) as 10 | 16 | 20 : '' })} className="form-field" data-testid="select-item-length"><option value="">Choose stock length</option><option value={10}>10 feet</option><option value={16}>16 feet</option><option value={20}>20 feet</option></select></label>
       <label className="text-sm font-semibold">Vendor lift sizes <span className="font-normal text-[#7b837c]">(pieces, comma separated)</span><input value={draft.liftSizesText} onChange={e => setDraft({ ...draft, liftSizesText: e.target.value })} placeholder="e.g. 25, 50" className="form-field" data-testid="input-item-lift-sizes"/></label>
+      <CatalogBundleFields prefix="item" value={draft.bundleSize} onChange={bundleSize => setDraft({ ...draft, bundleSize })} length={draft.unitLength} inputClassName="form-field"/>
       <label className="text-sm font-semibold sm:col-span-2">ID Notes <span className="font-normal text-[#7b837c]">(recognition details for the count)</span><textarea value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} rows={2} className="form-field resize-y" maxLength={5000} data-testid="input-item-id-notes"/></label>
       <div className="sm:col-span-2"><div className="mb-2 text-sm font-semibold">Item photos <span className="font-normal text-[#7b837c]">(up to 12 images, 10 MB each)</span></div><div className="flex flex-wrap gap-2">{draft.images.map((image, i) => <div key={image} className="relative"><img src={imageUrl(image)} alt={`Catalog item ${i + 1}`} className="h-20 w-24 rounded-md border border-[#dedbd1] object-cover"/><button onClick={() => setDraft({ ...draft, images: draft.images.filter((_, index) => index !== i) })} aria-label={`Remove photo ${i + 1}`} className="absolute -right-2 -top-2 rounded-full bg-[#283b34] p-1 text-white"><X size={12}/></button></div>)}{draft.images.length < 12 && <label className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#b8c3b6] text-xs font-semibold text-[#4c6c53] hover:bg-[#edf2e9]"><ImagePlus size={18}/>{busyUpload ? 'Uploading…' : 'Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busyUpload} onChange={e => { void uploadImage(e.target.files?.[0]); e.currentTarget.value = ''; }} data-testid="input-item-photo"/></label>}</div></div>
       {error && <p className="sm:col-span-2 text-sm text-[#a13e34]" role="alert">{error}</p>}

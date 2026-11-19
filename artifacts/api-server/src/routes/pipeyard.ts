@@ -1355,6 +1355,7 @@ router.post(
               expandedDescription: item.expandedDescription,
               unitLength: item.unitLength,
               liftSizes: item.liftSizes,
+              bundleSize: item.bundleSize,
               idNotes: item.idNotes,
               images: remapPrivatePhotoPaths(item.images, imagePaths),
               createdAt: item.createdAt,
@@ -1541,6 +1542,7 @@ router.get("/yard/items", async (req, res): Promise<void> => {
           .values(rows.map((row) => ({ ...row, workspaceId: null })))
           .onConflictDoNothing({
             target: [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
+            where: isNull(yardItemsTable.workspaceId),
           })
           .returning({ id: yardItemsTable.id }),
     });
@@ -1593,6 +1595,7 @@ router.post("/yard/items/import-supplied", async (req, res): Promise<void> => {
         target: scope.workspaceId
           ? [yardItemsTable.workspaceId, yardItemsTable.vendor, yardItemsTable.sku]
           : [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
+        where: scope.workspaceId ? undefined : isNull(yardItemsTable.workspaceId),
       })
       .returning({ id: yardItemsTable.id }),
   );
@@ -1618,6 +1621,7 @@ router.post(
           )
           .onConflictDoNothing({
             target: [yardItemsTable.userId, yardItemsTable.vendor, yardItemsTable.sku],
+            where: isNull(yardItemsTable.workspaceId),
           })
           .returning({ vendor: yardItemsTable.vendor, sku: yardItemsTable.sku }),
       ),
