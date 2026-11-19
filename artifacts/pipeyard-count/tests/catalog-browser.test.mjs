@@ -264,7 +264,15 @@ test('signed-in catalog renders and filters product groups without writes or ove
           await page.goto(`${origin}/catalog`);
           await page.getByTestId('card-item-MISC').waitFor();
           assert.equal(new URL(page.url()).pathname, '/catalog');
-          assert.equal(await page.getByRole('heading', { name: 'Item catalog', exact: true }).isVisible(), true);
+          assert.equal(await page.getByRole('heading', { name: 'Item Catalog', exact: true }).isVisible(), true);
+          if (width === 1280) {
+            const sidebar = page.locator('aside:visible');
+            assert.deepEqual(await sidebar.getByRole('link').allTextContents(), [
+              'ConduitCountCounting Made Certain', 'Count Sessions', 'Item Catalog', 'Help & Workflow', 'Personal Settings',
+            ]);
+            assert.equal(await sidebar.getByRole('link', { name: 'Item Catalog', exact: true }).getAttribute('href'), '/catalog');
+            assert.equal(await sidebar.getByRole('button', { name: 'Sign Out', exact: true }).isVisible(), true);
+          }
           await assertGroups(page, expectedGroups);
           await noHorizontalOverflow(page, 'Full catalog');
           await assertDescriptionFirst(page);

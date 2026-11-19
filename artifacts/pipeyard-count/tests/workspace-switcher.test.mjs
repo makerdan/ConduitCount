@@ -14,7 +14,7 @@ import { yardSyncFixture, yardA, yardB } from './fixtures/yard-sync.mjs';
 test('two tabs synchronize clean Yard caches and preserve a dirty catalog in its original scope', { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, second, origin, select, requests, errors }) => {
     await first.goto(`${origin}/admin`, { waitUntil: 'domcontentloaded' });
-    await first.getByRole('heading', { name: 'Administrator access required', exact: true }).waitFor();
+    await first.getByRole('heading', { name: 'Administrator Access Required', exact: true }).waitFor();
     await first.evaluate(() => { window.__yardAdminDocument = 'retained'; });
     await select(second, yardB);
     await second.getByTestId('button-yard-menu').filter({ hasText: 'B workspace exact' }).waitFor();

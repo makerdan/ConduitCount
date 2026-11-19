@@ -91,6 +91,10 @@ const clerkAppearance = {
 };
 
 function cx(...names: Array<string | false | null | undefined>) { return names.filter(Boolean).join(' '); }
+// Leave the rest of each word (including acronyms and mixed case) as entered.
+function capitalizeSessionHeading(title: string) {
+  return title.replace(/(?<![\p{L}\p{M}\p{N}])(?<![\p{L}\p{M}]['’])\p{Ll}/gu, letter => letter.toUpperCase());
+}
 function fmt(n: number) { return new Intl.NumberFormat('en-US').format(n || 0); }
 function dateLabel(value?: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; }
 function statusLabel(status: string) { return status === 'completed' ? 'Complete' : 'In progress'; }
@@ -117,10 +121,10 @@ function CacheInvalidator() {
   return null;
 }
 
-function Brand() {
+function Brand({ inSidebar = false }: { inSidebar?: boolean }) {
   return <Link href="/" className="inline-flex items-center gap-3 no-underline" data-testid="link-brand-home">
     <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d9a247] text-[#21302d]"><HardHat size={22} strokeWidth={2.4}/></span>
-    <span className="leading-tight"><span className="brand block text-[19px] font-bold text-[#f7f2e7]">ConduitCount</span><span className="mono block text-[9px] uppercase tracking-[.17em] text-[#a6b2aa]">counting made certain</span></span>
+    <span className="leading-tight"><span className="brand block text-[19px] font-bold text-[#f7f2e7]">ConduitCount</span><span className="mono block text-[9px] uppercase tracking-[.17em] text-[#a6b2aa]">{inSidebar ? 'Counting Made Certain' : 'counting made certain'}</span></span>
   </Link>;
 }
 
@@ -143,7 +147,7 @@ function ClerkRoutes() {
   const [, setLocation] = useLocation();
   return <ClerkProvider publishableKey={clerkPubKey} proxyUrl={clerkProxyUrl} appearance={clerkAppearance}
     signInUrl={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`}
-    localization={{ signIn: { start: { title: 'Welcome back', subtitle: 'Sign in to pick up your count' } }, signUp: { start: { title: 'Set up your yard', subtitle: 'Start a dependable inventory record' } } }}
+    localization={{ signIn: { start: { title: 'Welcome Back', subtitle: 'Sign in to pick up your count' } }, signUp: { start: { title: 'Set Up Your Yard', subtitle: 'Start a dependable inventory record' } } }}
     routerPush={(to) => setLocation(stripBase(to))}
     routerReplace={(to) => setLocation(stripBase(to), { replace: true })}>
     <QueryClientProvider client={queryClient}>
@@ -211,7 +215,7 @@ function Welcome() {
         </div>
         <div className="relative max-w-[780px] entrance">
           <div className="mono mb-6 inline-flex items-center gap-2 rounded-full border border-white/20 px-3 py-1.5 text-[11px] uppercase tracking-[.15em] text-[#e1b45f]"><span className="h-2 w-2 rounded-full bg-[#e1b45f]"/>Inventory, without the guesswork</div>
-          <h1 className="brand max-w-[760px] text-5xl font-bold leading-[1.03] tracking-[-.055em] sm:text-7xl">Every length.<br/><span className="text-[#e1ad56]">Every count.</span><br/>Accounted for.</h1>
+          <h1 className="brand max-w-[760px] text-5xl font-bold leading-[1.03] tracking-[-.055em] sm:text-7xl">Every Length.<br/><span className="text-[#e1ad56]">Every Count.</span><br/>Accounted For.</h1>
           <p className="mt-7 max-w-[510px] text-base leading-7 text-[#d1dad3] sm:text-lg">A straightforward inventory tool for pipe and strut Yards. Count singles, bundles and vendor lifts; leave with exact pieces and linear feet.</p>
           <div className="mt-9 flex flex-wrap gap-3"><Link href="/sign-up" className="inline-flex min-h-12 items-center gap-3 rounded-lg bg-[#e1ad56] px-5 font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-start-counting">Set up your yard <ArrowRight size={17}/></Link><Link href="/sign-in" className="inline-flex min-h-12 items-center rounded-lg border border-white/25 px-5 font-semibold text-white hover:bg-white/10" data-testid="link-existing-account">I have an account</Link></div>
           <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-xs text-[#b8c4bd]"><span className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#e1ad56]"/>Saved as you work</span><span className="flex items-center gap-2"><Package size={15} className="text-[#e1ad56]"/>Singles, bundles & lifts</span><span className="flex items-center gap-2"><ClipboardList size={15} className="text-[#e1ad56]"/>Print or export totals</span></div>
@@ -229,10 +233,10 @@ function Welcome() {
 }
 
 function MapsTerms() {
-  return <main className="mx-auto max-w-prose space-y-4 p-6"><h1 className="brand text-2xl font-bold">Google Maps terms</h1><p>ConduitCount includes Google Maps features and content. Use of those features and content is subject to the current <a className="underline" href="https://maps.google.com/help/terms_maps/">Google Maps End User Additional Terms of Service</a> and <a className="underline" href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p><Link href="/maps-privacy" className="underline">Maps privacy</Link></main>;
+  return <main className="mx-auto max-w-prose space-y-4 p-6"><h1 className="brand text-2xl font-bold">Google Maps Terms</h1><p>ConduitCount includes Google Maps features and content. Use of those features and content is subject to the current <a className="underline" href="https://maps.google.com/help/terms_maps/">Google Maps End User Additional Terms of Service</a> and <a className="underline" href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p><Link href="/maps-privacy" className="underline">Maps privacy</Link></main>;
 }
 function MapsPrivacy() {
-  return <main className="mx-auto max-w-prose space-y-4 p-6"><h1 className="brand text-2xl font-bold">Yard map privacy</h1><p>When you open the Google satellite source, Google receives information such as your IP address and map viewport to display the map, as described in the <a className="underline" href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p><p>If you choose “Center on my location” and allow browser access, ConduitCount uses one location reading to center the Google view. ConduitCount does not save the reading or create a pin from it. Saved material pins and uploaded site maps are separate Yard records visible to authorized Yard users.</p><Link href="/maps-terms" className="underline">Maps terms</Link></main>;
+  return <main className="mx-auto max-w-prose space-y-4 p-6"><h1 className="brand text-2xl font-bold">Yard Map Privacy</h1><p>When you open the Google satellite source, Google receives information such as your IP address and map viewport to display the map, as described in the <a className="underline" href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p><p>If you choose “Center on my location” and allow browser access, ConduitCount uses one location reading to center the Google view. ConduitCount does not save the reading or create a pin from it. Saved material pins and uploaded site maps are separate Yard records visible to authorized Yard users.</p><Link href="/maps-terms" className="underline">Maps terms</Link></main>;
 }
 
 function LoadingScreen({ label }: { label: string }) {
@@ -246,26 +250,26 @@ function Shell({ children, title, eyebrow, actions, headerControls, headerMeta }
   const access = useGetPipeyardAccess();
   const active = path.startsWith('/catalog') ? 'catalog' : path.startsWith('/sessions') ? 'sessions' : path.startsWith('/settings') ? 'settings' : 'home';
   const nav = <nav className="space-y-1">
-    <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count sessions</Link>
-    <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item catalog</Link>
-    <Link href="/help" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-help"><CircleHelp size={17}/>Help & workflow</Link>
-    <Link href="/settings" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'settings' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-settings"><SettingsIcon size={17}/>Personal settings</Link>
-    {access.data?.role === 'admin' && <Link href="/admin" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-admin-workbench"><ShieldCheck size={17}/>Admin workbench</Link>}
+    <Link href="/sessions" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'sessions' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-sessions"><ClipboardList size={17}/>Count Sessions</Link>
+    <Link href="/catalog" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'catalog' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-catalog"><Package size={17}/>Item Catalog</Link>
+    <Link href="/help" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-help"><CircleHelp size={17}/>Help & Workflow</Link>
+    <Link href="/settings" onClick={() => setMobileNav(false)} className={cx('flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold transition-colors', active === 'settings' ? 'bg-[#354744] text-[#f3c36d]' : 'text-[#d0d8d1] hover:bg-white/5')} data-testid="nav-settings"><SettingsIcon size={17}/>Personal Settings</Link>
+    {access.data?.role === 'admin' && <Link href="/admin" onClick={() => setMobileNav(false)} className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-[#d0d8d1] transition-colors hover:bg-white/5" data-testid="nav-admin-workbench"><ShieldCheck size={17}/>Admin Workbench</Link>}
   </nav>;
   return <div className="viewport-fill bg-[#f0efe8] text-[#26332f]">
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-[248px] flex-col bg-[#202f2d] p-5 md:flex">
-      <div className="mb-10"><Brand/></div>{nav}
+      <div className="mb-10"><Brand inSidebar/></div>{nav}
       <div className="mt-auto border-t border-white/10 pt-5">
-        <div className="mb-4 flex items-center gap-2 text-xs text-[#aebbb2]"><span className="h-2 w-2 rounded-full bg-[#e0ad56]"/>Yard inventory</div>
-        <button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-[#c4cec6] hover:bg-white/5" data-testid="button-sign-out"><LogOut size={16}/>Sign out</button>
+        <div className="mb-4 flex items-center gap-2 text-xs text-[#aebbb2]"><span className="h-2 w-2 rounded-full bg-[#e0ad56]"/>Yard Inventory</div>
+        <button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-[#c4cec6] hover:bg-white/5" data-testid="button-sign-out"><LogOut size={16}/>Sign Out</button>
       </div>
     </aside>
-    {mobileNav && <div className="fixed inset-0 z-40 bg-[#15201f]/60 md:hidden" onClick={() => setMobileNav(false)}><aside aria-label="Mobile navigation" className="h-full w-[300px] max-w-full overflow-y-auto bg-[#202f2d] p-5" onClick={e => e.stopPropagation()}><div className="mb-8 flex items-center justify-between gap-2"><Brand/><button className="shrink-0 text-white" onClick={() => setMobileNav(false)} aria-label="Close navigation"><X/></button></div>{nav}<button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="mt-8 flex items-center gap-3 px-3 py-3 text-sm text-[#d0d8d1]" data-testid="button-mobile-sign-out"><LogOut size={16}/>Sign out</button></aside></div>}
+    {mobileNav && <div className="fixed inset-0 z-40 bg-[#15201f]/60 md:hidden" onClick={() => setMobileNav(false)}><aside aria-label="Mobile Navigation" className="h-full w-[300px] max-w-full overflow-y-auto bg-[#202f2d] p-5" onClick={e => e.stopPropagation()}><div className="mb-8 flex items-center justify-between gap-2"><Brand inSidebar/><button className="shrink-0 text-white" onClick={() => setMobileNav(false)} aria-label="Close Navigation"><X/></button></div>{nav}<button onClick={() => signOut({ redirectUrl: basePath || '/' })} className="mt-8 flex items-center gap-3 px-3 py-3 text-sm text-[#d0d8d1]" data-testid="button-mobile-sign-out"><LogOut size={16}/>Sign Out</button></aside></div>}
     <div className="md:pl-[248px]">
       <header className="shell-header-glass sticky top-0 z-20 border-b border-[#dcd9ce]">
         <div className="shell-toolbar flex min-h-[76px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-7">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-            <button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open navigation" data-testid="button-open-navigation"><Menu size={20}/></button>
+            <button onClick={() => setMobileNav(true)} className="rounded-md p-2 md:hidden" aria-label="Open Navigation" data-testid="button-open-navigation"><Menu size={20}/></button>
             {headerControls}
             <div className="min-w-0"><p className="mono text-[10px] font-semibold uppercase tracking-[.16em] text-[#7b827b]">{eyebrow}</p><h1 className="brand break-words text-xl font-bold sm:text-2xl">{title}</h1>{headerMeta}</div>
           </div><div className="flex flex-wrap items-center justify-end gap-2"><WorkspaceSwitcher/>{actions}</div>
@@ -292,7 +296,7 @@ const helpTopics = [
 function HelpPage() {
   const [search, setSearch] = useState('');
   const topics = helpTopics.filter(topic => `${topic.title} ${topic.tags} ${topic.body}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  return <Shell title="Help & workflow" eyebrow="Field guide">
+  return <Shell title="Help & Workflow" eyebrow="Field guide">
     <div className="mx-auto max-w-[1040px]">
       <div className="mb-7 flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div><p className="mono text-xs uppercase tracking-[.16em] text-[#6c806f]">Pipeyard field guide · revision {helpRevision}</p><h2 className="brand mt-2 text-3xl font-bold sm:text-4xl">A clear count, step by step.</h2><p className="mt-3 max-w-2xl text-sm leading-6 text-[#69736d]">Short answers for catalog setup, yard walks, saved sessions, and totals.</p></div>
@@ -356,7 +360,7 @@ function PersonalSettingsPage() {
     });
   };
 
-  return <Shell eyebrow="Your account" title="Personal settings">
+  return <Shell eyebrow="Your account" title="Personal Settings">
     <div className="mx-auto max-w-[1000px] space-y-7">
       <header>
         <p className="mono text-xs uppercase tracking-[.16em] text-[#6c806f]">Private to your account</p>
@@ -957,7 +961,7 @@ function SessionsPage() {
   };
   const active = (list.data ?? []).filter(s => s.status === 'in_progress');
   const complete = (list.data ?? []).filter(s => s.status === 'completed');
-  return <Shell eyebrow="Yard counts" title="Saved sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={openDialog} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
+  return <Shell eyebrow="Yard counts" title="Saved Sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={openDialog} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
     {summary.isLoading ? <div className="grid gap-3 sm:grid-cols-3"><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
       summary.isError ? <ErrorState message="Yard summary is temporarily unavailable." retry={() => summary.refetch()}/> : <div className="grid gap-3 sm:grid-cols-3"><Metric label="Catalog items" value={fmt(summary.data?.catalogItemCount ?? 0)} icon={Package}/><Metric label="Sessions in progress" value={fmt(summary.data?.activeSessionCount ?? 0)} icon={Clock3}/><Metric label="Pieces counted" value={fmt(summary.data?.totalPieces ?? 0)} icon={Check} accent/></div>}
     <section className="mt-8">
@@ -1108,7 +1112,7 @@ function CatalogPage() {
   };
   const filtered = useMemo(() => filterCatalogItems(items.data ?? [], query), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
-  return <Shell eyebrow="Yard setup" title="Item catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button variant="outline" onClick={() => setShelvesOpen(true)} disabled={items.isLoading || items.isError} data-testid="button-open-barcode-tools"><Printer size={16}/>Shelves & labels</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
+  return <Shell eyebrow="Yard setup" title="Item Catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button variant="outline" onClick={() => setShelvesOpen(true)} disabled={items.isLoading || items.isError} data-testid="button-open-barcode-tools"><Printer size={16}/>Shelves & labels</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
       <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
@@ -1500,7 +1504,8 @@ function SessionPage() {
     }));
     return [...rows, ['COMBINED SESSION TOTAL', '', '', '', '', '', '', '', '', '', '', '', `${fmt(totalPieces)} pieces`, `${fmt(totalFeet)} ft`]];
   }, [items, lineByLocationAndItem, countingLocations, totalFeet, totalPieces]);
-  return <Shell eyebrow="Count session" title={accessLost ? 'Count unavailable' : detail.data?.title ?? 'Loading session'} headerControls={<div className="flex shrink-0 items-center gap-1" aria-label="Session controls">
+  const pageTitle = accessLost ? 'Count Unavailable' : detail.data ? capitalizeSessionHeading(detail.data.title) : 'Loading Session';
+  return <Shell eyebrow="Count session" title={pageTitle} headerControls={<div className="flex shrink-0 items-center gap-1" aria-label="Session controls">
     <Link href="/sessions" aria-label="All sessions" title="All sessions" className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#4e5d55] hover:bg-[#e8e7de] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]" data-testid="link-back-sessions"><ArrowLeft size={18}/></Link>
     <button type="button" onClick={() => setCalculator(!calculator)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#d8d5ca] hover:bg-[#f0efe8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]" aria-label="Calculator" title="Calculator" aria-expanded={calculator} aria-controls="session-calculator" data-testid="button-toggle-calculator"><Calculator size={17}/></button>
   </div>} headerMeta={!accessLost && detail.data && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="session-header-metadata">

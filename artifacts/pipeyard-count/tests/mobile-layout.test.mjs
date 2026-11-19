@@ -199,7 +199,7 @@ async function assertOrientationStorageFailure(browser, origin, {
         'the orientation read failure is scoped to this signed-in identity',
       );
       await id('link-orientation-help').click();
-      await page.getByRole('heading', { name: 'Help & workflow' }).waitFor();
+      await page.getByRole('heading', { name: 'Help & Workflow' }).waitFor();
       await id('button-open-navigation').click();
       const visibleHelpLink = page.locator('[data-testid="nav-help"]:visible');
       await reachable(page, visibleHelpLink, { touch: true });
@@ -311,6 +311,7 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
         };
         try {
           await go('/');
+          assert.equal(await page.locator('h1').innerText(), 'Every Length.\nEvery Count.\nAccounted For.');
           await noPageOverflow(page);
           await reachable(page, id('link-sign-in'), { touch: true });
           await reachable(page, id('link-start-counting'), { touch: true });
@@ -319,13 +320,22 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             await reachable(page, id('auth-probe-submit'), { touch: true });
             await noPageOverflow(page);
           }
+          for (const [path, title] of [
+            ['/maps-terms', 'Google Maps Terms'], ['/maps-privacy', 'Yard Map Privacy'],
+            ['/unrecognized-page', '404 Page Not Found'],
+          ]) {
+            await go(path);
+            await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
+          }
           await page.evaluate(() => {
             localStorage.setItem('layout.signedIn', 'yes');
             localStorage.setItem('layout.userId', 'crew-one');
             localStorage.setItem('pipeyard.activeWorkspaceId', 'layout-workspace');
           });
           await go('/sessions');
+          await page.getByRole('heading', { name: 'Saved Sessions', exact: true }).waitFor();
           await id('link-session-mobile-session').waitFor();
+          assert.ok((await id('link-session-mobile-session').textContent()).includes(session.title));
           await noPageOverflow(page);
           await reachable(page, id('button-new-session'), { touch: true });
           await click(id('button-new-session'));
@@ -352,9 +362,14 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await dialogChecks('button-create-workspace');
           await page.setViewportSize({ width, height: 320 });
           await click(id('button-open-navigation'));
+          const drawer = page.getByRole('complementary', { name: 'Mobile Navigation' });
+          assert.deepEqual(await drawer.locator('nav').getByRole('link').allTextContents(), [
+            'Count Sessions', 'Item Catalog', 'Help & Workflow', 'Personal Settings', 'Admin Workbench',
+          ]);
+          assert.equal(await id('button-mobile-sign-out').textContent(), 'Sign Out');
           await reachable(page, id('button-mobile-sign-out'), { touch: true });
           await noPageOverflow(page);
-          await click(page.getByRole('button', { name: 'Close navigation', exact: true }));
+          await click(page.getByRole('button', { name: 'Close Navigation', exact: true }));
 
           await go('/catalog');
           await id('card-item-mobile-item').waitFor();
@@ -429,11 +444,16 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await dialogChecks('button-save-session-areas');
 
           await go('/admin');
+          await page.getByRole('heading', { name: 'Choose A Yard.', exact: true }).waitFor();
           await id('input-admin-account-search').fill('customer');
           await id('button-select-account-layout-account').waitFor();
           await noPageOverflow(page);
           await click(id('button-select-account-layout-account'));
           await id('button-admin-add-item').waitFor();
+          await page.getByRole('heading', { name: 'Account Catalog', exact: true }).waitFor();
+          assert.deepEqual(await page.getByRole('navigation', { name: 'Admin Navigation', exact: true }).getByRole('link').allTextContents(), [
+            'Catalog', 'Count Sessions', 'Choose Account',
+          ]);
           await noPageOverflow(page);
           const adminDescriptionButton = id('button-admin-item-description-mobile-item');
           const adminDetails = id('admin-expanded-description-mobile-item');
@@ -538,10 +558,11 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             await id('status-analytics-error').waitFor();
             await id('button-retry-analytics').click();
             await id('metric-analytics-countSessionsCreated').waitFor();
+            await page.getByRole('heading', { name: 'Global Activity', exact: true }).waitFor();
             assert.match(await id('metric-analytics-workspacesCreated').innerText(), /Yards created/i);
             assert.equal(await id('value-analytics-countSessionsCreated').innerText(), '143');
             await page.goto(`${origin}/help`, { waitUntil: 'domcontentloaded' });
-            await page.getByRole('heading', { name: 'Help & workflow' }).waitFor();
+            await page.getByRole('heading', { name: 'Help & Workflow' }).waitFor();
             await page.goto(`${origin}/admin/analytics`, { waitUntil: 'domcontentloaded' });
             await id('metric-analytics-countSessionsCreated').waitFor();
             await id('button-analytics-range-7').click();
@@ -576,7 +597,7 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             await page.reload({ waitUntil: 'domcontentloaded' });
             await id('link-return-yard').waitFor();
             assert.equal(
-              await page.getByRole('heading', { name: 'Administrator access required' }).count(),
+              await page.getByRole('heading', { name: 'Administrator Access Required' }).count(),
               1,
             );
             assert.equal(analyticsRequests.length, analyticsCallsBeforeDenial,

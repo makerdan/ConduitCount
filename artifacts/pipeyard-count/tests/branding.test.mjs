@@ -60,7 +60,7 @@ test('product-authored UI copy and visible API errors use Yard, not workspace te
 
 test('shared brand label and landing page footer use the ConduitCount brand', () => {
   const brandLabel = app.match(
-    /function Brand\(\)\s*\{[\s\S]*?<span className="brand[^"]*">([^<]+)<\/span>/,
+    /function Brand\([^)]*\)\s*\{[\s\S]*?<span className="brand[^"]*">([^<]+)<\/span>/,
   )?.[1];
   const footerBrand = app.match(/<footer\b[^>]*>[\s\S]*?<span>([^<]*)<\/span>/)?.[1];
 

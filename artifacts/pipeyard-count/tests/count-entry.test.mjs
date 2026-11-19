@@ -74,7 +74,7 @@ test("yard PDF downloads only saved quantities and opt-in protected evidence", {
     await context.route('**/api/**', async route => {
       const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === `/api/yard/sessions/${id}`) return route.fulfill({ json: {
-        id, title: 'Yard walkthrough', countDate: '2026-11-19', status: 'in_progress',
+        id, title: 'north-yard: “a ConduitCount walk” w/ EMT & PVC', countDate: '2026-11-19', status: 'in_progress',
         countMethod: 'areas_first', currentLocationId: null, updatedAt: '2026-11-19', mapPins: [],
         locations: [{ id: null, name: 'Primary location', kind: 'primary', position: 0 },
           { id: rack, name: 'Rack North', kind: 'area', position: 1, shelfId: rack }],
@@ -149,6 +149,7 @@ test("yard PDF downloads only saved quantities and opt-in protected evidence", {
       throw new Error(`Missing sheet ${filename}`);
     };
     await first.goto(`${origin}/sessions/${id}`);
+    await first.getByRole('heading', { level: 1, name: 'North-Yard: “A ConduitCount Walk” W/ EMT & PVC', exact: true }).waitFor();
     await first.getByTestId('input-session-item-search').fill('REPORT-00');
     await first.getByTestId('option-session-item-report-item-0').click();
     await first.getByTestId('input-primary-singles-report-item-0').fill('987654');
@@ -159,6 +160,7 @@ test("yard PDF downloads only saved quantities and opt-in protected evidence", {
     const compact = await readPdf(await download('pdf'));
     assert.equal(compact.text.length, 1);
     assert.match(compact.text[0], /A workspace exact.*2026-11-19.*IN PROGRESS.*TOTAL PIECES.*3.*TOTAL LINEAR FEET.*30\.375 ft/);
+    assert.match(compact.text[0], /north-yard: “a ConduitCount walk” w\/ EMT & PVC/);
     assert.match(compact.text[0], /Rack North.*Subtotal: 0 pieces \/ 0 ft.*REPORT-01/);
     assert.match(compact.text[0], /REPORT-00.*10\.125 ft stock length/);
     assert.doesNotMatch(compact.text[0], /987654|Photo evidence appendix/);
@@ -605,7 +607,7 @@ test("photo pile uploads, manual pins, reviewed totals, and saved coordinates su
       }
     });
     await first.goto(`${origin}/sessions/${syncSession}`);
-    await first.getByRole("heading", { name: "Saved sync count", exact: true }).waitFor();
+    await first.getByRole("heading", { name: "Saved Sync Count", exact: true }).waitFor();
     await first.getByTestId("input-session-item-search").fill("SYNC-1");
     await first.getByTestId(`option-session-item-${syncItem}`).click();
     await first.getByTestId(`card-count-item-${syncItem}`).waitFor();
@@ -771,7 +773,7 @@ test("photo editors survive populated location switches, deletion, and late save
 test("personal count defaults save to the account and start new sessions with that method", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, errors, requests }) => {
     await first.goto(`${new URL(first.url()).origin}/settings`);
-    await first.getByRole("heading", { name: "Personal settings", exact: true }).waitFor();
+    await first.getByRole("heading", { name: "Personal Settings", exact: true }).waitFor();
     await first.getByTestId("settings-radio-areas-first").check();
     await first.getByTestId("button-save-personal-settings").click();
     await first.getByTestId("status-settings-save-success").waitFor();
@@ -796,7 +798,7 @@ test("personal count defaults save to the account and start new sessions with th
 test("personal count preference remains selected and can be saved after a failed request", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, errors, requests, failNextPersonalSettingsSave }) => {
     await first.goto(`${new URL(first.url()).origin}/settings`);
-    await first.getByRole("heading", { name: "Personal settings", exact: true }).waitFor();
+    await first.getByRole("heading", { name: "Personal Settings", exact: true }).waitFor();
     await first.getByTestId("settings-radio-areas-first").check();
     failNextPersonalSettingsSave();
     await first.getByTestId("button-save-personal-settings").click();
@@ -821,7 +823,7 @@ test("Clerk account and security controls stay reachable in personal settings on
     for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 640 }]) {
       await first.setViewportSize(viewport);
       await first.goto(`${new URL(first.url()).origin}/settings`);
-      await first.getByRole("heading", { name: "Personal settings", exact: true }).waitFor();
+      await first.getByRole("heading", { name: "Personal Settings", exact: true }).waitFor();
 
       const accountControls = first.getByRole("tab", { name: "Profile", exact: true });
       await accountControls.waitFor({ state: "visible" });
@@ -970,7 +972,7 @@ test("custom-item create failure keeps the form recoverable until a successful r
 
     try {
       await page.goto(`${origin}/sessions/${sessionId}`);
-      await page.getByRole("heading", { name: session.title, exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Custom Item Retry Count", exact: true }).waitFor();
       // This is the returnTo destination used by the count's "Add a custom
       // item" action; start from the real session and keep its ID in the flow.
       await page.goto(`${origin}/catalog?returnTo=${encodeURIComponent(sessionId)}`);
@@ -1232,7 +1234,7 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
 
     try {
       await page.goto(`${origin}/sessions/${sessionId}`);
-      await page.getByRole("heading", { name: session.title, exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Section Order Count", exact: true }).waitFor();
       const chooser = page.getByLabel("Choose a catalog item", { exact: true });
       const areas = page.locator('[aria-label="Location totals"]');
       const countingMethod = page.locator('[aria-label="Counting method"]');
@@ -2025,7 +2027,7 @@ test("catalog update failure keeps edited fields available for an explicit retry
 
     try {
       await page.goto(`${origin}/catalog`);
-      await page.getByRole("heading", { name: "Item catalog", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Item Catalog", exact: true }).waitFor();
       await page.getByTestId(`button-edit-item-${itemId}`).click();
 
       const form = page.getByRole("dialog", { name: "Edit catalog item", exact: true });
