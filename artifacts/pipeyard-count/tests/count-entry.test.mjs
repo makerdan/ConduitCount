@@ -2076,6 +2076,120 @@ test("catalog update failure keeps edited fields available for an explicit retry
   }
 });
 
+test("sequential EMT edits reject an invalid carried-forward field and save the exact corrected item", { timeout: 180_000 }, async t => {
+  await yardSyncFixture(async ({ first, context, origin, errors }) => {
+    const lengthNote = "The lift sheet lists footage. Presets use footage divided by the item's 10-foot stock length; verify the stock length if the label differs.";
+    const basis = " Supplier lift-sheet footage is converted to pieces per lift using the item's 10-foot stock length.";
+    const rows = [
+      ["EMT12", '1/2" EMT CONDUIT', `1/2-inch electrical metallic tubing conduit.${basis}`, [700], lengthNote],
+      ["EMT34", '3/4" EMT CONDUIT', `3/4-inch electrical metallic tubing conduit.${basis}`, [500], lengthNote],
+      ["EMT34RED", '3/4" EMT RED', "3/4-inch electrical metallic tubing conduit with a red finish.", [], null],
+    ].map(([sku, description, expandedDescription, liftSizes, idNotes], index) => ({
+      id: `e3700000-0000-4000-8000-00000000000${index + 1}`,
+      vendor: "CON", sku, description, expandedDescription, unitLength: 10, liftSizes, idNotes,
+      images: [],
+      createdAt: "2026-11-19T12:00:00.000Z",
+      updatedAt: "2026-11-19T12:00:00.000Z",
+    }));
+    const [knownGood, target, neighbor] = rows;
+    // Intentionally inject a legacy invalid value; the supplied EMT34 is valid.
+    target.expandedDescription = target.expandedDescription.padEnd(2001, "x");
+    const stored = new Map(rows.map(item => [item.id, structuredClone(item)]));
+    const attempts = [], fixtureErrors = [];
+    let reads = 0;
+    const payload = ({ vendor, sku, description, expandedDescription, unitLength, liftSizes, idNotes, images }) =>
+      ({ vendor, sku, description, expandedDescription, unitLength, liftSizes, idNotes, images });
+
+    await context.route("**/api/yard/items**", async route => {
+      const req = route.request();
+      const { pathname } = new URL(req.url());
+      if (req.method() === "GET" && pathname === "/api/yard/items") {
+        reads++;
+        return route.fulfill({ json: [...stored.values()] });
+      }
+      const match = /^\/api\/yard\/items\/([^/]+)$/.exec(pathname);
+      if (req.method() !== "PATCH") return route.fallback();
+      const id = match?.[1], data = req.postDataJSON();
+      attempts.push({ id, data });
+      if (!stored.has(id)) {
+        fixtureErrors.push(pathname);
+        return route.fulfill({ status: 404, json: { error: "Catalog item not found" } });
+      }
+      if (data.expandedDescription?.length > 2000) {
+        return route.fulfill({ status: 400, json: {
+          error: "Invalid catalog item fields", invalidFields: ["expandedDescription"], detail: "private diagnostic",
+        } });
+      }
+      const saved = { ...stored.get(id), ...data };
+      stored.set(id, saved);
+      return route.fulfill({ json: saved });
+    });
+
+    await first.goto(`${origin}/catalog`);
+    const search = first.getByTestId("input-search-catalog");
+    const form = first.getByRole("dialog", { name: "Edit catalog item", exact: true });
+    const input = name => form.getByTestId(`input-item-${name}`);
+    const card = item => first.getByTestId(`card-item-${item.id}`);
+    const open = item => card(item).getByTestId(`button-edit-item-${item.id}`).click();
+    const save = form.getByTestId("button-save-item");
+    const success = first.getByText("Item details saved.", { exact: true });
+
+    await search.fill("EMT12");
+    await open(knownGood);
+    await input("description").fill("  Half-inch EMT fixture edit  ");
+    await save.click();
+    await form.waitFor({ state: "hidden" });
+    await success.waitFor();
+    const firstSaved = { ...knownGood, description: "Half-inch EMT fixture edit" };
+    assert.deepEqual(attempts, [{ id: knownGood.id, data: payload(firstSaved) }]);
+    assert.deepEqual(stored.get(knownGood.id), firstSaved);
+
+    await search.fill("emt34");
+    await card(neighbor).getByText("EMT34RED", { exact: true }).waitFor();
+    await card(target).getByText("EMT34", { exact: true }).waitFor();
+    await open(target);
+    assert.equal(await input("vendor").inputValue(), "CON");
+    assert.equal(await input("sku").inputValue(), "EMT34");
+    assert.equal(await input("description").inputValue(), target.description);
+    assert.equal(await input("expanded-description").inputValue(), target.expandedDescription);
+    assert.equal(await form.getByTestId("select-item-length").inputValue(), "10");
+    assert.equal(await input("lift-sizes").inputValue(), "500");
+    assert.equal(await input("id-notes").inputValue(), target.idNotes);
+    await input("description").fill("  Three-quarter EMT fixture edit  ");
+    await input("id-notes").fill(" ");
+    const rejected = { ...target, description: "Three-quarter EMT fixture edit", idNotes: null };
+    await save.click();
+    await form.getByRole("alert").getByText("Item not saved. Shorten the expanded description to 2,000 characters or fewer.", { exact: true }).waitFor();
+    assert.deepEqual(attempts.slice(1), [{ id: target.id, data: payload(rejected) }]);
+    assert.deepEqual(stored.get(target.id), target, "validation rejection did not change fixture storage");
+    assert.equal(await input("sku").inputValue(), target.sku);
+    assert.equal(await input("description").inputValue(), "  Three-quarter EMT fixture edit  ");
+    assert.equal(await input("id-notes").inputValue(), " ");
+    assert.equal(await input("expanded-description").inputValue(), target.expandedDescription);
+    assert.equal(await success.count(), 0, "an earlier success must not appear to confirm this rejection");
+    assert.equal(await save.isEnabled(), true);
+
+    const corrected = { ...rejected, expandedDescription: "3/4-inch electrical metallic tubing conduit." };
+    await input("expanded-description").fill(corrected.expandedDescription);
+    await save.click();
+    await form.waitFor({ state: "hidden" });
+    await success.waitFor();
+    assert.deepEqual(attempts.slice(2), [{ id: target.id, data: payload(corrected) }]);
+    const readsBeforeReload = reads;
+    await first.reload();
+    await search.fill("emt34");
+    await open(target);
+    assert.ok(reads > readsBeforeReload, "the reopened editor used a fresh catalog response");
+    assert.equal(await input("description").inputValue(), corrected.description);
+    assert.equal(await input("expanded-description").inputValue(), corrected.expandedDescription);
+    assert.equal(await input("id-notes").inputValue(), "");
+    assert.deepEqual([...stored.values()], [firstSaved, corrected, neighbor]);
+    assert.deepEqual(fixtureErrors, []);
+    assert.deepEqual(errors, []);
+    t.diagnostic(`First PATCH ${knownGood.id} accepted; ${target.id} rejected at fixture field validation (400 expandedDescription), then accepted and read back; ${neighbor.id} unchanged.`);
+  });
+});
+
 test('two devices refresh shared counts without replacing exact local inputs or old-Yard results', { timeout: 120000 }, async () => {
   await yardSyncFixture(async ({ first, origin, requests, errors, select, newDevice, configureSession, photoSets }) => {
     const { page: teammate, device } = await newDevice();

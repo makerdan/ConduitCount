@@ -5,9 +5,12 @@ import type { NextFunction, Request, Response } from "express";
 import {
   CreateCountSessionBody,
   CreateYardItemBody,
+  CreateYardItemResponse,
   GetCountSessionForAccountResponse,
   ListSuppliedCatalogResponse,
+  ListYardItemsResponse,
   UpdateCountSessionForAccountBody,
+  UpdateYardItemForAccountResponse,
 } from "@workspace/api-zod";
 import { createCatalogImportEndpoint } from "./catalogImportEndpoint";
 import { getCountSessionTitle } from "./countSessionTitle";
@@ -169,6 +172,85 @@ const makeItem = (overrides: Partial<ImportItem> = {}): ImportItem => ({
   liftSizes: [25],
   idNotes: null,
   ...overrides,
+});
+
+test("catalog PATCH reports safe field names and leaves the row unchanged on rejection", { timeout: 30000 }, async () => {
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+  const userId = `catalog-edit-${randomUUID()}`;
+  const workspaceId = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    await pool.query("INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Catalog edit fixture')", [workspaceId]);
+    await pool.query("INSERT INTO yard_workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')", [workspaceId, userId]);
+    const send = async (path = "", method = "GET", data?: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/yard/items${path}`, {
+        method, headers: { "content-type": "application/json", "x-workspace-id": workspaceId },
+        body: data === undefined ? undefined : JSON.stringify(data),
+        signal: AbortSignal.timeout(5000),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const fixture = (sku: string) => ({ ...listSuppliedCatalog().find(item =>
+      item.vendor === "CON" && item.sku === sku)!, images: [] });
+    const [first, target, neighbor] = [fixture("EMT12"), fixture("EMT34"), fixture("EMT34RED")];
+    const created = [];
+    for (const item of [first, target, neighbor]) {
+      const result = await send("", "POST", item);
+      assert.equal(result.status, 201);
+      created.push(CreateYardItemResponse.parse(result.body));
+    }
+    const [firstRow, targetRow, neighborRow] = created;
+    const firstSave = await send(`/${firstRow.id}`, "PATCH", { ...first, description: "Half-inch fixture edit" });
+    assert.equal(firstSave.status, 200);
+    const firstSavedRow = UpdateYardItemForAccountResponse.parse(firstSave.body);
+    assert.equal(firstSavedRow.id, firstRow.id);
+    const valid = { ...target, description: "Three-quarter fixture edit", idNotes: null };
+    assert.deepEqual(await send(`/${targetRow.id}`, "PATCH", {
+      ...valid, expandedDescription: "x".repeat(2001), liftSizes: [0, -1],
+    }), {
+      status: 400, body: { error: "Invalid catalog item fields", invalidFields: ["expandedDescription", "liftSizes"] },
+    });
+    const readRows = async () => {
+      const result = await send();
+      assert.equal(result.status, 200);
+      return new Map(ListYardItemsResponse.parse(result.body).map(row => [row.id, row]));
+    };
+    assert.deepEqual((await readRows()).get(targetRow.id), targetRow);
+    const saved = await send(`/${targetRow.id}`, "PATCH", valid);
+    assert.equal(saved.status, 200);
+    const savedRow = UpdateYardItemForAccountResponse.parse(saved.body);
+    assert.equal(savedRow.id, targetRow.id);
+    assert.equal(savedRow.description, valid.description);
+    assert.equal(savedRow.idNotes, null);
+    const final = await readRows();
+    assert.equal(final.size, 3);
+    assert.deepEqual(final.get(targetRow.id), savedRow);
+    assert.deepEqual(final.get(firstRow.id), firstSavedRow);
+    assert.deepEqual(final.get(neighborRow.id), neighborRow);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await pool.query("DELETE FROM yard_items WHERE user_id = $1", [userId]);
+    await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+  }
 });
 
 function responseRecorder() {

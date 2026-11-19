@@ -42,6 +42,7 @@ import {
 import { CatalogItemCard } from '@/components/catalog-item-card';
 import { CatalogItemGroups } from '@/components/catalog-item-groups';
 import { CatalogImportDialog } from '@/components/catalog-import-dialog';
+import { catalogEditError } from '@/lib/catalog-edit-error';
 import NotFound from '@/pages/not-found';
 import { BarcodeTools } from '@/components/barcode-tools';
 import { BarcodeScanner, SCANNER_YARD_LEAVING, type ScanSelection } from '@/components/barcode-scanner';
@@ -1044,7 +1045,7 @@ function CatalogPage() {
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), idNotes: item.idNotes ?? '', images: [...item.images] });
-    setError(''); setEditing(item);
+    setError(''); setNotice(''); setEditing(item);
   };
   const closeForm = () => {
     setAdding(false);
@@ -1066,7 +1067,7 @@ function CatalogPage() {
       }
       closeForm(); setNotice(editing ? 'Item details saved.' : 'Item added to the catalog.'); window.setTimeout(() => setNotice(''), 3500);
     };
-    if (editing) update.mutate({ itemId: editing.id, data: payload }, { onSuccess: () => success(), onError: () => setError('Could not save this item. Please try again.') });
+    if (editing) update.mutate({ itemId: editing.id, data: payload }, { onSuccess: () => success(), onError: failure => setError(catalogEditError(failure)) });
     else create.mutate({ data: payload }, { onSuccess: created => success(created.id), onError: () => setError('Could not add this item. Please try again.') });
   };
   const uploadImage = async (file?: File) => {

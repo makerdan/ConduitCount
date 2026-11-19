@@ -1616,8 +1616,12 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
   const params = UpdateYardItemForAccountParams.safeParse(req.params);
   const parsed = UpdateYardItemForAccountBody.safeParse(req.body);
   if (!params.success || !parsed.success) {
+    const invalidFields = parsed.error?.issues.flatMap(({ path: [field] }) =>
+      typeof field === "string" && Object.hasOwn(UpdateYardItemForAccountBody.shape, field) ? [field] : [],
+    ) ?? [];
     res.status(400).json({
-      error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
+      error: params.success ? "Invalid catalog item fields" : "Invalid catalog item ID",
+      ...(params.success && { invalidFields: [...new Set(invalidFields)] }),
     });
     return;
   }

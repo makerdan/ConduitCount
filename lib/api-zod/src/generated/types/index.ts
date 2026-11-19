@@ -9,6 +9,7 @@
 export * from './barcodeInput';
 export * from './barcodeMatch';
 export * from './barcodeMatchType';
+export * from './catalogEditRejection';
 export * from './catalogImportInput';
 export * from './catalogImportItemInput';
 export * from './catalogImportItemInputUnitLength';

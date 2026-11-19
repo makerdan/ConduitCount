@@ -22,6 +22,7 @@ import type {
 import type {
   BarcodeInput,
   BarcodeMatch,
+  CatalogEditRejection,
   CatalogImportInput,
   CatalogImportResult,
   CatalogItem,
@@ -2092,7 +2093,7 @@ return customFetch<CatalogItem>(getUpdateYardItemForAccountUrl(itemId),
 
 export const getUpdateYardItemForAccountMutationKey = () => ['updateYardItemForAccount'] as const;
 
-export const getUpdateYardItemForAccountMutationOptions = <TError = ErrorType<void>,
+export const getUpdateYardItemForAccountMutationOptions = <TError = ErrorType<CatalogEditRejection | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext> => {
 
@@ -2121,13 +2122,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateYardItemForAccountMutationResult = NonNullable<Awaited<ReturnType<typeof updateYardItemForAccount>>>
     export type UpdateYardItemForAccountMutationBody = BodyType<CatalogItemInput>
-    export type UpdateYardItemForAccountMutationError = ErrorType<void>
+    export type UpdateYardItemForAccountMutationError = ErrorType<CatalogEditRejection | void>
     export type UpdateYardItemForAccountMutationVariables = {itemId: string;data: BodyType<CatalogItemInput>}
 
     /**
  * @summary Update a catalog item
  */
-export const useUpdateYardItemForAccount = <TError = ErrorType<void>,
+export const useUpdateYardItemForAccount = <TError = ErrorType<CatalogEditRejection | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof updateYardItemForAccount>>,

@@ -131,6 +131,12 @@ export interface CatalogItem {
   updatedAt: string;
 }
 
+export interface CatalogEditRejection {
+  error: string;
+  /** Top-level catalog input fields that failed validation, when known */
+  invalidFields?: string[];
+}
+
 export type CatalogItemInputUnitLength = typeof CatalogItemInputUnitLength[keyof typeof CatalogItemInputUnitLength];
 
 
