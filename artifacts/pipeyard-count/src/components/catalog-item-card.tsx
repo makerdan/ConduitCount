@@ -47,46 +47,43 @@ export function CatalogItemCard({
             </div>
           )}
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-bold">{item.vendor}</h3>
-              <span className="mono rounded bg-[#ecebe4] px-2 py-1 text-[11px] font-semibold">
+            <h3 className="text-[1.3125rem] font-bold leading-tight text-[#58635d] [overflow-wrap:anywhere]">
+              {descriptionBullets.length > 0 ? (
+                <button
+                  type="button"
+                  aria-expanded={detailsExpanded}
+                  aria-controls={detailsId}
+                  onClick={() => setDetailsExpanded((expanded) => !expanded)}
+                  className="inline-flex min-h-11 max-w-full items-center gap-1 text-left underline decoration-[#b8c3b6] underline-offset-2 hover:text-[#315e45] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]"
+                  data-testid={`button-item-description-${item.id}`}
+                >
+                  <span className="min-w-0">{item.description}</span>
+                  <ChevronDown
+                    size={15}
+                    aria-hidden="true"
+                    className={`shrink-0 transition-transform ${detailsExpanded ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              ) : item.description}
+            </h3>
+            <div className="mt-1 flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
+              <span className="min-w-0 font-bold">{item.vendor}</span>
+              <span className="mono min-w-0 rounded bg-[#ecebe4] px-2 py-1 text-[11px] font-semibold">
                 {item.sku}
               </span>
             </div>
-            {descriptionBullets.length > 0 ? (
-              <>
-                <h3 className="mt-1">
-                  <button
-                    type="button"
-                    aria-expanded={detailsExpanded}
-                    aria-controls={detailsId}
-                    aria-label={`${detailsExpanded ? 'Hide' : 'Show'} expanded details for ${item.description}`}
-                    onClick={() => setDetailsExpanded((expanded) => !expanded)}
-                    className="inline-flex min-h-11 max-w-full items-center gap-1 text-left text-sm font-semibold text-[#58635d] underline decoration-[#b8c3b6] underline-offset-2 hover:text-[#315e45] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]"
-                    data-testid={`button-item-description-${item.id}`}
-                  >
-                    <span>{item.description}</span>
-                    <ChevronDown
-                      size={15}
-                      aria-hidden="true"
-                      className={`shrink-0 transition-transform ${detailsExpanded ? 'rotate-180' : ''}`}
-                    />
-                  </button>
-                </h3>
-                <ul
-                  id={detailsId}
-                  aria-label={`Expanded details for ${item.vendor} ${item.sku}`}
-                  hidden={!detailsExpanded}
-                  className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-[#7d857e]"
-                  data-testid={`catalog-expanded-description-${item.id}`}
-                >
-                  {descriptionBullets.map((bullet, index) => (
-                    <li key={`${index}-${bullet}`}>{bullet}</li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <h3 className="mt-1 text-sm text-[#58635d]">{item.description}</h3>
+            {descriptionBullets.length > 0 && (
+              <ul
+                id={detailsId}
+                aria-label={`Expanded details for ${item.vendor} ${item.sku}`}
+                hidden={!detailsExpanded}
+                className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-[#7d857e]"
+                data-testid={`catalog-expanded-description-${item.id}`}
+              >
+                {descriptionBullets.map((bullet, index) => (
+                  <li key={`${index}-${bullet}`}>{bullet}</li>
+                ))}
+              </ul>
             )}
           </div>
         </div>

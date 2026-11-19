@@ -85,6 +85,9 @@ try {
     });
 
     assert.match(html, /Schedule 40, 2-inch, 20-foot PVC conduit\./);
+    assert.equal((html.match(/<h3\b/g) ?? []).length, 1);
+    assert.match(html, /<h3\b[^>]*>Schedule 40, 2-inch, 20-foot PVC conduit\.<\/h3><div[^>]*><span[^>]*>PVC<\/span><span[^>]*>PVC2X20<\/span>/);
+    assert.doesNotMatch(html, /aria-(expanded|controls)=/);
     assert.doesNotMatch(html, /button-item-description-no-details/);
     assert.doesNotMatch(html, /catalog-expanded-description-no-details/);
   });
@@ -99,6 +102,19 @@ try {
     assert.match(html, /aria-expanded="false"/);
     assert.match(html, /aria-controls="catalog-item-details-/);
     assert.match(html, /<ul[^>]*hidden[^>]*data-testid="catalog-expanded-description-description-bullets"/);
+    const heading = html.match(/<h3\b[^>]*>(.*?)<\/h3>/);
+    assert.ok(heading);
+    assert.equal((html.match(/<h3\b/g) ?? []).length, 1);
+    assert.match(heading[1], /^<button\b.*>Schedule 40, 2-inch, 20-foot PVC conduit\.<\/span>.*<\/button>$/);
+    const controlledId = heading[1].match(/aria-controls="([^"]+)"/)?.[1];
+    const afterHeading = html.slice(heading.index + heading[0].length);
+    const detailsTag = afterHeading.match(
+      /^<div[^>]*><span[^>]*>PVC<\/span><span[^>]*>PVC2X20<\/span><\/div>(<ul\b[^>]*>)/,
+    )?.[1];
+    assert.ok(controlledId);
+    assert.ok(detailsTag, 'the vendor and SKU row sits between the heading and details');
+    const detailsId = detailsTag.match(/\sid="([^"]+)"/)?.[1];
+    assert.equal(detailsId, controlledId);
     assert.match(html, />First existing note\.<\/li>/);
     assert.match(html, />Second existing note\.<\/li>/);
     assert.match(html, />Supplier lift-sheet footage is converted to pieces per lift\.<\/li>/);
