@@ -551,6 +551,104 @@ paths:
           description: Deleted location count line
         "404":
           description: Session, location, or catalog item not found
+  /yard/sessions/{sessionId}/photo-sets:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: listCountPhotoSets
+      tags: [pipeyard]
+      summary: List photo sets in a count session
+      responses:
+        "200":
+          description: Protected photo sets, layouts, pins, and applied totals
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CountPhotoSet" }
+        "404":
+          description: Count session not found
+    post:
+      operationId: createCountPhotoSet
+      tags: [pipeyard]
+      summary: Create a session- and location-scoped photo set
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CountPhotoSetInput" }
+      responses:
+        "201":
+          description: Created photo set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CountPhotoSet" }
+        "404":
+          description: Session or location not found
+        "409":
+          description: Completed count sessions are read-only
+  /yard/photo-sets/{photoSetId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: photoSetId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: updateCountPhotoSet
+      tags: [pipeyard]
+      summary: Save photo order, composition, and manual pins
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CountPhotoSetInput" }
+      responses:
+        "200":
+          description: Updated photo set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CountPhotoSet" }
+        "404":
+          description: Photo set, session, location, or catalog item not found
+        "409":
+          description: Completed count sessions are read-only
+    delete:
+      operationId: deleteCountPhotoSet
+      tags: [pipeyard]
+      summary: Delete a photo set
+      responses:
+        "204":
+          description: Photo set deleted
+        "404":
+          description: Photo set not found
+        "409":
+          description: Completed count sessions are read-only
+  /yard/photo-sets/{photoSetId}/apply:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: photoSetId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: applyCountPhotoSet
+      tags: [pipeyard]
+      summary: Apply reviewed pin totals to primary singles
+      responses:
+        "200":
+          description: Updated photo set and applied item totals
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CountPhotoSetApplyResult" }
+        "404":
+          description: Photo set, session, location, or catalog item not found
+        "409":
+          description: Completed count session or invalid total adjustment
   /yard/summary:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -1183,6 +1281,82 @@ components:
             totalLinearFeet: { type: integer }
             unitLengthSnapshot: { type: [integer, "null"], minimum: 0 }
             updatedAt: { type: string, format: date-time }
+    CountPhotoSet:
+      type: object
+      required: [id, sessionId, locationId, title, compositionMode, photos, pins, appliedTotals, appliedCountKind, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        sessionId: { type: string, format: uuid }
+        locationId: { type: ["string", "null"], format: uuid }
+        title: { type: string, minLength: 1, maxLength: 120 }
+        compositionMode: { type: string, enum: [horizontal, vertical, manual] }
+        photos:
+          type: array
+          maxItems: 12
+          items: { $ref: "#/components/schemas/CountPhotoPlacement" }
+        pins:
+          type: array
+          maxItems: 300
+          items: { $ref: "#/components/schemas/CountPhotoPin" }
+        appliedTotals:
+          type: array
+          items: { $ref: "#/components/schemas/CountPhotoAppliedTotal" }
+        appliedCountKind: { type: ["string", "null"], enum: [primarySingles, overstockSingles, damagedSingles, null] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CountPhotoSetInput:
+      type: object
+      additionalProperties: false
+      required: [locationId, title, compositionMode, photos, pins]
+      properties:
+        locationId: { type: ["string", "null"], format: uuid }
+        title: { type: string, minLength: 1, maxLength: 120 }
+        compositionMode: { type: string, enum: [horizontal, vertical, manual] }
+        photos:
+          type: array
+          maxItems: 12
+          items: { $ref: "#/components/schemas/CountPhotoPlacement" }
+        pins:
+          type: array
+          maxItems: 300
+          items: { $ref: "#/components/schemas/CountPhotoPin" }
+    CountPhotoPlacement:
+      type: object
+      additionalProperties: false
+      required: [objectPath, position, x, y, width, height]
+      properties:
+        objectPath: { type: string, minLength: 1, maxLength: 2048 }
+        position: { type: integer, minimum: 0, maximum: 11 }
+        x: { type: number, minimum: 0, maximum: 100 }
+        y: { type: number, minimum: 0, maximum: 100 }
+        width: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        height: { type: number, exclusiveMinimum: 0, maximum: 100 }
+    CountPhotoPin:
+      type: object
+      additionalProperties: false
+      required: [id, x, y, label, quantity, itemId]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 80 }
+        x: { type: number, minimum: 0, maximum: 100 }
+        y: { type: number, minimum: 0, maximum: 100 }
+        label: { type: string, minLength: 1, maxLength: 120 }
+        quantity: { type: integer, minimum: 0, maximum: 1000000 }
+        itemId: { type: string, format: uuid }
+    CountPhotoAppliedTotal:
+      type: object
+      additionalProperties: false
+      required: [itemId, quantity]
+      properties:
+        itemId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 0, maximum: 1000000 }
+    CountPhotoSetApplyResult:
+      type: object
+      required: [photoSet, appliedTotals]
+      properties:
+        photoSet: { $ref: "#/components/schemas/CountPhotoSet" }
+        appliedTotals:
+          type: array
+          items: { $ref: "#/components/schemas/CountPhotoAppliedTotal" }
     CountLocation:
       type: object
       required: [id, name, kind, position]
@@ -1227,6 +1401,7 @@ components:
         sessionId: { type: string, format: uuid }
         locationId: { type: [string, "null"], format: uuid }
         itemId: { type: string, format: uuid }
+        photoSetId: { type: string, format: uuid }
     ImageUploadUrl:
       type: object
       required: [uploadURL, objectPath]

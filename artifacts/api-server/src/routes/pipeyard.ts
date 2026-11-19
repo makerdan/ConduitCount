@@ -8,6 +8,7 @@ import {
   inArray,
   isNull,
   sql,
+  or,
 } from "drizzle-orm";
 import { Router, type IRouter, type Request, type Response } from "express";
 import {
@@ -66,6 +67,17 @@ import {
   AcceptYardWorkspaceInvitationBody,
   AcceptYardWorkspaceInvitationResponse,
   RevokeYardWorkspaceInvitationParams,
+  ListCountPhotoSetsParams,
+  ListCountPhotoSetsResponse,
+  CreateCountPhotoSetParams,
+  CreateCountPhotoSetBody,
+  CreateCountPhotoSetResponse,
+  UpdateCountPhotoSetParams,
+  UpdateCountPhotoSetBody,
+  UpdateCountPhotoSetResponse,
+  DeleteCountPhotoSetParams,
+  ApplyCountPhotoSetParams,
+  ApplyCountPhotoSetResponse,
 } from "@workspace/api-zod";
 import {
   countLinesTable,
@@ -82,6 +94,7 @@ import {
   yardWorkspacePrivateImportsTable,
   yardWorkspaceInvitationsTable,
   type CountLine,
+  countPhotoSetsTable,
 } from "@workspace/db";
 import {
   importSuppliedCatalogForUser,
@@ -118,6 +131,12 @@ import {
 } from "../lib/pipeyardInvitations";
 import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUpdate";
 import { internalBarcode, parseInternalBarcode } from "./pipeyardBarcodes";
+
+import {
+  calculatePhotoPinApplyPlan,
+  countPhotoSetPhotosMatchScope,
+  sumPhotoPinTotals,
+} from "../lib/countPhotoSets";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -383,6 +402,70 @@ async function validateCountEntryPhotos(
   return true;
 }
 
+async function validatePhotoSetImages(
+  scope: DataScope,
+  sessionId: string,
+  locationId: string | null,
+  photoSetId: string,
+  imagePaths: string[],
+  res: Response,
+  connection: Pick<typeof db, "select">,
+): Promise<boolean> {
+  const uploads = imagePaths.length > 0
+    ? await connection
+        .select({
+          objectPath: imageUploadsTable.objectPath,
+          userId: imageUploadsTable.userId,
+          workspaceId: imageUploadsTable.workspaceId,
+          sessionId: imageUploadsTable.sessionId,
+          locationId: imageUploadsTable.locationId,
+          photoSetId: imageUploadsTable.photoSetId,
+          itemId: imageUploadsTable.itemId,
+          contentType: imageUploadsTable.contentType,
+          size: imageUploadsTable.size,
+        })
+        .from(imageUploadsTable)
+        .where(inArray(imageUploadsTable.objectPath, imagePaths))
+    : [];
+  const photoScope = {
+    userId: scope.userId,
+    workspaceId: scope.workspaceId,
+    sessionId,
+    locationId,
+    photoSetId,
+  };
+  if (!countPhotoSetPhotosMatchScope(imagePaths, uploads, photoScope)) {
+    res.status(403).json({ error: "One or more photos do not belong to this photo set" });
+    return false;
+  }
+  for (const upload of uploads) {
+    if (
+      !(await objectStorageService.verifyUploadedImage(
+        upload.objectPath,
+        upload.size,
+        upload.contentType,
+      ))
+    ) {
+      res.status(400).json({
+        error: "One or more photos are missing or are not valid JPG, PNG, or WEBP images",
+      });
+      return false;
+    }
+  }
+  return true;
+}
+
+async function validatePhotoSetPins(scope: DataScope, itemIds: string[]) {
+  const uniqueIds = [...new Set(itemIds)];
+  if (uniqueIds.length > 300) return false;
+  if (uniqueIds.length === 0) return true;
+  const items = await db
+    .select({ id: yardItemsTable.id })
+    .from(yardItemsTable)
+    .where(and(itemScope(scope), inArray(yardItemsTable.id, uniqueIds)));
+  return items.length === uniqueIds.length;
+}
+
 async function getWorkspaceRole(userId: string, workspaceId: string) {
   const [membership] = await db
     .select({ role: yardWorkspaceMembersTable.role })
@@ -428,6 +511,7 @@ type PrivateYardSnapshot = {
   lines: typeof countLinesTable.$inferSelect[];
   locations: typeof countLocationsTable.$inferSelect[];
   locationLines: typeof countLocationLinesTable.$inferSelect[];
+  photoSets: typeof countPhotoSetsTable.$inferSelect[];
   uploads: typeof imageUploadsTable.$inferSelect[];
 };
 
@@ -452,7 +536,7 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
       .where(and(isNull(countSessionsTable.workspaceId), eq(countSessionsTable.userId, userId))),
   ]);
   const sessionIds = sessions.map((session) => session.id);
-  const [lines, locations] = await Promise.all([
+  const [lines, locations, photoSets] = await Promise.all([
     sessionIds.length > 0
       ? db
           .select()
@@ -465,6 +549,12 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
           .from(countLocationsTable)
           .where(inArray(countLocationsTable.sessionId, sessionIds))
       : Promise.resolve([] as typeof countLocationsTable.$inferSelect[]),
+    sessionIds.length > 0
+      ? db
+          .select()
+          .from(countPhotoSetsTable)
+          .where(inArray(countPhotoSetsTable.sessionId, sessionIds))
+      : Promise.resolve([] as typeof countPhotoSetsTable.$inferSelect[]),
   ]);
   const locationIds = locations.map((location) => location.id);
   const locationLines = locationIds.length > 0
@@ -473,7 +563,7 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
         .from(countLocationLinesTable)
         .where(inArray(countLocationLinesTable.locationId, locationIds))
     : [];
-  const photoPaths = uniquePrivatePhotoPaths(items, [...lines, ...locationLines]);
+  const photoPaths = uniquePrivatePhotoPaths(items, [...lines, ...locationLines], photoSets);
   const uploads = photoPaths.length > 0
     ? await db
         .select()
@@ -486,7 +576,7 @@ async function loadPrivateYardSnapshot(userId: string): Promise<PrivateYardSnaps
           ),
         )
     : [];
-  return { items, sessions, lines, locations, locationLines, uploads };
+  return { items, sessions, lines, locations, locationLines, photoSets, uploads };
 }
 
 function privateCopyResponse(
@@ -1152,7 +1242,7 @@ router.post(
     const sourcePhotoPaths = uniquePrivatePhotoPaths(snapshot.items, [
       ...snapshot.lines,
       ...snapshot.locationLines,
-    ]);
+    ], snapshot.photoSets);
     const registeredPhotoPaths = new Set(snapshot.uploads.map((upload) => upload.objectPath));
     if (sourcePhotoPaths.some((path) => !registeredPhotoPaths.has(path))) {
       res.status(409).json({ error: "A private catalog photo is unavailable to copy." });
@@ -1162,6 +1252,7 @@ router.post(
     const itemIds = new Map(snapshot.items.map((item) => [item.id, randomUUID()]));
     const sessionIds = new Map(snapshot.sessions.map((session) => [session.id, randomUUID()]));
     const locationIds = new Map(snapshot.locations.map((location) => [location.id, randomUUID()]));
+    const photoSetIds = new Map(snapshot.photoSets.map((photoSet) => [photoSet.id, randomUUID()]));
     const copiedObjectPaths: string[] = [];
     const imagePaths = new Map<string, string>();
 
@@ -1248,6 +1339,52 @@ router.post(
             })),
           );
         }
+        if (snapshot.photoSets.length > 0) {
+          await tx.insert(countPhotoSetsTable).values(
+            snapshot.photoSets.map((photoSet) => {
+              const sessionId = sessionIds.get(photoSet.sessionId);
+              if (!sessionId) {
+                throw new PrivateYardCopyError(
+                  409,
+                  "A private photo set references a count session that is not being copied.",
+                );
+              }
+              return {
+                id: photoSetIds.get(photoSet.id)!,
+                sessionId,
+                locationId: photoSet.locationId
+                  ? locationIds.get(photoSet.locationId) ?? null
+                  : null,
+                title: photoSet.title,
+                compositionMode: photoSet.compositionMode,
+                photos: photoSet.photos.map((photo) => {
+                  const objectPath = imagePaths.get(photo.objectPath);
+                  if (!objectPath) {
+                    throw new PrivateYardCopyError(409, "A private photo-set image is unavailable to copy.");
+                  }
+                  return { ...photo, objectPath };
+                }),
+                pins: photoSet.pins.map((pin) => {
+                  const itemId = itemIds.get(pin.itemId);
+                  if (!itemId) {
+                    throw new PrivateYardCopyError(409, "A private photo pin references a catalog item that is not being copied.");
+                  }
+                  return { ...pin, itemId };
+                }),
+                appliedTotals: photoSet.appliedTotals.map((total) => {
+                  const itemId = itemIds.get(total.itemId);
+                  if (!itemId) {
+                    throw new PrivateYardCopyError(409, "A private applied photo count references a catalog item that is not being copied.");
+                  }
+                  return { ...total, itemId };
+                }),
+                appliedCountKind: photoSet.appliedCountKind,
+                createdAt: photoSet.createdAt,
+                updatedAt: photoSet.updatedAt,
+              };
+            }),
+          );
+        }
         if (snapshot.lines.length > 0) {
           const remappedReferences = remapPrivateCountLineReferences(
             snapshot.lines,
@@ -1308,6 +1445,9 @@ router.post(
                 : null,
               locationId: upload.locationId
                 ? locationIds.get(upload.locationId) ?? null
+                : null,
+              photoSetId: upload.photoSetId
+                ? photoSetIds.get(upload.photoSetId) ?? null
                 : null,
               itemId: upload.itemId ? itemIds.get(upload.itemId) ?? null : null,
               name: upload.name,
@@ -1514,7 +1654,15 @@ router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
       .from(countLocationLinesTable)
       .where(eq(countLocationLinesTable.itemId, params.data.itemId))
       .limit(1);
-    if (usedInCount || usedInLocationCount) {
+    const [usedInPhotoSet] = await tx
+      .select({ id: countPhotoSetsTable.id })
+      .from(countPhotoSetsTable)
+      .where(or(
+        sql`${countPhotoSetsTable.pins} @> ${JSON.stringify([{ itemId: params.data.itemId }])}::jsonb`,
+        sql`${countPhotoSetsTable.appliedTotals} @> ${JSON.stringify([{ itemId: params.data.itemId }])}::jsonb`,
+      ))
+      .limit(1);
+    if (usedInCount || usedInLocationCount || usedInPhotoSet) {
       return "used";
     }
     await tx
@@ -2403,5 +2551,522 @@ router.get("/yard/summary", async (req, res): Promise<void> => {
     }),
   );
 });
+
+router.get(
+  "/yard/sessions/:sessionId/photo-sets",
+  async (req, res): Promise<void> => {
+    const params = ListCountPhotoSetsParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, params.data.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Count session not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const photoSets = await db
+      .select()
+      .from(countPhotoSetsTable)
+      .where(eq(countPhotoSetsTable.sessionId, session.id))
+      .orderBy(asc(countPhotoSetsTable.createdAt), asc(countPhotoSetsTable.id));
+    res.json(ListCountPhotoSetsResponse.parse(photoSets));
+  },
+);
+
+router.post(
+  "/yard/sessions/:sessionId/photo-sets",
+  async (req, res): Promise<void> => {
+    const params = CreateCountPhotoSetParams.safeParse(req.params);
+    const parsed = CreateCountPhotoSetBody.safeParse(req.body);
+    if (!params.success || !parsed.success) {
+      res.status(400).json({
+        error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
+      });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, params.data.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Count session not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const input = parsed.data;
+    if (input.photos.length > 0 || input.pins.length > 0) {
+      res.status(400).json({ error: "Create the empty photo set first, then add protected photos and pins." });
+      return;
+    }
+    if (!input.title.trim()) {
+      res.status(400).json({ error: "Photo set names must contain non-space characters" });
+      return;
+    }
+    const result = await mutateInProgressSession(
+      scope,
+      session.id,
+      "Count session not found",
+      async (tx) => {
+        if (input.locationId) {
+          const [location] = await tx
+            .select({ id: countLocationsTable.id })
+            .from(countLocationsTable)
+            .where(and(
+              eq(countLocationsTable.id, input.locationId),
+              eq(countLocationsTable.sessionId, session.id),
+            ))
+            .limit(1);
+          if (!location) return { error: "not_found" as const };
+        }
+        const [photoSet] = await tx
+          .insert(countPhotoSetsTable)
+          .values({
+            sessionId: session.id,
+            locationId: input.locationId,
+            title: input.title.trim(),
+            compositionMode: input.compositionMode,
+            photos: [],
+            pins: [],
+            appliedTotals: [],
+          })
+          .returning();
+        return { photoSet };
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if ("error" in result.value) {
+      res.status(404).json({ error: "Session location not found" });
+      return;
+    }
+    res.status(201).json(CreateCountPhotoSetResponse.parse(result.value.photoSet));
+  },
+);
+
+router.put(
+  "/yard/photo-sets/:photoSetId",
+  async (req, res): Promise<void> => {
+    const params = UpdateCountPhotoSetParams.safeParse(req.params);
+    const parsed = UpdateCountPhotoSetBody.safeParse(req.body);
+    if (!params.success || !parsed.success) {
+      res.status(400).json({
+        error: params.error?.message ?? parsed.error?.message ?? "Invalid request",
+      });
+      return;
+    }
+    const [initialSet] = await db
+      .select()
+      .from(countPhotoSetsTable)
+      .where(eq(countPhotoSetsTable.id, params.data.photoSetId))
+      .limit(1);
+    if (!initialSet) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, initialSet.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const input = parsed.data;
+    if (
+      input.locationId !== initialSet.locationId ||
+      input.photos.some((photo, index) => photo.position !== index) ||
+      input.photos.some((photo) => photo.x + photo.width > 100 || photo.y + photo.height > 100) ||
+      new Set(input.pins.map((pin) => pin.id)).size !== input.pins.length
+    ) {
+      res.status(400).json({ error: "Photo order, pin identifiers, and location scope must be valid" });
+      return;
+    }
+    if (!input.title.trim() || input.pins.some((pin) => !pin.label.trim())) {
+      res.status(400).json({ error: "Photo set and pin labels must contain non-space characters" });
+      return;
+    }
+    let totals;
+    try {
+      totals = sumPhotoPinTotals(input.pins);
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : "Invalid pin quantities" });
+      return;
+    }
+    if (!(await validatePhotoSetPins(scope, input.pins.map((pin) => pin.itemId)))) {
+      res.status(404).json({ error: "Catalog item not found" });
+      return;
+    }
+    if (
+      !(await validatePhotoSetImages(
+        scope,
+        session.id,
+        initialSet.locationId,
+        initialSet.id,
+        input.photos.map((photo) => photo.objectPath),
+        res,
+        db,
+      ))
+    ) return;
+
+    const result = await mutateInProgressSession(
+      scope,
+      session.id,
+      "Photo set not found",
+      async (tx) => {
+        const [photoSet] = await tx
+          .select()
+          .from(countPhotoSetsTable)
+          .where(eq(countPhotoSetsTable.id, initialSet.id))
+          .for("update")
+          .limit(1);
+        if (!photoSet || photoSet.sessionId !== session.id) {
+          return { error: "not_found" as const };
+        }
+        const mappedItemIds = [...new Set(input.pins.map((pin) => pin.itemId))];
+        if (mappedItemIds.length > 0) {
+          const lockedItems = await tx
+            .select({ id: yardItemsTable.id })
+            .from(yardItemsTable)
+            .where(and(itemScope(scope), inArray(yardItemsTable.id, mappedItemIds)))
+            .for("update");
+          if (lockedItems.length !== mappedItemIds.length) {
+            return { error: "not_found" as const };
+          }
+        }
+        const [updated] = await tx
+          .update(countPhotoSetsTable)
+          .set({
+            title: input.title.trim(),
+            compositionMode: input.compositionMode,
+            photos: input.photos,
+            pins: input.pins.map((pin) => ({ ...pin, label: pin.label.trim() })),
+            updatedAt: new Date(),
+          })
+          .where(eq(countPhotoSetsTable.id, photoSet.id))
+          .returning();
+        return { photoSet: updated, totals };
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if ("error" in result.value) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    res.json(UpdateCountPhotoSetResponse.parse(result.value.photoSet));
+  },
+);
+
+router.delete(
+  "/yard/photo-sets/:photoSetId",
+  async (req, res): Promise<void> => {
+    const params = DeleteCountPhotoSetParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [photoSet] = await db
+      .select()
+      .from(countPhotoSetsTable)
+      .where(eq(countPhotoSetsTable.id, params.data.photoSetId))
+      .limit(1);
+    if (!photoSet) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, photoSet.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const result = await mutateInProgressSession(
+      scope,
+      session.id,
+      "Photo set not found",
+      async (tx) => {
+        const [lockedSet] = await tx
+          .select({
+            id: countPhotoSetsTable.id,
+            appliedTotals: countPhotoSetsTable.appliedTotals,
+          })
+          .from(countPhotoSetsTable)
+          .where(and(
+            eq(countPhotoSetsTable.id, photoSet.id),
+            eq(countPhotoSetsTable.sessionId, session.id),
+          ))
+          .for("update")
+          .limit(1);
+        if (!lockedSet) return { error: "not_found" as const };
+        if (lockedSet.appliedTotals.some((total) => total.quantity > 0)) {
+          return { error: "applied" as const };
+        }
+        const [deleted] = await tx
+          .delete(countPhotoSetsTable)
+          .where(and(
+            eq(countPhotoSetsTable.id, photoSet.id),
+            eq(countPhotoSetsTable.sessionId, session.id),
+          ))
+          .returning({ id: countPhotoSetsTable.id });
+        return deleted;
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if (!result.value) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    if ("error" in result.value) {
+      const conflict = result.value.error === "applied";
+      res.status(conflict ? 409 : 404).json({
+        error: conflict
+          ? "Apply zero totals before deleting a photo set with applied count quantities."
+          : "Photo set not found",
+      });
+      return;
+    }
+    res.sendStatus(204);
+  },
+);
+
+router.post(
+  "/yard/photo-sets/:photoSetId/apply",
+  async (req, res): Promise<void> => {
+    const params = ApplyCountPhotoSetParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [initialSet] = await db
+      .select()
+      .from(countPhotoSetsTable)
+      .where(eq(countPhotoSetsTable.id, params.data.photoSetId))
+      .limit(1);
+    if (!initialSet) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    const [session] = await db
+      .select({
+        id: countSessionsTable.id,
+        userId: countSessionsTable.userId,
+        workspaceId: countSessionsTable.workspaceId,
+      })
+      .from(countSessionsTable)
+      .where(eq(countSessionsTable.id, initialSet.sessionId))
+      .limit(1);
+    if (!session) {
+      res.status(404).json({ error: "Photo set not found" });
+      return;
+    }
+    const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
+    if (!scope) return;
+    const result = await mutateInProgressSession(
+      scope,
+      session.id,
+      "Photo set not found",
+      async (tx) => {
+        const [photoSet] = await tx
+          .select()
+          .from(countPhotoSetsTable)
+          .where(eq(countPhotoSetsTable.id, initialSet.id))
+          .for("update")
+          .limit(1);
+        if (!photoSet || photoSet.sessionId !== session.id) {
+          return { error: "not_found" as const };
+        }
+        let targetKind: "primarySingles" | "overstockSingles" | "damagedSingles" = "primarySingles";
+        if (photoSet.locationId) {
+          const [location] = await tx
+            .select({ id: countLocationsTable.id, kind: countLocationsTable.kind })
+            .from(countLocationsTable)
+            .where(and(
+              eq(countLocationsTable.id, photoSet.locationId),
+              eq(countLocationsTable.sessionId, session.id),
+            ))
+            .limit(1);
+          if (!location) return { error: "not_found" as const };
+          if (location.kind === "overstock") targetKind = "overstockSingles";
+          if (location.kind === "damaged") targetKind = "damagedSingles";
+        }
+        let nextTotals;
+        try {
+          nextTotals = sumPhotoPinTotals(photoSet.pins);
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : "Invalid pin quantities" };
+        }
+        const mappedIds = [...new Set([
+          ...nextTotals.map((total) => total.itemId),
+          ...photoSet.appliedTotals.map((total) => total.itemId),
+        ])];
+        if (mappedIds.length > 0) {
+          const catalogItems = await tx
+            .select({ id: yardItemsTable.id })
+            .from(yardItemsTable)
+            .where(and(itemScope(scope), inArray(yardItemsTable.id, mappedIds)));
+          if (catalogItems.length !== mappedIds.length) {
+            return { error: "not_found" as const };
+          }
+        }
+        const existingRows = mappedIds.length === 0
+          ? []
+          : photoSet.locationId
+            ? await tx
+                .select({
+                  itemId: countLocationLinesTable.itemId,
+                  primarySingles: countLocationLinesTable.primarySingles,
+                  overstockSingles: countLocationLinesTable.overstockSingles,
+                  damagedSingles: countLocationLinesTable.damagedSingles,
+                })
+                .from(countLocationLinesTable)
+                .where(and(
+                  eq(countLocationLinesTable.locationId, photoSet.locationId),
+                  inArray(countLocationLinesTable.itemId, mappedIds),
+                ))
+            : await tx
+                .select({
+                  itemId: countLinesTable.itemId,
+                  primarySingles: countLinesTable.primarySingles,
+                  overstockSingles: countLinesTable.overstockSingles,
+                  damagedSingles: countLinesTable.damagedSingles,
+                })
+                .from(countLinesTable)
+                .where(and(
+                  eq(countLinesTable.sessionId, session.id),
+                  inArray(countLinesTable.itemId, mappedIds),
+                ));
+        let plan;
+        try {
+          plan = calculatePhotoPinApplyPlan(
+            nextTotals,
+            photoSet.appliedTotals,
+            new Map(existingRows.flatMap((row) => [
+              [`${row.itemId}:primarySingles`, row.primarySingles] as const,
+              [`${row.itemId}:overstockSingles`, row.overstockSingles] as const,
+              [`${row.itemId}:damagedSingles`, row.damagedSingles] as const,
+            ])),
+            targetKind,
+            photoSet.appliedCountKind,
+          );
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : "Invalid pin total adjustment" };
+        }
+        for (const entry of plan) {
+          if (photoSet.locationId) {
+            const [item] = await tx
+              .select({ unitLength: yardItemsTable.unitLength })
+              .from(yardItemsTable)
+              .where(and(eq(yardItemsTable.id, entry.itemId), itemScope(scope)))
+              .for("update")
+              .limit(1);
+            if (!item) return { error: "not_found" as const };
+            await tx
+              .insert(countLocationLinesTable)
+              .values({
+                locationId: photoSet.locationId,
+                itemId: entry.itemId,
+                primarySingles: entry.kind === "primarySingles" ? entry.quantity : 0,
+                overstockSingles: entry.kind === "overstockSingles" ? entry.quantity : 0,
+                damagedSingles: entry.kind === "damagedSingles" ? entry.quantity : 0,
+                unitLengthSnapshot: item.unitLength,
+              })
+              .onConflictDoUpdate({
+                target: [countLocationLinesTable.locationId, countLocationLinesTable.itemId],
+                set: {
+                  [entry.kind]: entry.quantity,
+                  unitLengthSnapshot: sql`coalesce(${countLocationLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+                  updatedAt: new Date(),
+                },
+              });
+          } else {
+            const [item] = await tx
+              .select({ unitLength: yardItemsTable.unitLength })
+              .from(yardItemsTable)
+              .where(and(eq(yardItemsTable.id, entry.itemId), itemScope(scope)))
+              .for("update")
+              .limit(1);
+            if (!item) return { error: "not_found" as const };
+            await tx
+              .insert(countLinesTable)
+              .values({
+                sessionId: session.id,
+                itemId: entry.itemId,
+                primarySingles: entry.kind === "primarySingles" ? entry.quantity : 0,
+                overstockSingles: entry.kind === "overstockSingles" ? entry.quantity : 0,
+                damagedSingles: entry.kind === "damagedSingles" ? entry.quantity : 0,
+                unitLengthSnapshot: item.unitLength,
+              })
+              .onConflictDoUpdate({
+                target: [countLinesTable.sessionId, countLinesTable.itemId],
+                set: {
+                  [entry.kind]: entry.quantity,
+                  unitLengthSnapshot: sql`coalesce(${countLinesTable.unitLengthSnapshot}, ${item.unitLength})`,
+                  updatedAt: new Date(),
+                },
+              });
+          }
+        }
+        const [updated] = await tx
+          .update(countPhotoSetsTable)
+          .set({ appliedTotals: nextTotals, appliedCountKind: targetKind, updatedAt: new Date() })
+          .where(eq(countPhotoSetsTable.id, photoSet.id))
+          .returning();
+        return { photoSet: updated, appliedTotals: nextTotals };
+      },
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    if ("error" in result.value) {
+      const notFound = result.value.error === "not_found";
+      res.status(notFound ? 404 : 409).json({
+        error: notFound ? "Photo set or mapped catalog item not found" : result.value.error,
+      });
+      return;
+    }
+    res.json(ApplyCountPhotoSetResponse.parse(result.value));
+  },
+);
 
 export default router;

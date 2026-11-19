@@ -21,6 +21,8 @@ export async function yardSyncFixture(run) {
   process.env.PORT = '5001'; process.env.BASE_PATH = '/';
   let vite, browser;
   const requests = [], errors = [];
+  const photoSets = [];
+  let uploadedPhotoCount = 0;
   let personalSettings = { defaultCountMethod: null };
   let shouldFailNextPersonalSettingsSave = false;
   const failNextPersonalSettingsSave = () => { shouldFailNextPersonalSettingsSave = true; };
@@ -31,7 +33,10 @@ export async function yardSyncFixture(run) {
     lines: [], locations: [{ id: 'primary', name: 'Primary location', kind: 'primary', position: 0 }],
     createdAt: '2026-10-27', updatedAt: '2026-10-27' };
   const server = createHttpServer(async (req, res) => {
-    if (req.headers.accept?.includes('text/html')) {
+    if (req.url?.startsWith('/fake-upload/')) {
+      res.writeHead(200);
+      res.end();
+    } else if (req.headers.accept?.includes('text/html')) {
       res.setHeader('Content-Type', 'text/html');
       res.end(await vite.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>'));
     } else vite.middlewares(req, res);
@@ -78,15 +83,76 @@ export async function yardSyncFixture(run) {
             ],
           };
           json = session;
+        } else if (method === 'PATCH' && pathname === `/api/yard/sessions/${session.id}`) {
+          Object.assign(session, entry.data);
+          json = session;
         } else if (pathname === '/api/yard/items') json = { ...item, ...entry.data };
         else if (pathname === `/api/yard/sessions/${sessionId}/locations/primary/items/${itemId}`) {
           json = { ...entry.data, id: 'saved-line', itemId, locationId: 'primary',
             totalPieces: entry.data.primarySingles, totalLinearFeet: entry.data.primarySingles * 20 };
           session.lines = [json];
+        } else if (method === 'POST' && pathname === `/api/yard/sessions/${session.id}/photo-sets`) {
+          json = {
+            id: `photo-set-${photoSets.length + 1}`,
+            sessionId: session.id,
+            ...entry.data,
+            appliedTotals: [],
+            appliedCountKind: null,
+            createdAt: '2026-10-27T00:00:00.000Z',
+            updatedAt: '2026-10-27T00:00:00.000Z',
+          };
+          photoSets.push(json);
+        } else if (method === 'PUT' && pathname.startsWith('/api/yard/photo-sets/')) {
+          const id = pathname.split('/').at(-1);
+          const photoSet = photoSets.find(set => set.id === id);
+          if (!photoSet) return route.fulfill({ status: 404, json: { error: 'Photo set not found' } });
+          Object.assign(photoSet, entry.data, { updatedAt: '2026-10-27T00:01:00.000Z' });
+          json = photoSet;
+        } else if (method === 'POST' && pathname.startsWith('/api/yard/photo-sets/') && pathname.endsWith('/apply')) {
+          const id = pathname.split('/').at(-2);
+          const photoSet = photoSets.find(set => set.id === id);
+          if (!photoSet) return route.fulfill({ status: 404, json: { error: 'Photo set not found' } });
+          const totals = new Map();
+          for (const pin of photoSet.pins) totals.set(pin.itemId, (totals.get(pin.itemId) ?? 0) + pin.quantity);
+          const previous = new Map(photoSet.appliedTotals.map(total => [total.itemId, total.quantity]));
+          for (const item of new Set([...previous.keys(), ...totals.keys()])) {
+            const line = session.lines.find(entry => entry.itemId === item && entry.locationId === photoSet.locationId);
+            const primarySingles = (line?.primarySingles ?? 0) + (totals.get(item) ?? 0) - (previous.get(item) ?? 0);
+            const next = {
+              itemId: item,
+              locationId: photoSet.locationId,
+              primarySingles,
+              primaryBundleCount: line?.primaryBundleCount ?? 0,
+              primaryBundleSize: line?.primaryBundleSize ?? 5,
+              overstockSingles: line?.overstockSingles ?? 0,
+              overstockLifts: line?.overstockLifts ?? [],
+              damagedSingles: line?.damagedSingles ?? 0,
+              entryNote: line?.entryNote ?? '',
+              entryPhotos: line?.entryPhotos ?? [],
+              unitLengthSnapshot: line?.unitLengthSnapshot ?? 20,
+              totalPieces: primarySingles + (line?.primaryBundleCount ?? 0) * (line?.primaryBundleSize ?? 5)
+                + (line?.overstockSingles ?? 0) + (line?.damagedSingles ?? 0),
+              totalLinearFeet: primarySingles * 20,
+            };
+            session.lines = [...session.lines.filter(entry => !(entry.itemId === item && entry.locationId === photoSet.locationId)), next];
+          }
+          photoSet.appliedTotals = [...totals].map(([itemId, quantity]) => ({ itemId, quantity }));
+          photoSet.appliedCountKind = 'primarySingles';
+          json = { photoSet, appliedTotals: photoSet.appliedTotals };
+        } else if (method === 'DELETE' && pathname.startsWith('/api/yard/photo-sets/')) {
+          const id = pathname.split('/').at(-1);
+          const index = photoSets.findIndex(set => set.id === id);
+          if (index >= 0) photoSets.splice(index, 1);
+          return route.fulfill({ status: 204, body: '' });
+        } else if (method === 'POST' && pathname === '/api/storage/uploads/request-url') {
+          const index = ++uploadedPhotoCount;
+          json = { uploadURL: `${origin}/fake-upload/${index}`, objectPath: `/objects/uploads/photo-${index}` };
         } else {
           errors.push(`Unexpected write ${method} ${pathname}`);
           return route.fulfill({ status: 500, json: { error: 'Unexpected write' } });
         }
+      } else if (pathname.startsWith('/api/storage/')) {
+        return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('') });
       } else if (pathname === '/api/yard/me') json = { role: 'user' };
       else if (pathname === '/api/yard/personal-name') json = { name: 'Company Yard' };
       else if (pathname === '/api/yard/personal-settings') json = personalSettings;
@@ -94,6 +160,7 @@ export async function yardSyncFixture(run) {
         ({ id, name: `${i ? 'B' : 'A'} workspace exact`, role: 'owner', memberCount: 1 }));
       else if (pathname.endsWith('/members') || pathname.endsWith('/invitations')) json = [];
       else if (pathname.endsWith('/private-copy')) json = { imported: true };
+      else if (pathname === `/api/yard/sessions/${session.id}/photo-sets`) json = photoSets.filter(set => set.sessionId === session.id);
       else if (pathname === '/api/yard/items') json = [item];
       else if (pathname === '/api/yard/items/supplied') json = [];
       else if (pathname === `/api/yard/sessions/${session.id}`) json = session;
@@ -124,7 +191,8 @@ export async function yardSyncFixture(run) {
       await page.getByTestId('button-yard-menu').click();
       await page.getByTestId(`yard-choice-${id ?? 'personal'}`).click();
     };
-    await run({ first, second, origin, select, requests, errors, context, failNextPersonalSettingsSave });
+    await run({ first, second, origin, select, requests, errors, context, failNextPersonalSettingsSave,
+      photoSets, configureSession: patch => Object.assign(session, patch) });
   } catch (error) {
     console.error('Yard synchronization fixture failure:', error, 'Browser errors:', errors);
     throw error;

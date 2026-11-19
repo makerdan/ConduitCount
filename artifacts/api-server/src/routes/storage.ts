@@ -7,6 +7,7 @@ import {
 } from "@workspace/api-zod";
 import {
   countLocationsTable,
+  countPhotoSetsTable,
   countSessionsTable,
   db,
   imageUploadsTable,
@@ -44,21 +45,35 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
     ? null
     : req.get("x-workspace-id") ??
       (typeof req.query.workspaceId === "string" ? req.query.workspaceId : null);
+  const hasPhotoSetScope = parsed.data.photoSetId !== undefined;
   const hasEntryScope =
     parsed.data.sessionId !== undefined ||
     parsed.data.itemId !== undefined ||
-    Object.hasOwn(parsed.data, "locationId");
+    Object.hasOwn(parsed.data, "locationId") ||
+    hasPhotoSetScope;
   let entrySessionId: string | null = null;
   let entryItemId: string | null = null;
   let entryLocationId: string | null = null;
+  let entryPhotoSetId: string | null = null;
   if (
-    hasEntryScope &&
+    hasEntryScope && !hasPhotoSetScope &&
     (!parsed.data.sessionId ||
       !parsed.data.itemId ||
       !Object.hasOwn(parsed.data, "locationId"))
   ) {
     res.status(400).json({
       error: "Count-entry uploads require a session, item, and explicit location scope",
+    });
+    return;
+  }
+  if (
+    hasPhotoSetScope &&
+    (!parsed.data.sessionId ||
+      parsed.data.itemId !== undefined ||
+      !Object.hasOwn(parsed.data, "locationId"))
+  ) {
+    res.status(400).json({
+      error: "Photo-set uploads require a session, photo set, and explicit location scope",
     });
     return;
   }
@@ -102,21 +117,6 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
       res.status(409).json({ error: "Completed count sessions are read-only" });
       return;
     }
-    const [item] = await db
-      .select({ id: yardItemsTable.id, workspaceId: yardItemsTable.workspaceId, userId: yardItemsTable.userId })
-      .from(yardItemsTable)
-      .where(eq(yardItemsTable.id, parsed.data.itemId!))
-      .limit(1);
-    const itemMatchesScope = Boolean(
-      item &&
-        (workspaceId
-          ? item.workspaceId === workspaceId
-          : item.workspaceId === null && item.userId === userId),
-    );
-    if (!item || !itemMatchesScope) {
-      res.status(404).json({ error: "Catalog item not found" });
-      return;
-    }
     if (parsed.data.locationId) {
       const [location] = await db
         .select({ id: countLocationsTable.id })
@@ -136,15 +136,54 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
       const [location] = await db
         .select({ id: countLocationsTable.id })
         .from(countLocationsTable)
-        .where(eq(countLocationsTable.sessionId, session.id))
+        .where(and(
+          eq(countLocationsTable.sessionId, session.id),
+          eq(countLocationsTable.kind, "primary"),
+        ))
         .limit(1);
       if (location) {
         res.status(400).json({ error: "Select a session location for this entry photo" });
         return;
       }
     }
+    if (hasPhotoSetScope) {
+      const [photoSet] = await db
+        .select({
+          id: countPhotoSetsTable.id,
+          sessionId: countPhotoSetsTable.sessionId,
+          locationId: countPhotoSetsTable.locationId,
+        })
+        .from(countPhotoSetsTable)
+        .where(eq(countPhotoSetsTable.id, parsed.data.photoSetId!))
+        .limit(1);
+      if (
+        !photoSet ||
+        photoSet.sessionId !== session.id ||
+        photoSet.locationId !== (parsed.data.locationId ?? null)
+      ) {
+        res.status(404).json({ error: "Photo set not found" });
+        return;
+      }
+      entryPhotoSetId = photoSet.id;
+    } else {
+      const [item] = await db
+        .select({ id: yardItemsTable.id, workspaceId: yardItemsTable.workspaceId, userId: yardItemsTable.userId })
+        .from(yardItemsTable)
+        .where(eq(yardItemsTable.id, parsed.data.itemId!))
+        .limit(1);
+      const itemMatchesScope = Boolean(
+        item &&
+          (workspaceId
+            ? item.workspaceId === workspaceId
+            : item.workspaceId === null && item.userId === userId),
+      );
+      if (!item || !itemMatchesScope) {
+        res.status(404).json({ error: "Catalog item not found" });
+        return;
+      }
+      entryItemId = item.id;
+    }
     entrySessionId = session.id;
-    entryItemId = item.id;
     entryLocationId = parsed.data.locationId ?? null;
   }
   try {
@@ -157,6 +196,7 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
       sessionId: entrySessionId,
       locationId: entryLocationId,
       itemId: entryItemId,
+      photoSetId: entryPhotoSetId,
       name,
       size,
       contentType,

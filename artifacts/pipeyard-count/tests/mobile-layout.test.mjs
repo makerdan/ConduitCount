@@ -85,6 +85,7 @@ function responseFor(url) {
   if (path === '/api/yard/items') return [item, itemWithoutExpandedDescription];
   if (path === '/api/yard/items/supplied') return [];
   if (path === '/api/yard/sessions') return [session, { ...session, id: 'completed', status: 'completed' }];
+  if (path === '/api/yard/sessions/mobile-session/photo-sets') return [];
   if (path === '/api/yard/sessions/mobile-session') return session;
   if (path === '/api/yard/summary') return { catalogItemCount: 1, activeSessionCount: 1, totalPieces: 0 };
   if (path === '/api/yard/workspaces') return [workspace];

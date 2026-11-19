@@ -461,6 +461,149 @@ export type CountLine = CountLineInput & ({
   updatedAt: string;
 });
 
+export type CountPhotoSetCompositionMode = typeof CountPhotoSetCompositionMode[keyof typeof CountPhotoSetCompositionMode];
+
+
+export const CountPhotoSetCompositionMode = {
+  horizontal: 'horizontal',
+  vertical: 'vertical',
+  manual: 'manual',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CountPhotoSetAppliedCountKind = typeof CountPhotoSetAppliedCountKind[keyof typeof CountPhotoSetAppliedCountKind] | null;
+
+
+export const CountPhotoSetAppliedCountKind = {
+  primarySingles: 'primarySingles',
+  overstockSingles: 'overstockSingles',
+  damagedSingles: 'damagedSingles',
+} as const;
+
+export interface CountPhotoPlacement {
+  /**
+     * @minLength 1
+     * @maxLength 2048
+     */
+  objectPath: string;
+  /**
+     * @minimum 0
+     * @maximum 11
+     */
+  position: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  x: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  y: number;
+  /**
+     * @maximum 100
+     * @exclusiveMinimum 0
+     */
+  width: number;
+  /**
+     * @maximum 100
+     * @exclusiveMinimum 0
+     */
+  height: number;
+}
+
+export interface CountPhotoPin {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  id: string;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  x: number;
+  /**
+     * @minimum 0
+     * @maximum 100
+     */
+  y: number;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  label: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  quantity: number;
+  itemId: string;
+}
+
+export interface CountPhotoAppliedTotal {
+  itemId: string;
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  quantity: number;
+}
+
+export interface CountPhotoSet {
+  id: string;
+  sessionId: string;
+  /** @nullable */
+  locationId: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  title: string;
+  compositionMode: CountPhotoSetCompositionMode;
+  /** @maxItems 12 */
+  photos: CountPhotoPlacement[];
+  /** @maxItems 300 */
+  pins: CountPhotoPin[];
+  appliedTotals: CountPhotoAppliedTotal[];
+  /** @nullable */
+  appliedCountKind: CountPhotoSetAppliedCountKind;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CountPhotoSetInputCompositionMode = typeof CountPhotoSetInputCompositionMode[keyof typeof CountPhotoSetInputCompositionMode];
+
+
+export const CountPhotoSetInputCompositionMode = {
+  horizontal: 'horizontal',
+  vertical: 'vertical',
+  manual: 'manual',
+} as const;
+
+export interface CountPhotoSetInput {
+  /** @nullable */
+  locationId: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  title: string;
+  compositionMode: CountPhotoSetInputCompositionMode;
+  /** @maxItems 12 */
+  photos: CountPhotoPlacement[];
+  /** @maxItems 300 */
+  pins: CountPhotoPin[];
+}
+
+export interface CountPhotoSetApplyResult {
+  photoSet: CountPhotoSet;
+  appliedTotals: CountPhotoAppliedTotal[];
+}
+
 export type CountLocationKind = typeof CountLocationKind[keyof typeof CountLocationKind];
 
 
@@ -519,6 +662,7 @@ export interface ImageUploadInput {
   /** @nullable */
   locationId?: string | null;
   itemId?: string;
+  photoSetId?: string;
 }
 
 export interface ImageUploadUrl {

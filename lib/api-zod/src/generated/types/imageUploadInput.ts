@@ -23,4 +23,5 @@ export interface ImageUploadInput {
   /** @nullable */
   locationId?: string | null;
   itemId?: string;
+  photoSetId?: string;
 }

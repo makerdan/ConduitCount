@@ -46,6 +46,7 @@ const reviewedScripts = {
     typecheck: ["tsc -p tsconfig.json --noEmit", "web:typecheck"],
     "test:branding": ["node --test tests/branding.test.mjs", null],
     "test:catalog-ui": ["node --test tests/catalog-card.test.mjs", null],
+    "test:photo-pile": ["node --test tests/photo-pile-counter.test.mjs", null],
     "test:hosted-account-controls": ["node --test tests/hosted-clerk-profile.test.mjs", null],
     "test:supplied-catalog": ["node --experimental-strip-types --test tests/supplied-catalog.test.mjs", null],
   },

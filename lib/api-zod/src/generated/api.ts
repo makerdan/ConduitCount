@@ -933,6 +933,486 @@ export const DeleteLocationCountLineForAccountResponse = zod.void()
 
 
 /**
+ * @summary List photo sets in a count session
+ */
+export const ListCountPhotoSetsParams = zod.object({
+  "sessionId": zod.coerce.string().uuid()
+})
+
+export const ListCountPhotoSetsHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const listCountPhotoSetsResponseTitleMax = 120;
+
+export const listCountPhotoSetsResponsePhotosItemObjectPathMax = 2048;
+
+export const listCountPhotoSetsResponsePhotosItemPositionMin = 0;
+export const listCountPhotoSetsResponsePhotosItemPositionMax = 11;
+
+export const listCountPhotoSetsResponsePhotosItemXMin = 0;
+export const listCountPhotoSetsResponsePhotosItemXMax = 100;
+
+export const listCountPhotoSetsResponsePhotosItemYMin = 0;
+export const listCountPhotoSetsResponsePhotosItemYMax = 100;
+
+export const listCountPhotoSetsResponsePhotosItemWidthExclusiveMin = 0;
+export const listCountPhotoSetsResponsePhotosItemWidthMax = 100;
+
+export const listCountPhotoSetsResponsePhotosItemHeightExclusiveMin = 0;
+export const listCountPhotoSetsResponsePhotosItemHeightMax = 100;
+
+export const listCountPhotoSetsResponsePhotosMax = 12;
+
+export const listCountPhotoSetsResponsePinsItemIdMax = 80;
+
+export const listCountPhotoSetsResponsePinsItemXMin = 0;
+export const listCountPhotoSetsResponsePinsItemXMax = 100;
+
+export const listCountPhotoSetsResponsePinsItemYMin = 0;
+export const listCountPhotoSetsResponsePinsItemYMax = 100;
+
+export const listCountPhotoSetsResponsePinsItemLabelMax = 120;
+
+export const listCountPhotoSetsResponsePinsItemQuantityMin = 0;
+export const listCountPhotoSetsResponsePinsItemQuantityMax = 1000000;
+
+export const listCountPhotoSetsResponsePinsMax = 300;
+
+export const listCountPhotoSetsResponseAppliedTotalsItemQuantityMin = 0;
+export const listCountPhotoSetsResponseAppliedTotalsItemQuantityMax = 1000000;
+
+
+
+export const ListCountPhotoSetsResponseItem = zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "title": zod.string().min(1).max(listCountPhotoSetsResponseTitleMax),
+  "compositionMode": zod.enum(['horizontal', 'vertical', 'manual']),
+  "photos": zod.array(zod.object({
+  "objectPath": zod.string().min(1).max(listCountPhotoSetsResponsePhotosItemObjectPathMax),
+  "position": zod.number().int().min(listCountPhotoSetsResponsePhotosItemPositionMin).max(listCountPhotoSetsResponsePhotosItemPositionMax),
+  "x": zod.number().min(listCountPhotoSetsResponsePhotosItemXMin).max(listCountPhotoSetsResponsePhotosItemXMax),
+  "y": zod.number().min(listCountPhotoSetsResponsePhotosItemYMin).max(listCountPhotoSetsResponsePhotosItemYMax),
+  "width": zod.number().gt(listCountPhotoSetsResponsePhotosItemWidthExclusiveMin).max(listCountPhotoSetsResponsePhotosItemWidthMax),
+  "height": zod.number().gt(listCountPhotoSetsResponsePhotosItemHeightExclusiveMin).max(listCountPhotoSetsResponsePhotosItemHeightMax)
+})).max(listCountPhotoSetsResponsePhotosMax),
+  "pins": zod.array(zod.object({
+  "id": zod.string().min(1).max(listCountPhotoSetsResponsePinsItemIdMax),
+  "x": zod.number().min(listCountPhotoSetsResponsePinsItemXMin).max(listCountPhotoSetsResponsePinsItemXMax),
+  "y": zod.number().min(listCountPhotoSetsResponsePinsItemYMin).max(listCountPhotoSetsResponsePinsItemYMax),
+  "label": zod.string().min(1).max(listCountPhotoSetsResponsePinsItemLabelMax),
+  "quantity": zod.number().int().min(listCountPhotoSetsResponsePinsItemQuantityMin).max(listCountPhotoSetsResponsePinsItemQuantityMax),
+  "itemId": zod.string().uuid()
+})).max(listCountPhotoSetsResponsePinsMax),
+  "appliedTotals": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "quantity": zod.number().int().min(listCountPhotoSetsResponseAppliedTotalsItemQuantityMin).max(listCountPhotoSetsResponseAppliedTotalsItemQuantityMax)
+})),
+  "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListCountPhotoSetsResponse = zod.array(ListCountPhotoSetsResponseItem)
+
+
+/**
+ * @summary Create a session- and location-scoped photo set
+ */
+export const CreateCountPhotoSetParams = zod.object({
+  "sessionId": zod.coerce.string().uuid()
+})
+
+export const CreateCountPhotoSetHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const createCountPhotoSetBodyTitleMax = 120;
+
+export const createCountPhotoSetBodyPhotosItemObjectPathMax = 2048;
+
+export const createCountPhotoSetBodyPhotosItemPositionMin = 0;
+export const createCountPhotoSetBodyPhotosItemPositionMax = 11;
+
+export const createCountPhotoSetBodyPhotosItemXMin = 0;
+export const createCountPhotoSetBodyPhotosItemXMax = 100;
+
+export const createCountPhotoSetBodyPhotosItemYMin = 0;
+export const createCountPhotoSetBodyPhotosItemYMax = 100;
+
+export const createCountPhotoSetBodyPhotosItemWidthExclusiveMin = 0;
+export const createCountPhotoSetBodyPhotosItemWidthMax = 100;
+
+export const createCountPhotoSetBodyPhotosItemHeightExclusiveMin = 0;
+export const createCountPhotoSetBodyPhotosItemHeightMax = 100;
+
+export const createCountPhotoSetBodyPhotosMax = 12;
+
+export const createCountPhotoSetBodyPinsItemIdMax = 80;
+
+export const createCountPhotoSetBodyPinsItemXMin = 0;
+export const createCountPhotoSetBodyPinsItemXMax = 100;
+
+export const createCountPhotoSetBodyPinsItemYMin = 0;
+export const createCountPhotoSetBodyPinsItemYMax = 100;
+
+export const createCountPhotoSetBodyPinsItemLabelMax = 120;
+
+export const createCountPhotoSetBodyPinsItemQuantityMin = 0;
+export const createCountPhotoSetBodyPinsItemQuantityMax = 1000000;
+
+export const createCountPhotoSetBodyPinsMax = 300;
+
+
+
+export const CreateCountPhotoSetBody = zod.object({
+  "locationId": zod.string().uuid().nullable(),
+  "title": zod.string().min(1).max(createCountPhotoSetBodyTitleMax),
+  "compositionMode": zod.enum(['horizontal', 'vertical', 'manual']),
+  "photos": zod.array(zod.object({
+  "objectPath": zod.string().min(1).max(createCountPhotoSetBodyPhotosItemObjectPathMax),
+  "position": zod.number().int().min(createCountPhotoSetBodyPhotosItemPositionMin).max(createCountPhotoSetBodyPhotosItemPositionMax),
+  "x": zod.number().min(createCountPhotoSetBodyPhotosItemXMin).max(createCountPhotoSetBodyPhotosItemXMax),
+  "y": zod.number().min(createCountPhotoSetBodyPhotosItemYMin).max(createCountPhotoSetBodyPhotosItemYMax),
+  "width": zod.number().gt(createCountPhotoSetBodyPhotosItemWidthExclusiveMin).max(createCountPhotoSetBodyPhotosItemWidthMax),
+  "height": zod.number().gt(createCountPhotoSetBodyPhotosItemHeightExclusiveMin).max(createCountPhotoSetBodyPhotosItemHeightMax)
+})).max(createCountPhotoSetBodyPhotosMax),
+  "pins": zod.array(zod.object({
+  "id": zod.string().min(1).max(createCountPhotoSetBodyPinsItemIdMax),
+  "x": zod.number().min(createCountPhotoSetBodyPinsItemXMin).max(createCountPhotoSetBodyPinsItemXMax),
+  "y": zod.number().min(createCountPhotoSetBodyPinsItemYMin).max(createCountPhotoSetBodyPinsItemYMax),
+  "label": zod.string().min(1).max(createCountPhotoSetBodyPinsItemLabelMax),
+  "quantity": zod.number().int().min(createCountPhotoSetBodyPinsItemQuantityMin).max(createCountPhotoSetBodyPinsItemQuantityMax),
+  "itemId": zod.string().uuid()
+})).max(createCountPhotoSetBodyPinsMax)
+})
+
+export const createCountPhotoSetResponseTitleMax = 120;
+
+export const createCountPhotoSetResponsePhotosItemObjectPathMax = 2048;
+
+export const createCountPhotoSetResponsePhotosItemPositionMin = 0;
+export const createCountPhotoSetResponsePhotosItemPositionMax = 11;
+
+export const createCountPhotoSetResponsePhotosItemXMin = 0;
+export const createCountPhotoSetResponsePhotosItemXMax = 100;
+
+export const createCountPhotoSetResponsePhotosItemYMin = 0;
+export const createCountPhotoSetResponsePhotosItemYMax = 100;
+
+export const createCountPhotoSetResponsePhotosItemWidthExclusiveMin = 0;
+export const createCountPhotoSetResponsePhotosItemWidthMax = 100;
+
+export const createCountPhotoSetResponsePhotosItemHeightExclusiveMin = 0;
+export const createCountPhotoSetResponsePhotosItemHeightMax = 100;
+
+export const createCountPhotoSetResponsePhotosMax = 12;
+
+export const createCountPhotoSetResponsePinsItemIdMax = 80;
+
+export const createCountPhotoSetResponsePinsItemXMin = 0;
+export const createCountPhotoSetResponsePinsItemXMax = 100;
+
+export const createCountPhotoSetResponsePinsItemYMin = 0;
+export const createCountPhotoSetResponsePinsItemYMax = 100;
+
+export const createCountPhotoSetResponsePinsItemLabelMax = 120;
+
+export const createCountPhotoSetResponsePinsItemQuantityMin = 0;
+export const createCountPhotoSetResponsePinsItemQuantityMax = 1000000;
+
+export const createCountPhotoSetResponsePinsMax = 300;
+
+export const createCountPhotoSetResponseAppliedTotalsItemQuantityMin = 0;
+export const createCountPhotoSetResponseAppliedTotalsItemQuantityMax = 1000000;
+
+
+
+export const CreateCountPhotoSetResponse = zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "title": zod.string().min(1).max(createCountPhotoSetResponseTitleMax),
+  "compositionMode": zod.enum(['horizontal', 'vertical', 'manual']),
+  "photos": zod.array(zod.object({
+  "objectPath": zod.string().min(1).max(createCountPhotoSetResponsePhotosItemObjectPathMax),
+  "position": zod.number().int().min(createCountPhotoSetResponsePhotosItemPositionMin).max(createCountPhotoSetResponsePhotosItemPositionMax),
+  "x": zod.number().min(createCountPhotoSetResponsePhotosItemXMin).max(createCountPhotoSetResponsePhotosItemXMax),
+  "y": zod.number().min(createCountPhotoSetResponsePhotosItemYMin).max(createCountPhotoSetResponsePhotosItemYMax),
+  "width": zod.number().gt(createCountPhotoSetResponsePhotosItemWidthExclusiveMin).max(createCountPhotoSetResponsePhotosItemWidthMax),
+  "height": zod.number().gt(createCountPhotoSetResponsePhotosItemHeightExclusiveMin).max(createCountPhotoSetResponsePhotosItemHeightMax)
+})).max(createCountPhotoSetResponsePhotosMax),
+  "pins": zod.array(zod.object({
+  "id": zod.string().min(1).max(createCountPhotoSetResponsePinsItemIdMax),
+  "x": zod.number().min(createCountPhotoSetResponsePinsItemXMin).max(createCountPhotoSetResponsePinsItemXMax),
+  "y": zod.number().min(createCountPhotoSetResponsePinsItemYMin).max(createCountPhotoSetResponsePinsItemYMax),
+  "label": zod.string().min(1).max(createCountPhotoSetResponsePinsItemLabelMax),
+  "quantity": zod.number().int().min(createCountPhotoSetResponsePinsItemQuantityMin).max(createCountPhotoSetResponsePinsItemQuantityMax),
+  "itemId": zod.string().uuid()
+})).max(createCountPhotoSetResponsePinsMax),
+  "appliedTotals": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "quantity": zod.number().int().min(createCountPhotoSetResponseAppliedTotalsItemQuantityMin).max(createCountPhotoSetResponseAppliedTotalsItemQuantityMax)
+})),
+  "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Save photo order, composition, and manual pins
+ */
+export const UpdateCountPhotoSetParams = zod.object({
+  "photoSetId": zod.coerce.string().uuid()
+})
+
+export const UpdateCountPhotoSetHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const updateCountPhotoSetBodyTitleMax = 120;
+
+export const updateCountPhotoSetBodyPhotosItemObjectPathMax = 2048;
+
+export const updateCountPhotoSetBodyPhotosItemPositionMin = 0;
+export const updateCountPhotoSetBodyPhotosItemPositionMax = 11;
+
+export const updateCountPhotoSetBodyPhotosItemXMin = 0;
+export const updateCountPhotoSetBodyPhotosItemXMax = 100;
+
+export const updateCountPhotoSetBodyPhotosItemYMin = 0;
+export const updateCountPhotoSetBodyPhotosItemYMax = 100;
+
+export const updateCountPhotoSetBodyPhotosItemWidthExclusiveMin = 0;
+export const updateCountPhotoSetBodyPhotosItemWidthMax = 100;
+
+export const updateCountPhotoSetBodyPhotosItemHeightExclusiveMin = 0;
+export const updateCountPhotoSetBodyPhotosItemHeightMax = 100;
+
+export const updateCountPhotoSetBodyPhotosMax = 12;
+
+export const updateCountPhotoSetBodyPinsItemIdMax = 80;
+
+export const updateCountPhotoSetBodyPinsItemXMin = 0;
+export const updateCountPhotoSetBodyPinsItemXMax = 100;
+
+export const updateCountPhotoSetBodyPinsItemYMin = 0;
+export const updateCountPhotoSetBodyPinsItemYMax = 100;
+
+export const updateCountPhotoSetBodyPinsItemLabelMax = 120;
+
+export const updateCountPhotoSetBodyPinsItemQuantityMin = 0;
+export const updateCountPhotoSetBodyPinsItemQuantityMax = 1000000;
+
+export const updateCountPhotoSetBodyPinsMax = 300;
+
+
+
+export const UpdateCountPhotoSetBody = zod.object({
+  "locationId": zod.string().uuid().nullable(),
+  "title": zod.string().min(1).max(updateCountPhotoSetBodyTitleMax),
+  "compositionMode": zod.enum(['horizontal', 'vertical', 'manual']),
+  "photos": zod.array(zod.object({
+  "objectPath": zod.string().min(1).max(updateCountPhotoSetBodyPhotosItemObjectPathMax),
+  "position": zod.number().int().min(updateCountPhotoSetBodyPhotosItemPositionMin).max(updateCountPhotoSetBodyPhotosItemPositionMax),
+  "x": zod.number().min(updateCountPhotoSetBodyPhotosItemXMin).max(updateCountPhotoSetBodyPhotosItemXMax),
+  "y": zod.number().min(updateCountPhotoSetBodyPhotosItemYMin).max(updateCountPhotoSetBodyPhotosItemYMax),
+  "width": zod.number().gt(updateCountPhotoSetBodyPhotosItemWidthExclusiveMin).max(updateCountPhotoSetBodyPhotosItemWidthMax),
+  "height": zod.number().gt(updateCountPhotoSetBodyPhotosItemHeightExclusiveMin).max(updateCountPhotoSetBodyPhotosItemHeightMax)
+})).max(updateCountPhotoSetBodyPhotosMax),
+  "pins": zod.array(zod.object({
+  "id": zod.string().min(1).max(updateCountPhotoSetBodyPinsItemIdMax),
+  "x": zod.number().min(updateCountPhotoSetBodyPinsItemXMin).max(updateCountPhotoSetBodyPinsItemXMax),
+  "y": zod.number().min(updateCountPhotoSetBodyPinsItemYMin).max(updateCountPhotoSetBodyPinsItemYMax),
+  "label": zod.string().min(1).max(updateCountPhotoSetBodyPinsItemLabelMax),
+  "quantity": zod.number().int().min(updateCountPhotoSetBodyPinsItemQuantityMin).max(updateCountPhotoSetBodyPinsItemQuantityMax),
+  "itemId": zod.string().uuid()
+})).max(updateCountPhotoSetBodyPinsMax)
+})
+
+export const updateCountPhotoSetResponseTitleMax = 120;
+
+export const updateCountPhotoSetResponsePhotosItemObjectPathMax = 2048;
+
+export const updateCountPhotoSetResponsePhotosItemPositionMin = 0;
+export const updateCountPhotoSetResponsePhotosItemPositionMax = 11;
+
+export const updateCountPhotoSetResponsePhotosItemXMin = 0;
+export const updateCountPhotoSetResponsePhotosItemXMax = 100;
+
+export const updateCountPhotoSetResponsePhotosItemYMin = 0;
+export const updateCountPhotoSetResponsePhotosItemYMax = 100;
+
+export const updateCountPhotoSetResponsePhotosItemWidthExclusiveMin = 0;
+export const updateCountPhotoSetResponsePhotosItemWidthMax = 100;
+
+export const updateCountPhotoSetResponsePhotosItemHeightExclusiveMin = 0;
+export const updateCountPhotoSetResponsePhotosItemHeightMax = 100;
+
+export const updateCountPhotoSetResponsePhotosMax = 12;
+
+export const updateCountPhotoSetResponsePinsItemIdMax = 80;
+
+export const updateCountPhotoSetResponsePinsItemXMin = 0;
+export const updateCountPhotoSetResponsePinsItemXMax = 100;
+
+export const updateCountPhotoSetResponsePinsItemYMin = 0;
+export const updateCountPhotoSetResponsePinsItemYMax = 100;
+
+export const updateCountPhotoSetResponsePinsItemLabelMax = 120;
+
+export const updateCountPhotoSetResponsePinsItemQuantityMin = 0;
+export const updateCountPhotoSetResponsePinsItemQuantityMax = 1000000;
+
+export const updateCountPhotoSetResponsePinsMax = 300;
+
+export const updateCountPhotoSetResponseAppliedTotalsItemQuantityMin = 0;
+export const updateCountPhotoSetResponseAppliedTotalsItemQuantityMax = 1000000;
+
+
+
+export const UpdateCountPhotoSetResponse = zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "title": zod.string().min(1).max(updateCountPhotoSetResponseTitleMax),
+  "compositionMode": zod.enum(['horizontal', 'vertical', 'manual']),
+  "photos": zod.array(zod.object({
+  "objectPath": zod.string().min(1).max(updateCountPhotoSetResponsePhotosItemObjectPathMax),
+  "position": zod.number().int().min(updateCountPhotoSetResponsePhotosItemPositionMin).max(updateCountPhotoSetResponsePhotosItemPositionMax),
+  "x": zod.number().min(updateCountPhotoSetResponsePhotosItemXMin).max(updateCountPhotoSetResponsePhotosItemXMax),
+  "y": zod.number().min(updateCountPhotoSetResponsePhotosItemYMin).max(updateCountPhotoSetResponsePhotosItemYMax),
+  "width": zod.number().gt(updateCountPhotoSetResponsePhotosItemWidthExclusiveMin).max(updateCountPhotoSetResponsePhotosItemWidthMax),
+  "height": zod.number().gt(updateCountPhotoSetResponsePhotosItemHeightExclusiveMin).max(updateCountPhotoSetResponsePhotosItemHeightMax)
+})).max(updateCountPhotoSetResponsePhotosMax),
+  "pins": zod.array(zod.object({
+  "id": zod.string().min(1).max(updateCountPhotoSetResponsePinsItemIdMax),
+  "x": zod.number().min(updateCountPhotoSetResponsePinsItemXMin).max(updateCountPhotoSetResponsePinsItemXMax),
+  "y": zod.number().min(updateCountPhotoSetResponsePinsItemYMin).max(updateCountPhotoSetResponsePinsItemYMax),
+  "label": zod.string().min(1).max(updateCountPhotoSetResponsePinsItemLabelMax),
+  "quantity": zod.number().int().min(updateCountPhotoSetResponsePinsItemQuantityMin).max(updateCountPhotoSetResponsePinsItemQuantityMax),
+  "itemId": zod.string().uuid()
+})).max(updateCountPhotoSetResponsePinsMax),
+  "appliedTotals": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "quantity": zod.number().int().min(updateCountPhotoSetResponseAppliedTotalsItemQuantityMin).max(updateCountPhotoSetResponseAppliedTotalsItemQuantityMax)
+})),
+  "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Delete a photo set
+ */
+export const DeleteCountPhotoSetParams = zod.object({
+  "photoSetId": zod.coerce.string().uuid()
+})
+
+export const DeleteCountPhotoSetHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const DeleteCountPhotoSetResponse = zod.void()
+
+
+/**
+ * @summary Apply reviewed pin totals to primary singles
+ */
+export const ApplyCountPhotoSetParams = zod.object({
+  "photoSetId": zod.coerce.string().uuid()
+})
+
+export const ApplyCountPhotoSetHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const applyCountPhotoSetResponsePhotoSetTitleMax = 120;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosItemObjectPathMax = 2048;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosItemPositionMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPhotosItemPositionMax = 11;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosItemXMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPhotosItemXMax = 100;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosItemYMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPhotosItemYMax = 100;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosItemWidthExclusiveMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPhotosItemWidthMax = 100;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosItemHeightExclusiveMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPhotosItemHeightMax = 100;
+
+export const applyCountPhotoSetResponsePhotoSetPhotosMax = 12;
+
+export const applyCountPhotoSetResponsePhotoSetPinsItemIdMax = 80;
+
+export const applyCountPhotoSetResponsePhotoSetPinsItemXMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPinsItemXMax = 100;
+
+export const applyCountPhotoSetResponsePhotoSetPinsItemYMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPinsItemYMax = 100;
+
+export const applyCountPhotoSetResponsePhotoSetPinsItemLabelMax = 120;
+
+export const applyCountPhotoSetResponsePhotoSetPinsItemQuantityMin = 0;
+export const applyCountPhotoSetResponsePhotoSetPinsItemQuantityMax = 1000000;
+
+export const applyCountPhotoSetResponsePhotoSetPinsMax = 300;
+
+export const applyCountPhotoSetResponsePhotoSetAppliedTotalsItemQuantityMin = 0;
+export const applyCountPhotoSetResponsePhotoSetAppliedTotalsItemQuantityMax = 1000000;
+
+export const applyCountPhotoSetResponseAppliedTotalsItemQuantityMin = 0;
+export const applyCountPhotoSetResponseAppliedTotalsItemQuantityMax = 1000000;
+
+
+
+export const ApplyCountPhotoSetResponse = zod.object({
+  "photoSet": zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "title": zod.string().min(1).max(applyCountPhotoSetResponsePhotoSetTitleMax),
+  "compositionMode": zod.enum(['horizontal', 'vertical', 'manual']),
+  "photos": zod.array(zod.object({
+  "objectPath": zod.string().min(1).max(applyCountPhotoSetResponsePhotoSetPhotosItemObjectPathMax),
+  "position": zod.number().int().min(applyCountPhotoSetResponsePhotoSetPhotosItemPositionMin).max(applyCountPhotoSetResponsePhotoSetPhotosItemPositionMax),
+  "x": zod.number().min(applyCountPhotoSetResponsePhotoSetPhotosItemXMin).max(applyCountPhotoSetResponsePhotoSetPhotosItemXMax),
+  "y": zod.number().min(applyCountPhotoSetResponsePhotoSetPhotosItemYMin).max(applyCountPhotoSetResponsePhotoSetPhotosItemYMax),
+  "width": zod.number().gt(applyCountPhotoSetResponsePhotoSetPhotosItemWidthExclusiveMin).max(applyCountPhotoSetResponsePhotoSetPhotosItemWidthMax),
+  "height": zod.number().gt(applyCountPhotoSetResponsePhotoSetPhotosItemHeightExclusiveMin).max(applyCountPhotoSetResponsePhotoSetPhotosItemHeightMax)
+})).max(applyCountPhotoSetResponsePhotoSetPhotosMax),
+  "pins": zod.array(zod.object({
+  "id": zod.string().min(1).max(applyCountPhotoSetResponsePhotoSetPinsItemIdMax),
+  "x": zod.number().min(applyCountPhotoSetResponsePhotoSetPinsItemXMin).max(applyCountPhotoSetResponsePhotoSetPinsItemXMax),
+  "y": zod.number().min(applyCountPhotoSetResponsePhotoSetPinsItemYMin).max(applyCountPhotoSetResponsePhotoSetPinsItemYMax),
+  "label": zod.string().min(1).max(applyCountPhotoSetResponsePhotoSetPinsItemLabelMax),
+  "quantity": zod.number().int().min(applyCountPhotoSetResponsePhotoSetPinsItemQuantityMin).max(applyCountPhotoSetResponsePhotoSetPinsItemQuantityMax),
+  "itemId": zod.string().uuid()
+})).max(applyCountPhotoSetResponsePhotoSetPinsMax),
+  "appliedTotals": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "quantity": zod.number().int().min(applyCountPhotoSetResponsePhotoSetAppliedTotalsItemQuantityMin).max(applyCountPhotoSetResponsePhotoSetAppliedTotalsItemQuantityMax)
+})),
+  "appliedCountKind": zod.union([zod.literal('primarySingles'),zod.literal('overstockSingles'),zod.literal('damagedSingles'),zod.literal(null)]).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+}),
+  "appliedTotals": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "quantity": zod.number().int().min(applyCountPhotoSetResponseAppliedTotalsItemQuantityMin).max(applyCountPhotoSetResponseAppliedTotalsItemQuantityMax)
+}))
+})
+
+
+/**
  * @summary Get an overview of the catalog and recent counts
  */
 export const GetYardSummaryQueryParams = zod.object({
@@ -988,7 +1468,8 @@ export const RequestImageUploadUrlBody = zod.object({
   "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp']),
   "sessionId": zod.string().uuid().optional(),
   "locationId": zod.string().uuid().nullish(),
-  "itemId": zod.string().uuid().optional()
+  "itemId": zod.string().uuid().optional(),
+  "photoSetId": zod.string().uuid().optional()
 })
 
 export const RequestImageUploadUrlResponse = zod.object({

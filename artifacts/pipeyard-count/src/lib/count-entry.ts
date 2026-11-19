@@ -7,6 +7,31 @@ export type CountEntryArithmetic = {
   damagedSingles?: number | null;
 };
 
+export type PhotoCountKind = 'primarySingles' | 'overstockSingles' | 'damagedSingles';
+export type PhotoAppliedTotal = { itemId: string; quantity: number };
+
+export function getPhotoCountDeltas(
+  previousTotals: PhotoAppliedTotal[],
+  nextTotals: PhotoAppliedTotal[],
+  previousKind: PhotoCountKind | null,
+  nextKind: PhotoCountKind,
+): Array<{ itemId: string; kind: PhotoCountKind; delta: number }> {
+  const previousByItem = new Map(previousTotals.map(total => [total.itemId, total.quantity]));
+  const nextByItem = new Map(nextTotals.map(total => [total.itemId, total.quantity]));
+  const deltas: Array<{ itemId: string; kind: PhotoCountKind; delta: number }> = [];
+  for (const itemId of new Set([...previousByItem.keys(), ...nextByItem.keys()])) {
+    const previous = previousByItem.get(itemId) ?? 0;
+    const next = nextByItem.get(itemId) ?? 0;
+    if (previous > 0 && previousKind && previousKind !== nextKind) {
+      if (previous) deltas.push({ itemId, kind: previousKind, delta: -previous });
+      if (next) deltas.push({ itemId, kind: nextKind, delta: next });
+    } else if (next !== previous) {
+      deltas.push({ itemId, kind: nextKind, delta: next - previous });
+    }
+  }
+  return deltas;
+}
+
 export function searchCountCatalogItems<T extends { vendor: string; sku: string; description: string }>(items: T[], query: string): T[] {
   const normalized = query.trim().toLocaleLowerCase();
   return items.filter(item => `${item.vendor} ${item.sku} ${item.description}`.toLocaleLowerCase().includes(normalized));

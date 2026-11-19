@@ -393,6 +393,172 @@ test("count saves and deletes serialize with completion on the real session row"
   }
 });
 
+test("manual photo sets respect session and location boundaries and apply only reviewed singles", { timeout: 90000 }, async (t) => {
+  assert.ok(process.env.DATABASE_URL, "DATABASE_URL is required for photo-set route coverage");
+  const [{ default: express }, { default: router }, { default: storageRouter }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("./storage"), import("@workspace/db"),
+  ]);
+  const ownerId = `photo-pile-${randomUUID()}`;
+  const workspaceId = randomUUID();
+  const itemId = randomUUID();
+  const sessionId = randomUUID();
+  const otherSessionId = randomUUID();
+  const completedSessionId = randomUUID();
+  const locationId = randomUUID();
+  const completedLocationId = randomUUID();
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const userId = req.get("x-test-user") ?? ownerId;
+    const auth = Object.assign(
+      () => ({ userId, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  app.use("/api", storageRouter);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("listening", resolve);
+      server.once("error", reject);
+    });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const port = address.port;
+    const request = async (path: string, method: string, body?: unknown, userId = ownerId) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          "x-workspace-id": workspaceId,
+          "x-test-user": userId,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text && response.status !== 204 ? JSON.parse(text) : null };
+    };
+    await pool.query("INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Photo pile fixture')", [workspaceId]);
+    await pool.query(
+      "INSERT INTO yard_workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+      [workspaceId, ownerId],
+    );
+    await pool.query(
+      `INSERT INTO yard_items (id, user_id, workspace_id, vendor, sku, description, unit_length)
+       VALUES ($1, $2, $3, 'Photo fixture', $4, 'Manual count pipe', 20)`,
+      [itemId, ownerId, workspaceId, `PHOTO-${itemId}`],
+    );
+    for (const id of [sessionId, otherSessionId, completedSessionId]) {
+      await pool.query(
+        `INSERT INTO yard_count_sessions (id, user_id, workspace_id, title, count_date)
+         VALUES ($1, $2, $3, 'Photo pile count', '2026-11-05')`,
+        [id, ownerId, workspaceId],
+      );
+    }
+    await pool.query(
+      `INSERT INTO yard_count_locations (id, session_id, name, kind, position)
+       VALUES ($1, $2, 'Overstock', 'overstock', 0), ($3, $4, 'Primary', 'primary', 0)`,
+      [locationId, sessionId, completedLocationId, completedSessionId],
+    );
+    await pool.query(
+      `INSERT INTO yard_count_location_lines
+       (location_id, item_id, primary_singles, primary_bundle_count, primary_bundle_size, overstock_singles, damaged_singles, unit_length_snapshot)
+       VALUES ($1, $2, 4, 2, 5, 5, 3, 16)`,
+      [locationId, itemId],
+    );
+    const setBody = {
+      locationId,
+      title: "North rack",
+      compositionMode: "manual",
+      photos: [],
+      pins: [],
+    };
+    const created = await request(`/yard/sessions/${sessionId}/photo-sets`, "POST", setBody);
+    assert.equal(created.status, 201);
+    const photoSetId = created.body.id as string;
+    assert.equal((await request(`/yard/sessions/${sessionId}/photo-sets`, "GET")).status, 200);
+    assert.equal((await request(`/yard/sessions/${otherSessionId}/photo-sets`, "GET", undefined, "not-a-member")).status, 404);
+    assert.equal(
+      (await request(`/yard/sessions/${otherSessionId}/photo-sets`, "POST", { ...setBody, locationId })).status,
+      404,
+      "a location from another session cannot be attached",
+    );
+    const update = (quantity: number, pins = [{
+      id: "manual-pin-1", x: 42.5, y: 63, label: "Upper row", quantity, itemId,
+    }]) => request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, pins });
+    assert.equal((await update(7)).status, 200);
+    const applyPath = `/yard/photo-sets/${photoSetId}/apply`;
+    assert.equal((await request(applyPath, "POST", {})).status, 200);
+    let [line] = (await pool.query(
+      `SELECT primary_singles, primary_bundle_count, overstock_singles, damaged_singles, unit_length_snapshot
+       FROM yard_count_location_lines WHERE location_id = $1 AND item_id = $2`,
+      [locationId, itemId],
+    )).rows;
+    assert.deepEqual(line, {
+      primary_singles: 4,
+      primary_bundle_count: 2,
+      overstock_singles: 12,
+      damaged_singles: 3,
+      unit_length_snapshot: 16,
+    });
+    assert.equal((await request(applyPath, "POST", {})).status, 200, "re-applying identical pins does not double count");
+    await update(9);
+    assert.equal((await request(applyPath, "POST", {})).status, 200);
+    [line] = (await pool.query(
+      `SELECT primary_singles, primary_bundle_count, overstock_singles, damaged_singles
+       FROM yard_count_location_lines WHERE location_id = $1 AND item_id = $2`,
+      [locationId, itemId],
+    )).rows;
+    assert.deepEqual(line, {
+      primary_singles: 4,
+      primary_bundle_count: 2,
+      overstock_singles: 14,
+      damaged_singles: 3,
+    });
+    assert.equal((await update(9, [])).status, 200);
+    assert.equal((await request(applyPath, "POST", {})).status, 200, "clearing pins reverses only their prior contribution");
+    assert.equal((await request(`/yard/photo-sets/${photoSetId}`, "DELETE")).status, 204);
+
+    const completedSet = await request(`/yard/sessions/${completedSessionId}/photo-sets`, "POST", {
+      ...setBody,
+      locationId: completedLocationId,
+    });
+    assert.equal(completedSet.status, 201);
+    const completedSetId = completedSet.body.id as string;
+    assert.equal(
+      (await request(`/yard/sessions/${completedSessionId}`, "PATCH", {
+        title: "Completed photo count",
+        status: "completed",
+      })).status,
+      200,
+    );
+    assert.equal((await request(`/yard/photo-sets/${completedSetId}`, "DELETE")).status, 409);
+    assert.equal(
+      (await request("/storage/uploads/request-url", "POST", {
+        name: "pile.jpg",
+        size: 1200,
+        contentType: "image/jpeg",
+        sessionId: completedSessionId,
+        locationId: completedLocationId,
+        photoSetId: completedSetId,
+      })).status,
+      409,
+      "completed sessions reject new protected photo uploads",
+    );
+  } finally {
+    await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]).catch(() => undefined);
+    if (server.listening) {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  }
+});
+
 async function callEndpoint(
   handler: ReturnType<typeof createCatalogImportEndpoint>,
   body: unknown,

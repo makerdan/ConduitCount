@@ -16,3 +16,4 @@
 - [Development schema drift](development-schema-drift.md) — a merged Drizzle schema push may not match the database used by API tests; verify the target and table before retrying.
 - [Reviewed script inventories](port-authority-reviewed-inventory.md) — compare every manifest before repairing a reviewed package-script map; one failing comparison can hide later omissions.
 - [Internal barcode boundaries](internal-barcode-boundaries.md) — labels identify Yard-local app records, not manufacturer products; copying history must not reuse shelf identities.
+- [Shared mutation callbacks](shared-mutation-upload-order.md) — shared per-call callbacks can leave uploads pending; use independently settling promises.

@@ -22,6 +22,7 @@ import {
   calculateCountEntryPieces,
   countAfterBundleToggle,
   filterUncountedSessionProgress,
+  getPhotoCountDeltas,
   getCountSessionProgress,
   searchCountCatalogItems,
   searchCountSessionProgress,
@@ -113,6 +114,7 @@ test("two internal scans select exact shelf counts, recover without writes, and 
         if (method === 'PATCH') Object.assign(session, data);
         return reply(session);
       }
+      if (method === 'GET' && pathname === `/api/yard/sessions/${sessionId}/photo-sets`) return reply([]);
       const locationSave = new RegExp(`/api/yard/sessions/${sessionId}/locations/([^/]+)/items/${itemId}$`).exec(pathname);
       if (locationSave) {
         assert.equal(scope, yardA);
@@ -247,6 +249,33 @@ test("two internal scans select exact shelf counts, recover without writes, and 
   });
 });
 
+test("photo-count deltas rebase the right count category without replacing saved values", () => {
+  assert.deepEqual(
+    getPhotoCountDeltas(
+      [{ itemId: "item-1", quantity: 12 }],
+      [{ itemId: "item-1", quantity: 17 }, { itemId: "item-2", quantity: 4 }],
+      "overstockSingles",
+      "overstockSingles",
+    ),
+    [
+      { itemId: "item-1", kind: "overstockSingles", delta: 5 },
+      { itemId: "item-2", kind: "overstockSingles", delta: 4 },
+    ],
+  );
+  assert.deepEqual(
+    getPhotoCountDeltas(
+      [{ itemId: "item-1", quantity: 8 }],
+      [{ itemId: "item-1", quantity: 3 }],
+      "primarySingles",
+      "damagedSingles",
+    ),
+    [
+      { itemId: "item-1", kind: "primarySingles", delta: -8 },
+      { itemId: "item-1", kind: "damagedSingles", delta: 3 },
+    ],
+  );
+});
+
 test("a second tab cannot retarget a dirty count; keep, review and discard are recoverable", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, second, origin, select, requests, errors }) => {
     await first.goto(`${origin}/sessions/${syncSession}?selectItem=${syncItem}`);
@@ -288,6 +317,194 @@ test("a second tab cannot retarget a dirty count; keep, review and discard are r
     await first.getByTestId('button-yard-menu').filter({ hasText: 'B workspace exact' }).waitFor();
     await first.getByText('B saved count', { exact: true }).waitFor();
     assert.equal(requests.filter(r => r.method !== 'GET').length, 1, 'discard does not save the old draft');
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("photo pile uploads, manual pins, reviewed totals, and saved coordinates survive reopening", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, errors, requests }) => {
+    let failFirstUpload = true;
+    let uploadAttempts = 0;
+    let urlRequests = 0;
+    let releaseSecondUrl;
+    let secondUrlStarted;
+    const secondUrlPending = new Promise(resolve => { releaseSecondUrl = resolve; });
+    const secondUrlRequested = new Promise(resolve => { secondUrlStarted = resolve; });
+    await first.route("**/api/storage/uploads/request-url", async route => {
+      if (++urlRequests === 2) {
+        secondUrlStarted();
+        await secondUrlPending;
+      }
+      await route.fallback();
+    });
+    await first.route(`${origin}/fake-upload/**`, async route => {
+      uploadAttempts += 1;
+      if (failFirstUpload) {
+        failFirstUpload = false;
+        await route.fulfill({ status: 500, body: "controlled upload failure" });
+      } else {
+        await route.fulfill({ status: 200, body: "" });
+      }
+    });
+    await first.goto(`${origin}/sessions/${syncSession}`);
+    await first.getByRole("heading", { name: "Saved sync count", exact: true }).waitFor();
+    await first.getByTestId("input-session-item-search").fill("SYNC-1");
+    await first.getByTestId(`option-session-item-${syncItem}`).click();
+    await first.getByTestId(`card-count-item-${syncItem}`).waitFor();
+    await first.getByTestId("photo-pile-counter").waitFor();
+
+    await first.getByTestId("input-new-photo-set-title").fill("North rack");
+    await first.getByTestId("button-create-photo-set").click();
+    await first.getByTestId("input-photo-set-title").waitFor();
+    await first.getByTestId("button-layout-manual").click();
+    const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0ZsAAAAASUVORK5CYII=", "base64");
+    await first.getByTestId("input-photo-files").setInputFiles([
+      { name: "rack-front.png", mimeType: "image/png", buffer: tinyPng },
+      { name: "rack-side.png", mimeType: "image/png", buffer: tinyPng },
+    ]);
+    await first.getByTestId("button-retry-photo-upload").waitFor({ state: "visible" });
+    await secondUrlRequested;
+    assert.equal(uploadAttempts, 1, "the second signed URL is held before its transfer");
+    // A new selection and a retry overlap the still-pending URL request.
+    await first.getByTestId("input-photo-files").setInputFiles([
+      { name: "rack-end.png", mimeType: "image/png", buffer: tinyPng },
+    ]);
+    await first.getByTestId("img-pile-photo-2").waitFor({ state: "visible" });
+    await first.getByTestId("button-retry-photo-upload").click();
+    await first.getByTestId("img-pile-photo-0").waitFor({ state: "visible" });
+    releaseSecondUrl();
+    await first.getByTestId("img-pile-photo-1").waitFor({ state: "visible" });
+    assert.equal(uploadAttempts, 4, "overlapping selections and retry settle every protected upload independently");
+
+    await first.getByTestId("button-layout-horizontal").click();
+    await first.getByTestId("photo-layout-horizontal").waitFor();
+    await first.getByTestId("button-layout-vertical").click();
+    await first.getByTestId("photo-layout-vertical").waitFor();
+    await first.getByTestId("button-layout-manual").click();
+    const board = first.getByTestId("photo-board");
+    await first.getByTestId("button-place-pin").click();
+    const bounds = await board.boundingBox();
+    assert.ok(bounds);
+    await board.click({ position: { x: bounds.width * 0.55, y: bounds.height * 0.48 } });
+    const pinLabel = first.locator('[data-testid^="input-pin-label-"]').first();
+    const pinId = (await pinLabel.getAttribute("data-testid")).replace("input-pin-label-", "");
+    await pinLabel.fill("Upper row");
+    await first.getByTestId(`input-pin-quantity-${pinId}`).fill("42");
+    await first.getByTestId(`select-pin-item-${pinId}`).selectOption(syncItem);
+    const pinMarker = first.getByTestId(`button-photo-pin-${pinId}`);
+    const originalPosition = await pinMarker.evaluate(element => ({ left: element.style.left, top: element.style.top }));
+    await pinMarker.focus();
+    await pinMarker.press("ArrowRight");
+    const movedPosition = await pinMarker.evaluate(element => ({ left: element.style.left, top: element.style.top }));
+    assert.notDeepEqual(movedPosition, originalPosition, "keyboard movement changes the normalized pin position");
+    await first.getByTestId("button-save-photo-set").click();
+    await first.getByText("All photo, pin, and mapping changes are saved.").waitFor();
+    await first.getByTestId(`text-pin-total-${syncItem}`).getByText("42").waitFor();
+    const savedPosition = await pinMarker.evaluate(element => ({ left: element.style.left, top: element.style.top }));
+    assert.notEqual(savedPosition.left, "50%");
+
+    await first.getByTestId("button-apply-pin-totals").click();
+    await first.getByText("Applied 1 grouped catalog total to this count.").waitFor();
+    const primaryCount = first.getByTestId(`input-primary-singles-${syncItem}`);
+    await first.waitForFunction(id => document.querySelector(`[data-testid="input-primary-singles-${id}"]`)?.value === "42", syncItem);
+    assert.equal(await primaryCount.inputValue(), "42", "photo application rebases the open count draft instead of leaving stale values");
+
+    await first.setViewportSize({ width: 390, height: 844 });
+    assert.deepEqual(
+      await first.getByTestId(`button-photo-pin-${pinId}`).evaluate(element => ({ left: element.style.left, top: element.style.top })),
+      savedPosition,
+    );
+    await first.reload();
+    await first.getByTestId("photo-pile-counter").waitFor();
+    await first.getByTestId("button-layout-manual").waitFor();
+    assert.equal(await first.getByTestId("input-pin-label-" + pinId).inputValue(), "Upper row");
+    assert.equal(await first.getByTestId("input-pin-quantity-" + pinId).inputValue(), "42");
+    assert.equal(await first.getByTestId("select-pin-item-" + pinId).inputValue(), syncItem);
+    assert.deepEqual(
+      await first.getByTestId(`button-photo-pin-${pinId}`).evaluate(element => ({ left: element.style.left, top: element.style.top })),
+      savedPosition,
+    );
+    assert.ok(requests.some(request => request.method === "POST" && request.pathname.endsWith("/photo-sets")));
+    assert.ok(requests.some(request => request.method === "PUT" && request.pathname === `/api/yard/photo-sets/photo-set-1`));
+    assert.ok(requests.some(request => request.method === "POST" && request.pathname.endsWith("/apply")));
+    assert.deepEqual(errors, []);
+  });
+});
+
+test("photo editors survive populated location switches, deletion, and late saves without losing newer edits", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, errors, photoSets, configureSession }) => {
+    configureSession({
+      countMethod: "areas_first",
+      currentLocationId: "area-north",
+      locations: [
+        { id: "area-north", name: "North", kind: "area", position: 0 },
+        { id: "area-south", name: "South", kind: "area", position: 1 },
+      ],
+    });
+    const makeSet = (id, title, locationId) => ({
+      id, title, locationId, sessionId: syncSession, compositionMode: "horizontal",
+      photos: [], pins: [], appliedTotals: [], appliedCountKind: null,
+      createdAt: "2026-10-27T00:00:00.000Z", updatedAt: "2026-10-27T00:00:00.000Z",
+    });
+    photoSets.push(makeSet("north-a", "North A", "area-north"),
+      makeSet("north-b", "North B", "area-north"), makeSet("south-a", "South A", "area-south"));
+    await first.goto(`${origin}/sessions/${syncSession}`);
+    const title = first.getByTestId("input-photo-set-title");
+    await title.waitFor();
+    assert.equal(await title.inputValue(), "North A");
+    await first.getByTestId("button-location-area-south").click();
+    await first.waitForFunction(() => document.querySelector('[data-testid="input-photo-set-title"]')?.value === "South A");
+    await first.getByTestId("button-location-area-north").click();
+    await first.waitForFunction(() => document.querySelector('[data-testid="input-photo-set-title"]')?.value === "North A");
+
+    let releaseSave;
+    let saveStarted;
+    let holdNext = true;
+    let savePending = new Promise(resolve => { releaseSave = resolve; });
+    let saveRequested = new Promise(resolve => { saveStarted = resolve; });
+    await first.route("**/api/yard/photo-sets/north-a", async route => {
+      if (route.request().method() === "PUT" && holdNext) {
+        holdNext = false;
+        saveStarted();
+        await savePending;
+      }
+      await route.fallback();
+    });
+    await title.fill("North A submitted");
+    await first.getByTestId("button-save-photo-set").click();
+    await saveRequested;
+    first.once("dialog", dialog => dialog.accept());
+    await first.getByTestId("select-photo-set").selectOption("north-b");
+    await first.waitForFunction(() => document.querySelector('[data-testid="input-photo-set-title"]')?.value === "North B");
+    const lateResponse = first.waitForResponse(response => response.url().endsWith("/photo-sets/north-a") && response.request().method() === "PUT");
+    releaseSave();
+    await lateResponse;
+    // Wait for mutation settlement rather than checking before its callback.
+    await first.waitForFunction(() => !document.querySelector('[data-testid="button-save-photo-set"]')?.textContent.includes("Saving"));
+    assert.equal(await title.inputValue(), "North B", "A's late response cannot replace B's editor");
+    assert.equal(photoSets.find(set => set.id === "north-b").title, "North B");
+
+    await first.getByTestId("select-photo-set").selectOption("north-a");
+    await first.waitForFunction(() => document.querySelector('[data-testid="input-photo-set-title"]')?.value === "North A submitted");
+    holdNext = true;
+    savePending = new Promise(resolve => { releaseSave = resolve; });
+    saveRequested = new Promise(resolve => { saveStarted = resolve; });
+    await title.fill("North A saved");
+    await first.getByTestId("button-save-photo-set").click();
+    await saveRequested;
+    await title.fill("North A newer unsaved");
+    releaseSave();
+    await first.getByText("Earlier edits saved. Your newer changes are still unsaved.").waitFor();
+    assert.equal(await title.inputValue(), "North A newer unsaved");
+    assert.equal(await first.getByTestId("button-save-photo-set").isEnabled(), true);
+    await first.getByTestId("button-save-photo-set").click();
+    await first.getByText("All photo, pin, and mapping changes are saved.").waitFor();
+    assert.equal(photoSets.find(set => set.id === "north-a").title, "North A newer unsaved");
+
+    first.once("dialog", dialog => dialog.accept());
+    await first.getByTestId("button-delete-photo-set").click();
+    await first.waitForFunction(() => document.querySelector('[data-testid="input-photo-set-title"]')?.value === "North B");
+    assert.equal(await first.getByTestId("select-photo-set").inputValue(), "north-b");
     assert.deepEqual(errors, []);
   });
 });
@@ -460,6 +677,8 @@ test("custom-item create failure keeps the form recoverable until a successful r
           await route.fulfill({ json: { role: "member", userId: "custom-item-retry-fixture" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/items") {
           await route.fulfill({ json: createAttempts > 1 ? [createdItem] : [] });
+        } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}/photo-sets`) {
+          await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}`) {
           await route.fulfill({ json: session });
         } else if (request.method() === "GET" && pathname === "/api/yard/items/supplied") {
@@ -729,6 +948,8 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
           await route.fulfill({ json: { role: "member", userId: "session-sections-fixture" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/items") {
           await route.fulfill({ json: items });
+        } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}/photo-sets`) {
+          await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === `/api/yard/sessions/${sessionId}`) {
           await route.fulfill({ json: session });
         } else if (request.method() === "GET" && pathname === "/api/yard/sessions") {

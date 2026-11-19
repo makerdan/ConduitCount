@@ -29,6 +29,9 @@ import type {
   CountLine,
   CountLineInput,
   CountLocation,
+  CountPhotoSet,
+  CountPhotoSetApplyResult,
+  CountPhotoSetInput,
   CountSession,
   CountSessionDetail,
   CountSessionInput,
@@ -2244,6 +2247,409 @@ export const useDeleteLocationCountLineForAccount = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getDeleteLocationCountLineForAccountMutationOptions(options));
+    }
+
+export const getListCountPhotoSetsUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/photo-sets`
+}
+
+/**
+ * @summary List photo sets in a count session
+ */
+export const listCountPhotoSets = async (sessionId: string, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSet[]> => {
+
+  return customFetch<CountPhotoSet[]>(getListCountPhotoSetsUrl(sessionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListCountPhotoSetsQueryKey = (sessionId: string,) => {
+    return [
+    `/api/yard/sessions/${sessionId}/photo-sets`
+    ] as const;
+    }
+
+
+export const getListCountPhotoSetsQueryOptions = <TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCountPhotoSetsQueryKey(sessionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCountPhotoSets>>> = ({ signal }) => listCountPhotoSets(sessionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListCountPhotoSetsQueryResult = NonNullable<Awaited<ReturnType<typeof listCountPhotoSets>>>
+export type ListCountPhotoSetsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List photo sets in a count session
+ */
+
+export function useListCountPhotoSets<TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListCountPhotoSetsQueryOptions(sessionId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateCountPhotoSetUrl = (sessionId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/photo-sets`
+}
+
+/**
+ * @summary Create a session- and location-scoped photo set
+ */
+export const createCountPhotoSet = async (sessionId: string,
+    countPhotoSetInput: CountPhotoSetInput, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSet> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CountPhotoSet>(getCreateCountPhotoSetUrl(sessionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(countPhotoSetInput)
+  }
+);}
+
+
+
+
+
+export const getCreateCountPhotoSetMutationKey = () => ['createCountPhotoSet'] as const;
+
+export const getCreateCountPhotoSetMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCountPhotoSet>>, TError,CreateCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createCountPhotoSet>>, TError,CreateCountPhotoSetMutationVariables, TContext> => {
+
+const mutationKey = getCreateCountPhotoSetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCountPhotoSet>>, CreateCountPhotoSetMutationVariables> = (props) => {
+          const {sessionId,data} = props ?? {};
+
+          return  createCountPhotoSet(sessionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateCountPhotoSetMutationResult = NonNullable<Awaited<ReturnType<typeof createCountPhotoSet>>>
+    export type CreateCountPhotoSetMutationBody = BodyType<CountPhotoSetInput>
+    export type CreateCountPhotoSetMutationError = ErrorType<void>
+    export type CreateCountPhotoSetMutationVariables = {sessionId: string;data: BodyType<CountPhotoSetInput>}
+
+    /**
+ * @summary Create a session- and location-scoped photo set
+ */
+export const useCreateCountPhotoSet = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCountPhotoSet>>, TError,CreateCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createCountPhotoSet>>,
+        TError,
+        CreateCountPhotoSetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateCountPhotoSetMutationOptions(options));
+    }
+
+export const getUpdateCountPhotoSetUrl = (photoSetId: string,) => {
+
+
+
+
+  return `/api/yard/photo-sets/${photoSetId}`
+}
+
+/**
+ * @summary Save photo order, composition, and manual pins
+ */
+export const updateCountPhotoSet = async (photoSetId: string,
+    countPhotoSetInput: CountPhotoSetInput, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSet> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CountPhotoSet>(getUpdateCountPhotoSetUrl(photoSetId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(countPhotoSetInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateCountPhotoSetMutationKey = () => ['updateCountPhotoSet'] as const;
+
+export const getUpdateCountPhotoSetMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountPhotoSet>>, TError,UpdateCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateCountPhotoSet>>, TError,UpdateCountPhotoSetMutationVariables, TContext> => {
+
+const mutationKey = getUpdateCountPhotoSetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateCountPhotoSet>>, UpdateCountPhotoSetMutationVariables> = (props) => {
+          const {photoSetId,data} = props ?? {};
+
+          return  updateCountPhotoSet(photoSetId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateCountPhotoSetMutationResult = NonNullable<Awaited<ReturnType<typeof updateCountPhotoSet>>>
+    export type UpdateCountPhotoSetMutationBody = BodyType<CountPhotoSetInput>
+    export type UpdateCountPhotoSetMutationError = ErrorType<void>
+    export type UpdateCountPhotoSetMutationVariables = {photoSetId: string;data: BodyType<CountPhotoSetInput>}
+
+    /**
+ * @summary Save photo order, composition, and manual pins
+ */
+export const useUpdateCountPhotoSet = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountPhotoSet>>, TError,UpdateCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateCountPhotoSet>>,
+        TError,
+        UpdateCountPhotoSetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateCountPhotoSetMutationOptions(options));
+    }
+
+export const getDeleteCountPhotoSetUrl = (photoSetId: string,) => {
+
+
+
+
+  return `/api/yard/photo-sets/${photoSetId}`
+}
+
+/**
+ * @summary Delete a photo set
+ */
+export const deleteCountPhotoSet = async (photoSetId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteCountPhotoSetUrl(photoSetId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCountPhotoSetMutationKey = () => ['deleteCountPhotoSet'] as const;
+
+export const getDeleteCountPhotoSetMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountPhotoSet>>, TError,DeleteCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCountPhotoSet>>, TError,DeleteCountPhotoSetMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCountPhotoSetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCountPhotoSet>>, DeleteCountPhotoSetMutationVariables> = (props) => {
+          const {photoSetId} = props ?? {};
+
+          return  deleteCountPhotoSet(photoSetId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCountPhotoSetMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCountPhotoSet>>>
+
+    export type DeleteCountPhotoSetMutationError = ErrorType<void>
+    export type DeleteCountPhotoSetMutationVariables = {photoSetId: string}
+
+    /**
+ * @summary Delete a photo set
+ */
+export const useDeleteCountPhotoSet = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountPhotoSet>>, TError,DeleteCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCountPhotoSet>>,
+        TError,
+        DeleteCountPhotoSetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCountPhotoSetMutationOptions(options));
+    }
+
+export const getApplyCountPhotoSetUrl = (photoSetId: string,) => {
+
+
+
+
+  return `/api/yard/photo-sets/${photoSetId}/apply`
+}
+
+/**
+ * @summary Apply reviewed pin totals to primary singles
+ */
+export const applyCountPhotoSet = async (photoSetId: string, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSetApplyResult> => {
+
+  return customFetch<CountPhotoSetApplyResult>(getApplyCountPhotoSetUrl(photoSetId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getApplyCountPhotoSetMutationKey = () => ['applyCountPhotoSet'] as const;
+
+export const getApplyCountPhotoSetMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCountPhotoSet>>, TError,ApplyCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyCountPhotoSet>>, TError,ApplyCountPhotoSetMutationVariables, TContext> => {
+
+const mutationKey = getApplyCountPhotoSetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyCountPhotoSet>>, ApplyCountPhotoSetMutationVariables> = (props) => {
+          const {photoSetId} = props ?? {};
+
+          return  applyCountPhotoSet(photoSetId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyCountPhotoSetMutationResult = NonNullable<Awaited<ReturnType<typeof applyCountPhotoSet>>>
+
+    export type ApplyCountPhotoSetMutationError = ErrorType<void>
+    export type ApplyCountPhotoSetMutationVariables = {photoSetId: string}
+
+    /**
+ * @summary Apply reviewed pin totals to primary singles
+ */
+export const useApplyCountPhotoSet = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCountPhotoSet>>, TError,ApplyCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof applyCountPhotoSet>>,
+        TError,
+        ApplyCountPhotoSetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApplyCountPhotoSetMutationOptions(options));
     }
 
 export const getGetYardSummaryUrl = (params?: GetYardSummaryParams,) => {

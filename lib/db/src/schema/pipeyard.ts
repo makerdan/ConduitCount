@@ -175,6 +175,53 @@ export const countLinesTable = pgTable(
   ],
 );
 
+export type PhotoPilePlacement = {
+  objectPath: string;
+  position: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type PhotoPilePin = {
+  id: string;
+  x: number;
+  y: number;
+  label: string;
+  quantity: number;
+  itemId: string;
+};
+
+export type PhotoPileAppliedTotal = {
+  itemId: string;
+  quantity: number;
+};
+export type PhotoPileAppliedCountKind = "primarySingles" | "overstockSingles" | "damagedSingles";
+
+export const countPhotoSetsTable = pgTable(
+  "yard_count_photo_sets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => countSessionsTable.id, { onDelete: "cascade" }),
+    locationId: uuid("location_id").references(() => countLocationsTable.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    compositionMode: text("composition_mode").notNull().default("horizontal"),
+    photos: jsonb("photos").$type<PhotoPilePlacement[]>().notNull().default(sql`'[]'::jsonb`),
+    pins: jsonb("pins").$type<PhotoPilePin[]>().notNull().default(sql`'[]'::jsonb`),
+    appliedTotals: jsonb("applied_totals").$type<PhotoPileAppliedTotal[]>().notNull().default(sql`'[]'::jsonb`),
+    appliedCountKind: text("applied_count_kind").$type<PhotoPileAppliedCountKind | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("yard_count_photo_sets_session_idx").on(table.sessionId),
+    index("yard_count_photo_sets_location_idx").on(table.locationId),
+  ],
+);
+
 export const imageUploadsTable = pgTable(
   "yard_image_uploads",
   {
@@ -187,6 +234,7 @@ export const imageUploadsTable = pgTable(
     sessionId: uuid("session_id").references(() => countSessionsTable.id, { onDelete: "cascade" }),
     locationId: uuid("location_id").references(() => countLocationsTable.id, { onDelete: "cascade" }),
     itemId: uuid("item_id").references(() => yardItemsTable.id, { onDelete: "cascade" }),
+    photoSetId: uuid("photo_set_id").references(() => countPhotoSetsTable.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("yard_image_uploads_user_idx").on(table.userId)],
@@ -240,3 +288,4 @@ export const countLocationLinesTable = pgTable(
     index("yard_count_location_lines_location_idx").on(table.locationId),
   ],
 );
+

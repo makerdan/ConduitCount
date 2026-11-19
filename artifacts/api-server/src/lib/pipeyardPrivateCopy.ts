@@ -11,14 +11,20 @@ export type PrivateCopyCountLine = {
   entryPhotos?: string[];
 };
 
+export type PrivateCopyPhotoSet = {
+  photos: Array<{ objectPath: string }>;
+};
+
 export function uniquePrivatePhotoPaths(
   items: PrivateCopyCatalogItem[],
   lines: Pick<PrivateCopyCountLine, "entryPhotos">[] = [],
+  photoSets: PrivateCopyPhotoSet[] = [],
 ): string[] {
   return [
     ...new Set([
       ...items.flatMap((item) => item.images),
       ...lines.flatMap((line) => line.entryPhotos ?? []),
+      ...photoSets.flatMap((photoSet) => photoSet.photos.map((photo) => photo.objectPath)),
     ]),
   ];
 }

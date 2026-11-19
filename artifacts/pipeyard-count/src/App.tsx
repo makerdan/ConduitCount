@@ -9,7 +9,7 @@ import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
   LogOut, Menu, Minus, Package, Plus, Printer, RotateCcw, Save, Search, Settings as SettingsIcon, ShieldCheck,
-  Trash2, X
+  Trash2, X,
 } from 'lucide-react';
 import {
   getSelectedYard, yardSelectionKey, blockYardWrites, keepSelectedYard, commitYardSelection, resetYardSelection,
@@ -29,9 +29,9 @@ import {
   useRevokeYardWorkspaceInvitation,
   useGetPersonalYardName, getGetPersonalYardNameQueryKey,
   useSavePersonalYardName, useRenameYardWorkspace,
-  useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings
+  useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings,
 } from '@workspace/api-client-react';
-import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionSummary } from '@workspace/api-client-react';
+import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountPhotoSetApplyResult, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -49,8 +49,12 @@ import {
   groupSuppliedCatalogByVendor, selectVisibleSuppliedCatalogItems, suppliedCatalogKey, suppliedEntryToCatalogInput,
   toggleSuppliedCatalogSelection,
 } from '@/lib/supplied-catalog';
-import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
+import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, getPhotoCountDeltas, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
+import { PhotoPileCounter } from '@/components/PhotoPileCounter';
+
+  Trash2, X
+  useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 const clerkPubKey = publishableKeyFromHost(window.location.hostname, import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
@@ -1150,6 +1154,7 @@ function SessionPage() {
   const createItem = useCreateYardItem();
   const client = useQueryClient();
   const [calculator, setCalculator] = useState(false);
+  const [photoApplyPending, setPhotoApplyPending] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -1513,10 +1518,22 @@ function SessionPage() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#e9e8df] px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#788079]">Counting now</p><h2 className="brand text-lg font-bold">{activeLocation?.name ?? 'Primary location'}</h2></div>{countMode === 'guided' && countingLocations.length > 1 && <div className="flex gap-2"><Button variant="outline" disabled={locationIndex === 0 || updateSession.isPending} onClick={() => moveToLocation(countingLocations[locationIndex - 1])}><ArrowLeft size={15}/>Previous</Button><Button disabled={locationIndex >= countingLocations.length - 1 || updateSession.isPending || detail.data.status === 'completed'} onClick={() => moveToLocation(countingLocations[locationIndex + 1])} className="bg-[#315e45] text-white">Next area<ArrowRight size={15}/></Button></div>}</div>
         {selectedItemId ? <div className="space-y-4">{items.filter(item => item.id === selectedItemId).map(item => {
           const existingLine = lineByLocationAndItem.get(lineKey(activeLocation?.id ?? null, item.id));
-          return <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} unitLengthOverride={existingLine?.unitLengthSnapshot ?? undefined} existing={existingLine} sessionId={id} draftLifecycle={draftLifecycle} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} locationKind={activeLocation?.kind ?? 'primary'} readOnly={detail.data?.status === 'completed'}/>;
+          return <CountCard key={`${activeLocation?.id ?? 'legacy'}-${item.id}`} item={item} unitLengthOverride={existingLine?.unitLengthSnapshot ?? undefined} existing={existingLine} sessionId={id} draftLifecycle={draftLifecycle} locationId={activeLocation?.id ?? null} locationName={activeLocation?.name ?? 'Primary location'} locationKind={activeLocation?.kind ?? 'primary'} readOnly={detail.data?.status === 'completed'} applyLocked={photoApplyPending}/>;
         })}</div> : <p className="rounded-xl border border-dashed border-[#c9c6bb] bg-[#fbfaf6] px-4 py-6 text-sm text-[#69736d]">Select a catalog item above to enter or review its count.</p>}
       </>}
       {scanOpen && detail.data.status === 'in_progress' && <Modal title="Scan SKU, then shelf" close={() => setScanOpen(false)}><BarcodeScanner key={id} sessionId={id} items={items} hasUnsavedDrafts={() => hasUnsavedCountDrafts(id)} onSelected={applyScanSelection} onClose={() => setScanOpen(false)}/></Modal>}
+      {!itemsQuery.isError && !itemsQuery.isLoading && <PhotoPileCounter
+        key={`${id}:${activeLocation?.id ?? 'legacy'}`}
+        sessionId={id}
+        locationId={activeLocation?.id ?? null}
+        locationName={activeLocation?.name ?? 'Primary location'}
+        items={items}
+        readOnly={detail.data.status === 'completed'}
+        imageUrl={imageUrl}
+        onBeforeApply={() => !hasUnsavedCountDrafts(id)}
+        onApplyPendingChange={setPhotoApplyPending}
+        onApplied={(result, previous) => rebasePhotoCountDrafts(id, activeLocation?.id ?? null, result, previous)}
+      />}
       {suppliedPickerOpen && <Modal title={items.length ? 'Add supplied items' : 'Choose supplied items to count'} close={() => { if (!createItem.isPending && !isAddingSuppliedBatch) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
         <p className="mb-4 text-sm leading-6 text-[#69736d]">Select one or more supplied items, then use the separate add action. You can also add a single item from its row.</p>
         <div className="mb-4">
@@ -1630,6 +1647,38 @@ function publishCountDraft(key: string, draft: CountDraft) {
   countDrafts.set(key, draft);
   countDraftListeners.get(key)?.forEach(listener => listener(draft));
 }
+function rebasePhotoCountDrafts(
+  sessionId: string,
+  locationId: string | null,
+  result: CountPhotoSetApplyResult,
+  previous: Pick<CountPhotoSet, 'appliedTotals' | 'appliedCountKind'>,
+) {
+  const nextKind = result.photoSet.appliedCountKind;
+  if (!nextKind) return;
+  const deltas = getPhotoCountDeltas(previous.appliedTotals, result.appliedTotals, previous.appliedCountKind, nextKind);
+  const changesByItem = new Map<string, Array<{ kind: 'primarySingles' | 'overstockSingles' | 'damagedSingles'; delta: number }>>();
+  for (const { itemId, kind, delta } of deltas) {
+    changesByItem.set(itemId, [...(changesByItem.get(itemId) ?? []), { kind, delta }]);
+  }
+  const prefix = `${sessionId}:${locationId ?? 'legacy-primary'}:`;
+  for (const [itemId, changes] of changesByItem) {
+    const key = `${prefix}${itemId}`;
+    const draft = countDrafts.get(key);
+    if (!draft) continue;
+    const line = { ...draft.line };
+    const fields = { ...draft.fields };
+    let changed = false;
+    for (const { kind, delta } of changes) {
+      if (!delta) continue;
+      const quantity = line[kind] + delta;
+      if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1_000_000) continue;
+      line[kind] = quantity;
+      fields[kind] = String(quantity);
+      changed = true;
+    }
+    if (changed) publishCountDraft(key, { ...draft, line, fields });
+  }
+}
 function putEntryPhoto(url: string, file: File, onProgress: (progress: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -1646,7 +1695,8 @@ function putEntryPhoto(url: string, file: File, onProgress: (progress: number) =
     request.send(file);
   });
 }
-function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecycle, locationId, locationName, locationKind, readOnly }: { item: CatalogItem; unitLengthOverride?: number; existing?: CountLine; sessionId: string; draftLifecycle: CountDraftLifecycle; locationId: string | null; locationName: string; locationKind: CountLocationKind; readOnly: boolean }) {
+function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecycle, locationId, locationName, locationKind, readOnly: sessionReadOnly, applyLocked }: { item: CatalogItem; unitLengthOverride?: number; existing?: CountLine; sessionId: string; draftLifecycle: CountDraftLifecycle; locationId: string | null; locationName: string; locationKind: CountLocationKind; readOnly: boolean; applyLocked: boolean }) {
+  const readOnly = sessionReadOnly || applyLocked;
   const saveLine = useSaveCountLineForAccount();
   const saveLocationLine = useSaveLocationCountLineForAccount();
   const uploadUrl = useRequestImageUploadUrl();
