@@ -906,6 +906,11 @@ paths:
       operationId: getProtectedImageAsset
       tags: [storage]
       summary: Retrieve a protected image in the active yard
+      parameters:
+        - name: reportSessionId
+          in: query
+          description: Require the image to still be attached to this saved count session in the selected Yard.
+          schema: { type: string, format: uuid }
       responses:
         "200":
           description: Image data

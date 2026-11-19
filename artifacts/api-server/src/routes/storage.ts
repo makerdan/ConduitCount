@@ -4,6 +4,7 @@ import { Router, type IRouter } from "express";
 import {
   RequestImageUploadUrlBody,
   RequestImageUploadUrlResponse,
+  GetProtectedImageAssetQueryParams,
 } from "@workspace/api-zod";
 import {
   countLocationsTable,
@@ -14,6 +15,8 @@ import {
   yardItemsTable,
 } from "@workspace/db";
 import { yardWorkspaceMembersTable } from "@workspace/db";
+import { savedCountReportPhoto } from "../lib/countReportPhotos";
+import { MAX_COUNT_ENTRY_PHOTO_BYTES } from "../lib/countEntryAttachments";
 import {
   ObjectNotFoundError,
   ObjectStorageService,
@@ -220,6 +223,12 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
     ? req.query.workspaceId
     : null;
   const workspaceId = req.get("x-workspace-id") ?? queryWorkspaceId;
+  const query = GetProtectedImageAssetQueryParams.safeParse(req.query);
+  if (!query.success) {
+    res.status(404).json({ error: "Image not found" });
+    return;
+  }
+  const { reportSessionId } = query.data;
   if (workspaceId) {
     if (!UUID_PATTERN.test(workspaceId)) {
       res.status(404).json({ error: "Image not found" });
@@ -247,7 +256,10 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
       workspaceId: imageUploadsTable.workspaceId,
     })
     .from(imageUploadsTable)
-    .where(eq(imageUploadsTable.objectPath, objectPath))
+    .where(and(
+      eq(imageUploadsTable.objectPath, objectPath),
+      reportSessionId ? savedCountReportPhoto(reportSessionId, actorId, workspaceId || null) : undefined,
+    ))
     .limit(1);
   if (!upload) {
     res.status(404).json({ error: "Image not found" });
@@ -271,10 +283,24 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
   try {
     const file = await objectStorageService.getObjectEntityFile(objectPath);
     const response = await objectStorageService.downloadObject(file);
+    if (reportSessionId) {
+      const length = Number(response.headers.get("content-length"));
+      if (!(length > 0 && length <= MAX_COUNT_ENTRY_PHOTO_BYTES)) {
+        await response.body?.cancel();
+        res.status(404).json({ error: "Image not found" });
+        return;
+      }
+      response.headers.set("Cache-Control", "private, no-store");
+    }
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
     if (response.body) {
-      Readable.fromWeb(response.body as ReadableStream<Uint8Array>).pipe(res);
+      const stream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      if (reportSessionId) {
+        res.on("close", () => stream.destroy());
+        stream.on("error", () => res.destroy());
+      }
+      stream.pipe(res);
       return;
     }
     res.end();

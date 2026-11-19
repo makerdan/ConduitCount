@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import test from "node:test";
 import {
   countEntryPhotosMatchScope,
@@ -20,6 +22,81 @@ const scope = {
   locationId: "location-1",
   itemId: "item-1",
 };
+
+test("report image reads require a current saved attachment and current Yard membership", { timeout: 60000 }, async t => {
+  const [{ default: express }, { default: router }, { pool }, { ObjectStorageService }] = await Promise.all([
+    import("express"), import("./storage"), import("@workspace/db"), import("../lib/objectStorage"),
+  ]);
+  const [yard, anotherYard, session, anotherSession, location, item, set] = Array.from({ length: 7 }, () => randomUUID());
+  const owner = `report-owner-${randomUUID()}`, member = `report-member-${randomUUID()}`;
+  const paths = ["entry", "area", "set", "unsaved", "wrong-set"].map(name => `/objects/uploads/${name}-${randomUUID()}`);
+  const [entry, area, setPhoto, unsaved, wrongSet] = paths;
+  const served: string[] = [];
+  t.mock.method(ObjectStorageService.prototype, "getObjectEntityFile", async (path: string) => {
+    served.push(path);
+    return path;
+  });
+  t.mock.method(ObjectStorageService.prototype, "downloadObject", async () =>
+    new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/png", "Content-Length": "3" } }));
+  const app = express();
+  app.use((req, _res, next) => {
+    const auth = Object.assign(() => ({ userId: req.get("x-test-actor") || null, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true });
+    (req as unknown as { auth: typeof auth }).auth = auth;
+    next();
+  });
+  app.use("/api", router);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const read = async (path: string, reportSessionId = session, user = member, workspace = yard) => {
+      const res = await fetch(`http://127.0.0.1:${address.port}/api/storage${path}?reportSessionId=${reportSessionId}`, {
+        signal: AbortSignal.timeout(5000), headers: { "x-test-actor": user, "x-workspace-id": workspace },
+      });
+      await res.arrayBuffer();
+      return res;
+    };
+    await pool.query("INSERT INTO yard_workspaces(id,name) VALUES ($1,'Report Yard'),($2,'Other Yard')", [yard, anotherYard]);
+    await pool.query("INSERT INTO yard_workspace_members(workspace_id,user_id,role) VALUES ($1,$3,'member'),($2,$3,'member')", [yard, anotherYard, member]);
+    await pool.query("INSERT INTO yard_count_sessions(id,user_id,workspace_id,title,count_date) VALUES ($1,$3,$4,'Report','2026-11-19'),($2,$3,$4,'Other count','2026-11-19')", [session, anotherSession, owner, yard]);
+    await pool.query("INSERT INTO yard_items(id,user_id,workspace_id,vendor,sku,description,unit_length) VALUES ($1,$2,$3,'Test','Photo','Fixture',10)", [item, owner, yard]);
+    await pool.query("INSERT INTO yard_count_locations(id,session_id,name,kind,position) VALUES ($1,$2,'Rack','area',1)", [location, session]);
+    await pool.query("INSERT INTO yard_count_lines(session_id,item_id,entry_photos) VALUES ($1,$2,ARRAY[$3]::text[])", [session, item, entry]);
+    await pool.query("INSERT INTO yard_count_location_lines(location_id,item_id,entry_photos) VALUES ($1,$2,ARRAY[$3]::text[])", [location, item, area]);
+    await pool.query("INSERT INTO yard_count_photo_sets(id,session_id,location_id,title,photos) VALUES ($1,$2,$3,'Saved set',$4)", [set, session, location, JSON.stringify([{ objectPath: setPhoto }, { objectPath: wrongSet }])]);
+    for (const [path, locationId, itemId, setId, requestSession] of [
+      [entry, null, item, null, session], [area, location, item, null, session], [setPhoto, location, null, set, session],
+      [unsaved, null, item, null, session], [wrongSet, location, null, set, anotherSession],
+    ]) {
+      await pool.query(`INSERT INTO yard_image_uploads (object_path,user_id,workspace_id,name,content_type,size,session_id,location_id,item_id,photo_set_id)
+        VALUES ($1,$2,$3,'fixture','image/png',3,$4,$5,$6,$7)`, [path, owner, yard, requestSession, locationId, itemId, setId]);
+    }
+    for (const path of [entry, area, setPhoto]) {
+      const response = await read(path);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+    }
+    assert.equal((await read(unsaved)).status, 404);
+    assert.equal((await read(wrongSet)).status, 404);
+    assert.equal((await read(wrongSet, anotherSession)).status, 404);
+    assert.equal((await read(entry, anotherSession)).status, 404);
+    assert.equal((await read(entry, session, member, anotherYard)).status, 404);
+    assert.equal((await read(entry, session, "")).status, 401);
+    await pool.query("UPDATE yard_count_lines SET entry_photos = '{}' WHERE session_id = $1", [session]);
+    assert.equal((await read(entry)).status, 404);
+    await pool.query("DELETE FROM yard_workspace_members WHERE workspace_id = $1 AND user_id = $2", [yard, member]);
+    assert.equal((await read(setPhoto)).status, 404);
+    assert.deepEqual(served, [entry, area, setPhoto], "denied requests never reach object storage");
+  } finally {
+    try {
+      await pool.query("DELETE FROM yard_workspaces WHERE id IN ($1,$2)", [yard, anotherYard]);
+    } finally {
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  }
+});
 
 function upload(overrides: Record<string, unknown> = {}) {
   return {

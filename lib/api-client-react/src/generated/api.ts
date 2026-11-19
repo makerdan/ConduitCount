@@ -40,6 +40,7 @@ import type {
   CreateCountSessionParams,
   CreateYardItemParams,
   GetPipeyardAdminAnalyticsParams,
+  GetProtectedImageAssetParams,
   GetYardSummaryParams,
   HealthStatus,
   ImageUploadInput,
@@ -3551,20 +3552,29 @@ export const useRequestImageUploadUrl = <TError = ErrorType<unknown>,
       return useMutation(getRequestImageUploadUrlMutationOptions(options));
     }
 
-export const getGetProtectedImageAssetUrl = (objectPath: string,) => {
+export const getGetProtectedImageAssetUrl = (objectPath: string,
+    params?: GetProtectedImageAssetParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/storage/objects/${objectPath}`
+  return stringifiedParams.length > 0 ? `/api/storage/objects/${objectPath}?${stringifiedParams}` : `/api/storage/objects/${objectPath}`
 }
 
 /**
  * @summary Retrieve a protected image in the active yard
  */
-export const getProtectedImageAsset = async (objectPath: string, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+export const getProtectedImageAsset = async (objectPath: string,
+    params?: GetProtectedImageAssetParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
-  return customFetch<Blob>(getGetProtectedImageAssetUrl(objectPath),
+  return customFetch<Blob>(getGetProtectedImageAssetUrl(objectPath,params),
   {
     ...options,
     method: 'GET'
@@ -3577,23 +3587,25 @@ export const getProtectedImageAsset = async (objectPath: string, options?: Param
 
 
 
-export const getGetProtectedImageAssetQueryKey = (objectPath: string,) => {
+export const getGetProtectedImageAssetQueryKey = (objectPath: string,
+    params?: GetProtectedImageAssetParams,) => {
     return [
-    `/api/storage/objects/${objectPath}`
+    `/api/storage/objects/${objectPath}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetProtectedImageAssetQueryOptions = <TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(objectPath: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetProtectedImageAssetQueryOptions = <TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(objectPath: string,
+    params?: GetProtectedImageAssetParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetProtectedImageAssetQueryKey(objectPath);
+  const queryKey =  queryOptions?.queryKey ?? getGetProtectedImageAssetQueryKey(objectPath,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProtectedImageAsset>>> = ({ signal }) => getProtectedImageAsset(objectPath, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProtectedImageAsset>>> = ({ signal }) => getProtectedImageAsset(objectPath,params, { signal, ...requestOptions });
 
 
 
@@ -3611,11 +3623,12 @@ export type GetProtectedImageAssetQueryError = ErrorType<void>
  */
 
 export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(
- objectPath: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ objectPath: string,
+    params?: GetProtectedImageAssetParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetProtectedImageAssetQueryOptions(objectPath,options)
+  const queryOptions = getGetProtectedImageAssetQueryOptions(objectPath,params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

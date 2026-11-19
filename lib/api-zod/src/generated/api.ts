@@ -1846,6 +1846,10 @@ export const GetProtectedImageAssetParams = zod.object({
   "objectPath": zod.coerce.string()
 })
 
+export const GetProtectedImageAssetQueryParams = zod.object({
+  "reportSessionId": zod.coerce.string().uuid().optional().describe('Require the image to still be attached to this saved count session in the selected Yard.')
+})
+
 export const GetProtectedImageAssetHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })

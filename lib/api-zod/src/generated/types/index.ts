@@ -47,6 +47,7 @@ export * from './countSessionUpdateStatus';
 export * from './createCountSessionParams';
 export * from './createYardItemParams';
 export * from './getPipeyardAdminAnalyticsParams';
+export * from './getProtectedImageAssetParams';
 export * from './getYardSummaryParams';
 export * from './healthStatus';
 export * from './imageUploadInput';

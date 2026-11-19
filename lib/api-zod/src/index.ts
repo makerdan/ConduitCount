@@ -1,4 +1,5 @@
 export * from "./generated/api";
+export { GetProtectedImageAssetParams } from "./generated/api";
 export type {
   CatalogItem,
   CatalogItemInput,

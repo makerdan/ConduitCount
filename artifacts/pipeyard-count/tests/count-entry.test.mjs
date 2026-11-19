@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -45,11 +45,152 @@ const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../src/Admin.tsx", import.meta.url), "utf8");
 const styles = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
 const suppliedChooserStart = app.indexOf('{suppliedPickerOpen && <Modal');
-const suppliedChooserEnd = app.indexOf('<div className="print-area mt-8', suppliedChooserStart);
+const suppliedChooserEnd = app.indexOf('<section className="mt-8 border-t', suppliedChooserStart);
 const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
 const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
+
+test("yard PDF downloads only saved quantities and opt-in protected evidence", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, context, origin, errors }) => {
+    const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const rack = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const photosRead = [];
+    const protectedPath = name => `/objects/uploads/${name}`;
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMwjHPFihiGlgQAsPQ1AbHs6DIAAAAASUVORK5CYII=', 'base64');
+    let long = false, setsRead = 0;
+    const items = Array.from({ length: 26 }, (_, i) => ({
+      id: `report-item-${i}`, vendor: 'Exact Supply', sku: `REPORT-${String(i).padStart(2, '0')}`,
+      description: i === 2 ? `${'A long saved stock description. '.repeat(30)}${'W'.repeat(100)} DescriptionTail` : 'Conduit',
+      unitLength: 90, liftSizes: [], images: [],
+    }));
+    const line = (i, location, qty, length, more = {}) => ({
+      itemId: items[i].id, locationId: location, locationName: location ? 'Rack North' : 'Primary location',
+      locationKind: location ? 'area' : 'primary', unitLengthSnapshot: length,
+      totalPieces: qty, totalLinearFeet: qty * length, primarySingles: qty,
+      primaryBundleCount: 0, primaryBundleSize: 5, overstockSingles: 0, overstockLifts: [],
+      damagedSingles: 0, entryNote: '', entryPhotos: [], ...more,
+    });
+    await context.route('**/api/**', async route => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      if (pathname === `/api/yard/sessions/${id}`) return route.fulfill({ json: {
+        id, title: 'Yard walkthrough', countDate: '2026-11-19', status: 'in_progress',
+        countMethod: 'areas_first', currentLocationId: null, updatedAt: '2026-11-19', mapPins: [],
+        locations: [{ id: null, name: 'Primary location', kind: 'primary', position: 0 },
+          { id: rack, name: 'Rack North', kind: 'area', position: 1, shelfId: rack }],
+        lines: [
+          line(0, null, 3, 10.125, { entryPhotos: [protectedPath('saved-entry')] }),
+          line(1, rack, 0, 12),
+          ...(long ? items.slice(2).map((_, i) => line(i + 2, rack, 1, 10, i === 0
+            ? { entryNote: `${'Saved paragraph wraps across lines. '.repeat(120)}NoteTail`, entryPhotos: [protectedPath('missing-photo')] } : {})) : []),
+        ],
+      } });
+      if (pathname === '/api/yard/items') return route.fulfill({ json: long ? items : items.slice(0, 2) });
+      if (pathname === `/api/yard/sessions/${id}/photo-sets`) {
+        setsRead++;
+        if (!long) return route.fulfill({ json: [] });
+        return route.fulfill({ json: [
+          { sessionId: id, locationId: rack, title: 'Rack photo set', photos: [
+            { objectPath: protectedPath('saved-set'), position: 0 }, { objectPath: protectedPath('corrupt-photo'), position: 1 },
+          ] },
+          { sessionId: 'foreign', locationId: rack, title: 'Foreign evidence', photos: [{ objectPath: protectedPath('foreign-photo'), position: 0 }] },
+        ] });
+      }
+      if (pathname.startsWith('/api/storage/objects/')) {
+        if (!searchParams.has('reportSessionId')) return route.fulfill({ status: 404 });
+        photosRead.push({ pathname, id: searchParams.get('reportSessionId'), yard: route.request().headers()['x-workspace-id'] });
+        if (pathname.endsWith('missing-photo')) return route.fulfill({ status: 404 });
+        return route.fulfill({ contentType: 'image/png', body: pathname.endsWith('corrupt-photo') ? Buffer.from('invalid') : png });
+      }
+      if (pathname.endsWith('/map')) return route.fulfill({ json: { source: null, pins: [], readOnly: false } });
+      return route.fallback();
+    });
+    const download = async (format, includePhotos = false) => {
+      await first.getByTestId('button-export-menu').click();
+      const pending = first.waitForEvent('download', { timeout: 45000 });
+      await first.getByTestId(`button-export-${format}`).click();
+      if (format === 'pdf') {
+        const checkbox = first.getByTestId('checkbox-report-photos');
+        assert.equal(await checkbox.isChecked(), false);
+        if (includePhotos) await checkbox.check();
+      }
+      if (format === 'pdf') await first.getByTestId('button-download-report-pdf').click();
+      return readFile(await (await pending).path());
+    };
+    const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const readPdf = async bytes => {
+      const task = getDocument({ data: new Uint8Array(bytes) });
+      try {
+        const pdf = await task.promise;
+        const pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)));
+        const text = await Promise.all(pages.map(async page =>
+          (await page.getTextContent()).items.map(item => item.str).join(' ').replace(/\s+/g, ' ')));
+        const links = (await Promise.all(pages.map(page => page.getAnnotations()))).flat().filter(annotation => annotation.subtype === 'Link');
+        const destinations = await Promise.all(links.filter(link => typeof link.dest === 'string').map(async link => {
+          const target = await pdf.getDestination(link.dest);
+          return [link.dest, await pdf.getPageIndex(target[0])];
+        }));
+        const images = (await Promise.all(pages.map(page => page.getOperatorList()))).flatMap(list => list.fnArray)
+          .filter(code => [OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(code)).length;
+        return { text, links, destinations, images };
+      } finally { await task.destroy(); }
+    };
+    // The existing spreadsheet writer emits stored ZIP entries. Read the XML rather
+    // than treating the downloaded file name or size as evidence of numeric parity.
+    const sheetXml = (bytes, filename) => {
+      for (let offset = 0; bytes.readUInt32LE(offset) === 0x04034b50;) {
+        const size = bytes.readUInt32LE(offset + 18), length = bytes.readUInt16LE(offset + 26);
+        const start = offset + 30 + length + bytes.readUInt16LE(offset + 28);
+        if (bytes.toString('utf8', offset + 30, offset + 30 + length) === filename) return bytes.toString('utf8', start, start + size);
+        offset = start + size;
+      }
+      throw new Error(`Missing sheet ${filename}`);
+    };
+    await first.goto(`${origin}/sessions/${id}`);
+    await first.getByTestId('input-session-item-search').fill('REPORT-00');
+    await first.getByTestId('option-session-item-report-item-0').click();
+    await first.getByTestId('input-primary-singles-report-item-0').fill('987654');
+    await first.getByTestId('photo-pile-counter').waitFor();
+    const editorPhotoReads = setsRead;
+    const [xlsx, ods] = ['xl/worksheets/sheet1.xml', 'content.xml'];
+    const xlsxBefore = sheetXml(await download('xlsx'), xlsx), odsBefore = sheetXml(await download('ods'), ods);
+    const compact = await readPdf(await download('pdf'));
+    assert.equal(compact.text.length, 1);
+    assert.match(compact.text[0], /A workspace exact.*2026-11-19.*IN PROGRESS.*TOTAL PIECES.*3.*TOTAL LINEAR FEET.*30\.375 ft/);
+    assert.match(compact.text[0], /Rack North.*Subtotal: 0 pieces \/ 0 ft.*REPORT-01/);
+    assert.match(compact.text[0], /REPORT-00.*10\.125 ft stock length/);
+    assert.doesNotMatch(compact.text[0], /987654|Photo evidence appendix/);
+    assert.equal(compact.images, 0);
+    assert.equal(setsRead, editorPhotoReads, 'text-only export does not reload photo sets');
+    assert.deepEqual(photosRead, []);
+    assert.equal(sheetXml(await download('xlsx'), xlsx), xlsxBefore);
+    assert.equal(sheetXml(await download('ods'), ods), odsBefore);
+    assert.match(xlsxBefore, /<v>30\.375<\/v>/);
+    assert.match(odsBefore, /office:value="30\.375"/);
+    long = true;
+    const withEvidence = await readPdf(await download('pdf', true));
+    const text = withEvidence.text.join(' ');
+    assert.ok(withEvidence.text.length >= 3);
+    assert.match(text, /Contents.*Primary location.*Rack North.*Photo evidence appendix/);
+    assert.deepEqual([...new Set(withEvidence.destinations.map(([id]) => id))], ['area-1', 'area-2', 'photo-evidence']);
+    for (const [name, page] of withEvidence.destinations) {
+      assert.match(withEvidence.text[page], name === 'photo-evidence' ? /Photo evidence appendix.*supporting evidence/ : /Subtotal:/);
+    }
+    assert.ok(withEvidence.text.filter(page => page.includes('Count breakdown')).length >= 2);
+    assert.match(text, /TOTAL PIECES.*27.*TOTAL LINEAR FEET.*270\.375 ft/);
+    assert.match(text, /DescriptionTail.*NoteTail/);
+    assert.match(text, /Page 1 of \d/);
+    assert.match(text, /Rack North \/ Rack photo set \/ Set photo 2.*Photo unavailable or unreadable/);
+    assert.match(text, /REPORT-02 \/ Entry photo 1.*Photo unavailable or unreadable/);
+    assert.equal(withEvidence.images, 2);
+    assert.equal(setsRead, editorPhotoReads + 1);
+    assert.deepEqual(photosRead.map(photo => photo.pathname.split('/').at(-1)), ['saved-entry', 'missing-photo', 'saved-set', 'corrupt-photo']);
+    assert.ok(photosRead.every(photo => photo.id === id && photo.yard === yardA));
+    assert.doesNotMatch(text, /\/objects\/|Foreign evidence|987654/);
+    assert.ok(withEvidence.links.every(link => !link.url));
+    assert.deepEqual(errors, []);
+  });
+});
 
 test("two internal scans select exact shelf counts, recover without writes, and generate readable labels", { timeout: 180000 }, async t => {
   await yardSyncFixture(async ({ first, context, origin, errors }) => {

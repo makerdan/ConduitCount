@@ -175,10 +175,3 @@ aside.fixed { overflow-y: auto; }
   .public-header + main h1 { font-size: 2.65rem; }
   [data-testid^="card-item-"] > div > div:first-child { flex-direction: column; }
 }
-@media print {
-  @page { size: landscape; margin: 12mm; }
-  body * { visibility: hidden !important; }
-  .print-area, .print-area * { visibility: visible !important; }
-  .print-area { position: absolute !important; top: 0; left: 0; display: block !important; width: 100%; margin: 0 !important; border: 0 !important; padding: 0 !important; }
-  body { background:white!important; color:#1d2926!important; }
-}

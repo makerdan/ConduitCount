@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   getSelectedYard, yardSelectionKey, blockYardWrites, keepSelectedYard, commitYardSelection, resetYardSelection,
+  getCountSessionForAccount, listYardItems, listYardWorkspaces, getPersonalYardName,
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getGetYardWorkspacePrivateCopyQueryKey,
   getListCountSessionsQueryKey, getListSuppliedCatalogQueryKey, getListYardItemsQueryKey,
   useCreateCountSession, useCreateYardItem, useDeleteYardItemForAccount,
@@ -54,6 +55,7 @@ import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumber
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
 import { SessionYardMap } from '@/components/session-yard-map';
 import { YardMapSettings } from '@/components/yard-map-settings';
+import { buildCountReport } from '@/lib/count-report-data';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -1597,12 +1599,11 @@ function SessionPage() {
       <section className="mt-8 border-t border-[#d8d5ca] pt-5" aria-label="Session actions">
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" onClick={() => setShowStats(value => !value)} aria-expanded={showStats} className="rounded-lg border border-[#d8d5ca] bg-[#fbfaf6] px-3 py-2 text-xs font-bold text-[#315e45] hover:bg-[#f0efe8]" data-testid="button-toggle-session-stats">{showStats ? 'Hide stats' : 'Show stats'}</button>
-          <ExportMenu rows={exportRows} title={detail.data.title}/>
+          <ExportMenu key={id} rows={exportRows} title={detail.data.title} sessionId={id}/>
           {detail.data.status === 'in_progress' ? <Button onClick={finish} disabled={updateSession.isPending} className="bg-[#315e45] text-white" data-testid="button-complete-session"><Check size={16}/>{updateSession.isPending ? 'Saving…' : 'Complete count'}</Button> : <Button onClick={reopen} disabled={updateSession.isPending} variant="outline" data-testid="button-reopen-session"><RotateCcw size={15}/>Reopen count</Button>}
         </div>
         {showStats && <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4"><Metric label="Combined pieces" value={fmt(totalPieces)} icon={Package} accent/><Metric label="Combined linear feet" value={`${fmt(totalFeet)} ft`} icon={ArrowRight}/><Metric label="Items counted" value={fmt(countedItems)} icon={Check}/><Metric label="Catalog items" value={fmt(items.length)} icon={ClipboardList}/></div>}
       </section>
-      <div className="print-area mt-8 hidden border-t border-[#cfcfc4] pt-5"><h2 className="brand text-xl font-bold">{detail.data.title}</h2><p>{dateLabel(detail.data.countDate)} · Combined: {fmt(totalPieces)} pieces · {fmt(totalFeet)} ft</p><table className="mt-4 w-full border-collapse text-left text-xs"><thead><tr>{['Location','Vendor','SKU','Description','Length (ft)','Singles','Bundles','Bundle size','Other loose pieces','Lifts','Damaged singles','Entry note','Pieces','Linear feet'].map(v => <th key={v} className="border p-2">{v}</th>)}</tr></thead><tbody>{exportRows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className="border p-2">{String(v)}</td>)}</tr>)}</tbody></table></div>
       <details className="group mt-6 rounded-xl border border-[#dedbd1] bg-[#fbfaf6]" data-testid="session-items-disclosure">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45] [&::-webkit-details-marker]:hidden">
           <span className="min-w-0"><span className="brand block font-bold">Session items</span><span className="mt-0.5 block text-xs text-[#69736d]">{sessionProgress.filter(progress => progress.counted).length} of {sessionProgress.length} counted · Saved counts for {activeLocation?.name ?? 'Primary location'}</span></span>
@@ -1945,8 +1946,63 @@ function CalculatorPanel({ onClose }: { onClose: () => void }) {
   </section>;
 }
 
-function ExportMenu({ rows, title }: { rows: Array<Array<string | number>>; title: string }) {
+function ExportMenu({ rows, title, sessionId }: { rows: Array<Array<string | number>>; title: string; sessionId: string }) {
   const [open, setOpen] = useState(false);
+  const [pdfOptions, setPdfOptions] = useState(false);
+  const [includePhotos, setIncludePhotos] = useState(false);
+  const [pdfStatus, setPdfStatus] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const activeExport = useRef<AbortController | null>(null);
+  const { user } = useUser();
+  useEffect(() => {
+    const cancel = () => activeExport.current?.abort();
+    window.addEventListener(SCANNER_YARD_LEAVING, cancel);
+    return () => {
+      window.removeEventListener(SCANNER_YARD_LEAVING, cancel);
+      cancel();
+    };
+  }, [sessionId, user?.id]);
+  const savePdf = async () => {
+    if (activeExport.current) return;
+    const controller = new AbortController();
+    activeExport.current = controller;
+    setExporting(true);
+    setPdfStatus('');
+    const { signal } = controller;
+    const yardId = getSelectedYard();
+    const headers: HeadersInit = yardId ? { 'x-workspace-id': yardId } : {};
+    try {
+      const request = { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), cache: 'no-store' as const, headers };
+      const [session, catalog, yardName, { createCountReportPdf }] = await Promise.all([
+        getCountSessionForAccount(sessionId, request),
+        listYardItems(undefined, request),
+        yardId
+          ? listYardWorkspaces(request).then(yards => yards.find(yard => yard.id === yardId)?.name)
+          : getPersonalYardName(request).then(yard => yard.name),
+        import('@/lib/count-report-pdf'),
+      ]);
+      if (!yardName || session.id !== sessionId || getSelectedYard() !== yardId) throw new Error('Could not confirm the selected Yard and saved session.');
+      const report = buildCountReport(session, catalog, yardName);
+      const appendix = includePhotos
+        ? await (await import('@/lib/count-report-photos')).loadReportPhotos(report, sessionId, headers, signal)
+        : undefined;
+      signal.throwIfAborted();
+      const blob = await createCountReportPdf(report, appendix);
+      signal.throwIfAborted();
+      if (getSelectedYard() !== yardId) return;
+      const safeTitle = report.title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'yard-count';
+      downloadBlob(blob, `${safeTitle}-yard-count.pdf`);
+      setPdfOptions(false);
+    } catch (error) {
+      if (!signal.aborted) setPdfStatus(error instanceof Error && error.message.startsWith('This count is too large')
+        ? error.message : 'Could not save the PDF. Retry, or use the spreadsheet export.');
+    } finally {
+      if (activeExport.current === controller) {
+        activeExport.current = null;
+        setExporting(false);
+      }
+    }
+  };
   const headers = ['Location', 'Vendor', 'SKU', 'Description', 'Length (ft)', 'Singles', 'Bundle count', 'Bundle size', 'Other loose pieces', 'Lifts', 'Damaged singles', 'Entry note', 'Total pieces', 'Linear feet'];
   const exportSheet = (kind: 'xlsx' | 'ods') => {
     const allRows = [headers, ...rows];
@@ -1958,10 +2014,28 @@ function ExportMenu({ rows, title }: { rows: Array<Array<string | number>>; titl
   return <div className="relative">
     <Button variant="outline" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="button-export-menu"><Download size={15}/><span>Export</span><ChevronDown size={14}/></Button>
     {open && <><button className="fixed inset-0 z-20 cursor-default" aria-label="Close export menu" onClick={() => setOpen(false)}/><div className="absolute right-0 top-full z-30 mt-2 w-[205px] rounded-xl border border-[#d9d6cc] bg-[#fbfaf6] p-1.5 shadow-xl">
-      <button onClick={() => { window.print(); setOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-pdf"><Printer size={16} className="text-[#56715d]"/>Print / save as PDF</button>
+      <button onClick={() => { setIncludePhotos(false); setPdfStatus(''); setPdfOptions(true); setOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-pdf"><Printer size={16} className="text-[#56715d]"/>Save PDF report</button>
       <button onClick={() => exportSheet('xlsx')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-xlsx"><FileSpreadsheet size={16} className="text-[#56715d]"/>Export .xlsx</button>
       <button onClick={() => exportSheet('ods')} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-[#f0efe8]" data-testid="button-export-ods"><FileSpreadsheet size={16} className="text-[#56715d]"/>Export .ods</button>
     </div></>}
+    {pdfOptions && <Modal title="Save Yard count report" focusOnOpen close={() => {
+      activeExport.current?.abort();
+      setPdfOptions(false);
+    }}>
+      <p className="text-sm leading-6 text-[#58665e]">The print-ready PDF includes saved counts only. Unsaved edits won’t be included.</p>
+      <label className="mt-4 flex items-start gap-3 rounded-lg border border-[#dcded4] p-3 text-sm font-semibold">
+        <input className="mt-1 accent-[#315e45]" type="checkbox" checked={includePhotos} disabled={exporting}
+          onChange={event => setIncludePhotos(event.target.checked)} data-testid="checkbox-report-photos"/>
+        <span>Include saved photo evidence<span className="mt-1 block text-xs font-normal leading-5 text-[#58665e]">Photos are copied into the PDF. Only share the file with people who should see them.</span></span>
+      </label>
+      {pdfStatus && <p className="mt-3 text-sm text-[#a84438]" role="alert" data-testid="error-report-pdf">{pdfStatus}</p>}
+      <div className="mt-5 flex justify-end">
+        <Button onClick={() => void savePdf()} disabled={exporting} className="bg-[#315e45] text-white" data-testid="button-download-report-pdf">
+          <Download size={15}/>{exporting ? 'Preparing PDF…' : 'Download PDF'}
+        </Button>
+      </div>
+      {exporting && <span className="sr-only" role="status">Preparing the saved count report.</span>}
+    </Modal>}
   </div>;
 }
 
