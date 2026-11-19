@@ -176,7 +176,8 @@ test('combined Yard menu preserves identity through create, rename, errors and r
           throw new Error(`Unexpected mutation ${method} ${pathname}`);
         }
         let result;
-        if (pathname === '/api/yard/me') result = { role: 'user' };
+        if (pathname === '/api/yard/maps') result = { sources: [] };
+        else if (pathname === '/api/yard/me') result = { role: 'user' };
         else if (pathname === '/api/yard/personal-name') result = { name: names.get(actor) ?? 'Company Yard' };
         else if (pathname === '/api/yard/personal-settings') result = { defaultCountMethod: null };
         else if (pathname === '/api/yard/workspaces') {

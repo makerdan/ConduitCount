@@ -625,7 +625,121 @@ export interface CountLocation {
   position: number;
 }
 
+export type YardMapKind = typeof YardMapKind[keyof typeof YardMapKind];
+
+
+export const YardMapKind = {
+  image: 'image',
+  satellite: 'satellite',
+} as const;
+
+export type YardMapUploadInputContentType = typeof YardMapUploadInputContentType[keyof typeof YardMapUploadInputContentType];
+
+
+export const YardMapUploadInputContentType = {
+  'image/jpeg': 'image/jpeg',
+  'image/png': 'image/png',
+  'image/webp': 'image/webp',
+} as const;
+
+export interface YardMapUploadInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  name: string;
+  /**
+     * @minimum 1
+     * @maximum 10485760
+     */
+  size: number;
+  contentType: YardMapUploadInputContentType;
+}
+
+export interface YardMapViewport {
+  /**
+     * @minimum -85
+     * @maximum 85
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lng: number;
+  /**
+     * @minimum 1
+     * @maximum 22
+     */
+  zoom: number;
+}
+
+export type YardMapConfig = {
+  kind: 'image';
+  /** @maxLength 255 */
+  objectPath: string;
+} | {
+  kind: 'satellite';
+  viewport: YardMapViewport;
+};
+
+export interface YardMapSource {
+  id: string;
+  kind: YardMapKind;
+  viewport: YardMapViewport | null;
+}
+
+export interface YardMaps {
+  sources: YardMapSource[];
+}
+
+export type YardMapCoordinates = {
+  kind: 'image';
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  x: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  y: number;
+} | {
+  kind: 'satellite';
+  /**
+     * @minimum -85
+     * @maximum 85
+     */
+  lat: number;
+  /**
+     * @minimum -180
+     * @maximum 180
+     */
+  lng: number;
+};
+
+export interface YardMapPinInput {
+  itemId: string;
+  /** @nullable */
+  locationId: string | null;
+  coordinates: YardMapCoordinates;
+}
+
+export type YardMapPin = YardMapPinInput & {
+  id: string;
+  sessionId: string;
+  sourceId: string;
+};
+
+export interface SessionMap {
+  source: YardMapSource | null;
+  pins: YardMapPin[];
+  readOnly: boolean;
+}
+
 export type CountSessionDetail = CountSession & {
+  mapPins: YardMapPin[];
   lines: CountLine[];
   locations: CountLocation[];
 };

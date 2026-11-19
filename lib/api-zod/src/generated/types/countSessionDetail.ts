@@ -8,8 +8,10 @@
 import type { CountLine } from './countLine';
 import type { CountLocation } from './countLocation';
 import type { CountSession } from './countSession';
+import type { YardMapPin } from './yardMapPin';
 
 export type CountSessionDetail = CountSession & {
+  mapPins: YardMapPin[];
   lines: CountLine[];
   locations: CountLocation[];
 };

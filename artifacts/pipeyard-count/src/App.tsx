@@ -52,6 +52,8 @@ import {
 import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, getPhotoCountDeltas, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
+import { SessionYardMap } from '@/components/session-yard-map';
+import { YardMapSettings } from '@/components/yard-map-settings';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -150,6 +152,8 @@ function ClerkRoutes() {
         <Route path="/sessions" component={ProtectedSessions}/>
         <Route path="/sessions/:sessionId" component={ProtectedSession}/>
         <Route path="/help" component={ProtectedHelp}/>
+        <Route path="/maps-terms" component={MapsTerms}/>
+        <Route path="/maps-privacy" component={MapsPrivacy}/>
         <Route path="/settings" component={ProtectedSettings}/>
         <Route path="/admin" component={ProtectedAdmin}/>
         <Route path="/admin/analytics" component={ProtectedAdminAnalytics}/>
@@ -211,9 +215,16 @@ function Welcome() {
           {[['01','Count the way it’s stacked','Singles, 5- and 10-piece bundles, or full vendor lifts.'],['02','Know the exact total','Pieces and linear feet calculate from the item length.'],['03','Pick up where you left off','Sessions are saved to your account and ready to resume.']].map(([n,t,d])=><article key={n} className="border-t-2 border-[#b9b5a9] pt-4"><span className="mono text-xs text-[#9b6d29]">{n}</span><h3 className="mt-4 font-bold">{t}</h3><p className="mt-2 text-sm leading-6 text-[#69736d]">{d}</p></article>)}
         </div>
       </section>
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d9d6cc] px-6 py-6 text-xs text-[#6b746e] sm:px-10"><span>ConduitCount · Keep the count clean.</span><span>Built for working inventory, not paperwork.</span></footer>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#d9d6cc] px-6 py-6 text-xs text-[#6b746e] sm:px-10"><span>ConduitCount · Keep the count clean.</span><span><Link href="/maps-terms" className="underline">Maps terms</Link> · <Link href="/maps-privacy" className="underline">Maps privacy</Link></span><span>Built for working inventory, not paperwork.</span></footer>
     </main>
   </div>;
+}
+
+function MapsTerms() {
+  return <main className="mx-auto max-w-prose space-y-4 p-6"><h1 className="brand text-2xl font-bold">Google Maps terms</h1><p>ConduitCount includes Google Maps features and content. Use of those features and content is subject to the current <a className="underline" href="https://maps.google.com/help/terms_maps/">Google Maps End User Additional Terms of Service</a> and <a className="underline" href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p><Link href="/maps-privacy" className="underline">Maps privacy</Link></main>;
+}
+function MapsPrivacy() {
+  return <main className="mx-auto max-w-prose space-y-4 p-6"><h1 className="brand text-2xl font-bold">Yard map privacy</h1><p>When you open the Google satellite source, Google receives information such as your IP address and map viewport to display the map, as described in the <a className="underline" href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p><p>If you choose “Center on my location” and allow browser access, ConduitCount uses one location reading to center the Google view. ConduitCount does not save the reading or create a pin from it. Saved material pins and uploaded site maps are separate Yard records visible to authorized Yard users.</p><Link href="/maps-terms" className="underline">Maps terms</Link></main>;
 }
 
 function LoadingScreen({ label }: { label: string }) {
@@ -818,6 +829,7 @@ function WorkspaceSwitcher() {
           <Button type="submit" disabled={create.isPending || !workspaceName.trim()} className="bg-[#315e45] text-white" data-testid="button-create-workspace">{create.isPending ? 'Creating…' : 'Create new Yard'}</Button>
           <Button type="button" variant="outline" disabled={create.isPending} onClick={() => setManage(false)}>Cancel</Button>
         </form>
+        {!createOnly && (!activeId || active?.role === 'owner' || active?.role === 'admin') && <YardMapSettings key={activeId ?? 'private'} yard={activeId}/>}
         {!createOnly && active && <>
           <section>
             <div className="flex items-center justify-between gap-3">
@@ -1521,6 +1533,7 @@ function SessionPage() {
         })}</div> : <p className="rounded-xl border border-dashed border-[#c9c6bb] bg-[#fbfaf6] px-4 py-6 text-sm text-[#69736d]">Select a catalog item above to enter or review its count.</p>}
       </>}
       {scanOpen && detail.data.status === 'in_progress' && <Modal title="Scan SKU, then shelf" close={() => setScanOpen(false)}><BarcodeScanner key={id} sessionId={id} items={items} hasUnsavedDrafts={() => hasUnsavedCountDrafts(id)} onSelected={applyScanSelection} onClose={() => setScanOpen(false)}/></Modal>}
+      <SessionYardMap key={`${getSelectedYard() ?? 'private'}:${id}`} yard={getSelectedYard()} sessionId={id} title={detail.data.title} readOnly={detail.data.status === 'completed'} items={items} locations={locations} activeLocationId={activeLocation?.id ?? null} activeItemId={selectedItemId}/>
       {!itemsQuery.isError && !itemsQuery.isLoading && <PhotoPileCounter
         key={`${id}:${activeLocation?.id ?? 'legacy'}`}
         sessionId={id}

@@ -17,3 +17,5 @@
 - [Reviewed script inventories](port-authority-reviewed-inventory.md) — compare every manifest before repairing a reviewed package-script map; one failing comparison can hide later omissions.
 - [Internal barcode boundaries](internal-barcode-boundaries.md) — labels identify Yard-local app records, not manufacturer products; copying history must not reuse shelf identities.
 - [Shared mutation callbacks](shared-mutation-upload-order.md) — shared per-call callbacks can leave uploads pending; use independently settling promises.
+- [Yard map location](yard-map-location.md) — one opt-in reading centers Google satellite; embedded previews may block geolocation.
+- [Vite browser fixture HTML](vite-browser-fixture-html.md) — explicit head/body prevent preview banner injection from breaking inline scripts.

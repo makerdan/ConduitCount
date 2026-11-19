@@ -74,6 +74,7 @@ function analyticsData(days) {
 // Strict fixtures at the HTTP boundary: unexpected requests fail the suite.
 function responseFor(url) {
   const path = new URL(url).pathname;
+  if (path === '/api/yard/maps') return { sources: [] };
   if (path === '/api/yard/me') return { role: currentAccessRole, userId: 'layout-admin' };
   if (path === '/api/yard/personal-name') return { name: 'Company Yard' };
   if (path === '/api/yard/personal-settings') return { defaultCountMethod: null };

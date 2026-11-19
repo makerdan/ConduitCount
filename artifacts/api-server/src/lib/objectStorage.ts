@@ -114,7 +114,7 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
-  async getObjectEntityUploadURL(): Promise<string> {
+  async getObjectEntityUploadURL(purpose?: "yard-map"): Promise<string> {
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {
       throw new Error(
@@ -124,7 +124,7 @@ export class ObjectStorageService {
     }
 
     const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
+    const fullPath = `${privateObjectDir}/${purpose === "yard-map" ? "yard-map-staging" : "uploads"}/${objectId}`;
 
     const { bucketName, objectName } = parseObjectPath(fullPath);
 
@@ -176,6 +176,33 @@ export class ObjectStorageService {
       return uploadedImageMatchesContent(expectedSize, expectedContentType, size, header);
     } catch (error) {
       if (error instanceof ObjectNotFoundError) return false;
+      throw error;
+    }
+  }
+
+  // Copy into a path that never has a client write grant. Verify the copy,
+  // not the staging object, so replay of a still-valid PUT cannot change it.
+  async finalizeYardMapImage(stagingPath: string, size: number, contentType: string): Promise<string | null> {
+    let source: File;
+    try {
+      source = await this.getObjectEntityFile(stagingPath);
+    } catch (error) {
+      if (error instanceof ObjectNotFoundError) return null;
+      throw error;
+    }
+    const [metadata] = await source.getMetadata();
+    if (Number(metadata.size) !== size || metadata.contentType !== contentType || metadata.contentEncoding) return null;
+    const pinned = source.bucket.file(source.name, { generation: metadata.generation });
+    const objectPath = `/objects/yard-map-images/${randomUUID()}`;
+    const { bucketName, objectName } = parseObjectPath(`${this.getPrivateObjectDir().replace(/\/$/, "")}${objectPath.slice("/objects".length)}`);
+    const destination = objectStorageClient.bucket(bucketName).file(objectName);
+    try {
+      await pinned.copy(destination);
+      if (await this.verifyUploadedImage(objectPath, size, contentType)) return objectPath;
+      await destination.delete({ ignoreNotFound: true });
+      return null;
+    } catch (error) {
+      await destination.delete({ ignoreNotFound: true }).catch(() => {});
       throw error;
     }
   }

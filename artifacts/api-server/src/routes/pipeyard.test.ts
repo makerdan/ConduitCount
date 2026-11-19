@@ -1288,6 +1288,7 @@ test("numbered area update and session response contracts round-trip typed label
     countDate: "2026-10-22",
     createdAt: "2026-10-22T10:00:00.000Z",
     updatedAt: "2026-10-22T10:05:00.000Z",
+    mapPins: [],
     locations: [
       { id: "22222222-2222-4222-8222-222222222222", name: "Overstock #1", kind: "overstock", position: 0 },
       { id: "33333333-3333-4333-8333-333333333333", name: "Damaged #1", kind: "damaged", position: 1 },

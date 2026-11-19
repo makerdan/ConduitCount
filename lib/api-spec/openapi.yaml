@@ -15,6 +15,185 @@ tags:
   - name: storage
     description: Protected image uploads
 paths:
+  /yard/maps:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: getYardMaps
+      tags: [pipeyard]
+      responses:
+        "200":
+          description: getYardMaps
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardMaps" }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+    post:
+      operationId: configureYardMap
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardMapConfig" }
+      responses:
+        "201":
+          description: configureYardMap
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardMapSource" }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+  /yard/maps/image-upload:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    post:
+      operationId: requestYardMapUpload
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardMapUploadInput" }
+      responses:
+        "200":
+          description: requestYardMapUpload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImageUploadUrl" }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+  /yard/maps/{sourceId}/image:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: sourceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getYardMapImage
+      tags: [pipeyard]
+      responses:
+        "200":
+          description: getYardMapImage
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+  /yard/sessions/{sessionId}/maps/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: kind
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/YardMapKind" }
+    get:
+      operationId: getSessionMap
+      tags: [pipeyard]
+      responses:
+        "200":
+          description: getSessionMap
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionMap" }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+  /yard/sessions/{sessionId}/map-sources/{sourceId}/pins:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: sourceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: createSessionMapPin
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardMapPinInput" }
+      responses:
+        "201":
+          description: createSessionMapPin
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardMapPin" }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+  /yard/sessions/{sessionId}/map-sources/{sourceId}/pins/{pinId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: sessionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: sourceId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: pinId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: moveSessionMapPin
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/YardMapCoordinates" }
+      responses:
+        "200":
+          description: moveSessionMapPin
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/YardMapPin" }
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
+    delete:
+      operationId: deleteSessionMapPin
+      tags: [pipeyard]
+      responses:
+        "204":
+          description: deleteSessionMapPin
+        "400": { description: "Invalid map, image, or pin" }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Not found in selected Yard or session }
+        "409": { description: Read-only session or stale map source }
   /yard/shelves:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -1366,12 +1545,103 @@ components:
         shelfId: { type: [string, "null"], format: uuid }
         kind: { type: string, enum: [area, primary, overstock, damaged] }
         position: { type: integer, minimum: 0 }
+    YardMapKind: { type: string, enum: [image, satellite] }
+    YardMapUploadInput:
+      type: object
+      required: [name, size, contentType]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 255 }
+        size: { type: integer, minimum: 1, maximum: 10485760 }
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+    YardMapViewport:
+      type: object
+      required: [lat, lng, zoom]
+      properties:
+        lat: { type: number, minimum: -85, maximum: 85 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        zoom: { type: integer, minimum: 1, maximum: 22 }
+    YardMapConfig:
+      oneOf:
+        - type: object
+          required: [kind, objectPath]
+          properties:
+            kind: { type: string, const: image }
+            objectPath: { type: string, maxLength: 255 }
+        - type: object
+          required: [kind, viewport]
+          properties:
+            kind: { type: string, const: satellite }
+            viewport: { $ref: "#/components/schemas/YardMapViewport" }
+    YardMapSource:
+      type: object
+      required: [id, kind, viewport]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/YardMapKind" }
+        viewport:
+          oneOf:
+            - $ref: "#/components/schemas/YardMapViewport"
+            - type: "null"
+    YardMaps:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/YardMapSource" }
+    YardMapCoordinates:
+      oneOf:
+        - type: object
+          required: [kind, x, y]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: image }
+            x: { type: number, minimum: 0, maximum: 1 }
+            y: { type: number, minimum: 0, maximum: 1 }
+        - type: object
+          required: [kind, lat, lng]
+          additionalProperties: false
+          properties:
+            kind: { type: string, const: satellite }
+            lat: { type: number, minimum: -85, maximum: 85 }
+            lng: { type: number, minimum: -180, maximum: 180 }
+    YardMapPinInput:
+      type: object
+      required: [itemId, locationId, coordinates]
+      properties:
+        itemId: { type: string, format: uuid }
+        locationId: { type: [string, "null"], format: uuid }
+        coordinates: { $ref: "#/components/schemas/YardMapCoordinates" }
+    YardMapPin:
+      allOf:
+        - $ref: "#/components/schemas/YardMapPinInput"
+        - type: object
+          required: [id, sessionId, sourceId]
+          properties:
+            id: { type: string, format: uuid }
+            sessionId: { type: string, format: uuid }
+            sourceId: { type: string, format: uuid }
+    SessionMap:
+      type: object
+      required: [source, pins, readOnly]
+      properties:
+        source:
+          oneOf:
+            - $ref: "#/components/schemas/YardMapSource"
+            - type: "null"
+        pins:
+          type: array
+          items: { $ref: "#/components/schemas/YardMapPin" }
+        readOnly: { type: boolean }
     CountSessionDetail:
       allOf:
         - $ref: "#/components/schemas/CountSession"
         - type: object
-          required: [lines, locations]
+          required: [lines, locations, mapPins]
           properties:
+            mapPins:
+              type: array
+              items: { $ref: "#/components/schemas/YardMapPin" }
             lines:
               type: array
               items:

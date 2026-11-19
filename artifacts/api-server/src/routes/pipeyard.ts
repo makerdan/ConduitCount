@@ -87,6 +87,7 @@ import {
   db,
   imageUploadsTable,
   yardItemsTable,
+  yardMapPinsTable,
   yardShelvesTable,
   yardWorkspacesTable,
   yardPersonalPreferencesTable,
@@ -138,6 +139,8 @@ import {
   sumPhotoPinTotals,
 } from "../lib/countPhotoSets";
 
+import { freezeSessionMapSources, listScopedSessionMapPins, registerYardMapRoutes, type DataScope } from "./pipeyardMap";
+
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -151,8 +154,6 @@ function requireUserId(req: Request, res: Response): string | null {
   if (!userId) res.status(401).json({ error: "Unauthorized" });
   return userId;
 }
-
-type DataScope = { userId: string; workspaceId: string | null };
 
 async function requireScope(req: Request, res: Response): Promise<DataScope | null> {
   const userId = currentUserId(req);
@@ -219,6 +220,8 @@ function shelfScope(scope: DataScope) {
     ? eq(yardShelvesTable.workspaceId, scope.workspaceId)
     : and(isNull(yardShelvesTable.workspaceId), eq(yardShelvesTable.userId, scope.userId));
 }
+
+registerYardMapRoutes(router, requireScope);
 
 function shelfResponse(shelf: typeof yardShelvesTable.$inferSelect) {
   return { id: shelf.id, name: shelf.name, retired: shelf.retiredAt !== null, barcode: internalBarcode("shelf", shelf.id) };
@@ -1662,7 +1665,9 @@ router.delete("/yard/items/:itemId", async (req, res): Promise<void> => {
         sql`${countPhotoSetsTable.appliedTotals} @> ${JSON.stringify([{ itemId: params.data.itemId }])}::jsonb`,
       ))
       .limit(1);
-    if (usedInCount || usedInLocationCount || usedInPhotoSet) {
+    const [usedInYardMap] = await tx.select({ id: yardMapPinsTable.id }).from(yardMapPinsTable)
+      .where(eq(yardMapPinsTable.itemId, lockedItem.id)).limit(1);
+    if (usedInCount || usedInLocationCount || usedInPhotoSet || usedInYardMap) {
       return "used";
     }
     await tx
@@ -1874,9 +1879,12 @@ router.get("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
       ...calculateCountLineTotals(line, unitLength, unitLengthSnapshot),
     })),
   ];
+  const selectedWorkspace = req.get("x-workspace-id") ?? (typeof req.query.workspaceId === "string" ? req.query.workspaceId : null);
+  const includeMapPins = req.query.userId === undefined && scope.userId === currentUserId(req) && scope.workspaceId === (selectedWorkspace || null);
   res.json(GetCountSessionForAccountResponse.parse({
     ...session,
     lines,
+    mapPins: includeMapPins ? await listScopedSessionMapPins(scope, session.id) : [],
     locations: locations.length > 0
       ? [
           ...locations.map(({ id, name, kind, position, shelfId }) => ({ id, name, kind, position, shelfId })),
@@ -2016,6 +2024,10 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
           .set({ position: plan.primaryPosition + (plan.primaryLocationId ? 1 : 0) + index })
           .where(eq(countLocationsTable.id, location.id));
       }
+    }
+
+    if (lockedSession.status === "in_progress" && parsed.data.status === "completed") {
+      await freezeSessionMapSources(tx, scope, existing.id);
     }
 
     const [session] = await tx

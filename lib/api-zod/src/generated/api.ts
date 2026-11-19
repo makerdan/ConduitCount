@@ -8,6 +8,327 @@
 import * as zod from 'zod';
 
 
+export const GetYardMapsHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const getYardMapsResponseSourcesItemViewportOneLatMin = -85;
+export const getYardMapsResponseSourcesItemViewportOneLatMax = 85;
+
+export const getYardMapsResponseSourcesItemViewportOneLngMin = -180;
+export const getYardMapsResponseSourcesItemViewportOneLngMax = 180;
+
+export const getYardMapsResponseSourcesItemViewportOneZoomMax = 22;
+
+
+
+export const GetYardMapsResponse = zod.object({
+  "sources": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "kind": zod.enum(['image', 'satellite']),
+  "viewport": zod.union([zod.object({
+  "lat": zod.number().min(getYardMapsResponseSourcesItemViewportOneLatMin).max(getYardMapsResponseSourcesItemViewportOneLatMax),
+  "lng": zod.number().min(getYardMapsResponseSourcesItemViewportOneLngMin).max(getYardMapsResponseSourcesItemViewportOneLngMax),
+  "zoom": zod.number().int().min(1).max(getYardMapsResponseSourcesItemViewportOneZoomMax)
+}),zod.null()])
+}))
+})
+
+
+export const ConfigureYardMapHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const configureYardMapBodyOneObjectPathMax = 255;
+
+export const configureYardMapBodyTwoViewportLatMin = -85;
+export const configureYardMapBodyTwoViewportLatMax = 85;
+
+export const configureYardMapBodyTwoViewportLngMin = -180;
+export const configureYardMapBodyTwoViewportLngMax = 180;
+
+export const configureYardMapBodyTwoViewportZoomMax = 22;
+
+
+
+export const ConfigureYardMapBody = zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "objectPath": zod.string().max(configureYardMapBodyOneObjectPathMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "viewport": zod.object({
+  "lat": zod.number().min(configureYardMapBodyTwoViewportLatMin).max(configureYardMapBodyTwoViewportLatMax),
+  "lng": zod.number().min(configureYardMapBodyTwoViewportLngMin).max(configureYardMapBodyTwoViewportLngMax),
+  "zoom": zod.number().int().min(1).max(configureYardMapBodyTwoViewportZoomMax)
+})
+})])
+
+export const configureYardMapResponseViewportOneLatMin = -85;
+export const configureYardMapResponseViewportOneLatMax = 85;
+
+export const configureYardMapResponseViewportOneLngMin = -180;
+export const configureYardMapResponseViewportOneLngMax = 180;
+
+export const configureYardMapResponseViewportOneZoomMax = 22;
+
+
+
+export const ConfigureYardMapResponse = zod.object({
+  "id": zod.string().uuid(),
+  "kind": zod.enum(['image', 'satellite']),
+  "viewport": zod.union([zod.object({
+  "lat": zod.number().min(configureYardMapResponseViewportOneLatMin).max(configureYardMapResponseViewportOneLatMax),
+  "lng": zod.number().min(configureYardMapResponseViewportOneLngMin).max(configureYardMapResponseViewportOneLngMax),
+  "zoom": zod.number().int().min(1).max(configureYardMapResponseViewportOneZoomMax)
+}),zod.null()])
+})
+
+
+export const RequestYardMapUploadHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const requestYardMapUploadBodyNameMax = 255;
+
+export const requestYardMapUploadBodySizeMax = 10485760;
+
+
+
+export const RequestYardMapUploadBody = zod.object({
+  "name": zod.string().min(1).max(requestYardMapUploadBodyNameMax),
+  "size": zod.number().int().min(1).max(requestYardMapUploadBodySizeMax),
+  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp'])
+})
+
+export const RequestYardMapUploadResponse = zod.object({
+  "uploadURL": zod.string().url(),
+  "objectPath": zod.string()
+})
+
+
+export const GetYardMapImageParams = zod.object({
+  "sourceId": zod.coerce.string().uuid()
+})
+
+export const GetYardMapImageHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const GetYardMapImageResponse = zod.unknown()
+
+
+export const GetSessionMapParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "kind": zod.enum(['image', 'satellite'])
+})
+
+export const GetSessionMapHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const getSessionMapResponseSourceOneViewportOneLatMin = -85;
+export const getSessionMapResponseSourceOneViewportOneLatMax = 85;
+
+export const getSessionMapResponseSourceOneViewportOneLngMin = -180;
+export const getSessionMapResponseSourceOneViewportOneLngMax = 180;
+
+export const getSessionMapResponseSourceOneViewportOneZoomMax = 22;
+
+export const getSessionMapResponsePinsItemOneCoordinatesOneXMin = 0;
+export const getSessionMapResponsePinsItemOneCoordinatesOneXMax = 1;
+
+export const getSessionMapResponsePinsItemOneCoordinatesOneYMin = 0;
+export const getSessionMapResponsePinsItemOneCoordinatesOneYMax = 1;
+
+export const getSessionMapResponsePinsItemOneCoordinatesTwoLatMin = -85;
+export const getSessionMapResponsePinsItemOneCoordinatesTwoLatMax = 85;
+
+export const getSessionMapResponsePinsItemOneCoordinatesTwoLngMin = -180;
+export const getSessionMapResponsePinsItemOneCoordinatesTwoLngMax = 180;
+
+
+
+export const GetSessionMapResponse = zod.object({
+  "source": zod.union([zod.object({
+  "id": zod.string().uuid(),
+  "kind": zod.enum(['image', 'satellite']),
+  "viewport": zod.union([zod.object({
+  "lat": zod.number().min(getSessionMapResponseSourceOneViewportOneLatMin).max(getSessionMapResponseSourceOneViewportOneLatMax),
+  "lng": zod.number().min(getSessionMapResponseSourceOneViewportOneLngMin).max(getSessionMapResponseSourceOneViewportOneLngMax),
+  "zoom": zod.number().int().min(1).max(getSessionMapResponseSourceOneViewportOneZoomMax)
+}),zod.null()])
+}),zod.null()]),
+  "pins": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "coordinates": zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "x": zod.number().min(getSessionMapResponsePinsItemOneCoordinatesOneXMin).max(getSessionMapResponsePinsItemOneCoordinatesOneXMax),
+  "y": zod.number().min(getSessionMapResponsePinsItemOneCoordinatesOneYMin).max(getSessionMapResponsePinsItemOneCoordinatesOneYMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "lat": zod.number().min(getSessionMapResponsePinsItemOneCoordinatesTwoLatMin).max(getSessionMapResponsePinsItemOneCoordinatesTwoLatMax),
+  "lng": zod.number().min(getSessionMapResponsePinsItemOneCoordinatesTwoLngMin).max(getSessionMapResponsePinsItemOneCoordinatesTwoLngMax)
+})])
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "sourceId": zod.string().uuid()
+}))),
+  "readOnly": zod.boolean()
+})
+
+
+export const CreateSessionMapPinParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "sourceId": zod.coerce.string().uuid()
+})
+
+export const CreateSessionMapPinHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const createSessionMapPinBodyCoordinatesOneXMin = 0;
+export const createSessionMapPinBodyCoordinatesOneXMax = 1;
+
+export const createSessionMapPinBodyCoordinatesOneYMin = 0;
+export const createSessionMapPinBodyCoordinatesOneYMax = 1;
+
+export const createSessionMapPinBodyCoordinatesTwoLatMin = -85;
+export const createSessionMapPinBodyCoordinatesTwoLatMax = 85;
+
+export const createSessionMapPinBodyCoordinatesTwoLngMin = -180;
+export const createSessionMapPinBodyCoordinatesTwoLngMax = 180;
+
+
+
+export const CreateSessionMapPinBody = zod.object({
+  "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "coordinates": zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "x": zod.number().min(createSessionMapPinBodyCoordinatesOneXMin).max(createSessionMapPinBodyCoordinatesOneXMax),
+  "y": zod.number().min(createSessionMapPinBodyCoordinatesOneYMin).max(createSessionMapPinBodyCoordinatesOneYMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "lat": zod.number().min(createSessionMapPinBodyCoordinatesTwoLatMin).max(createSessionMapPinBodyCoordinatesTwoLatMax),
+  "lng": zod.number().min(createSessionMapPinBodyCoordinatesTwoLngMin).max(createSessionMapPinBodyCoordinatesTwoLngMax)
+})])
+})
+
+export const createSessionMapPinResponseOneCoordinatesOneXMin = 0;
+export const createSessionMapPinResponseOneCoordinatesOneXMax = 1;
+
+export const createSessionMapPinResponseOneCoordinatesOneYMin = 0;
+export const createSessionMapPinResponseOneCoordinatesOneYMax = 1;
+
+export const createSessionMapPinResponseOneCoordinatesTwoLatMin = -85;
+export const createSessionMapPinResponseOneCoordinatesTwoLatMax = 85;
+
+export const createSessionMapPinResponseOneCoordinatesTwoLngMin = -180;
+export const createSessionMapPinResponseOneCoordinatesTwoLngMax = 180;
+
+
+
+export const CreateSessionMapPinResponse = zod.object({
+  "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "coordinates": zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "x": zod.number().min(createSessionMapPinResponseOneCoordinatesOneXMin).max(createSessionMapPinResponseOneCoordinatesOneXMax),
+  "y": zod.number().min(createSessionMapPinResponseOneCoordinatesOneYMin).max(createSessionMapPinResponseOneCoordinatesOneYMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "lat": zod.number().min(createSessionMapPinResponseOneCoordinatesTwoLatMin).max(createSessionMapPinResponseOneCoordinatesTwoLatMax),
+  "lng": zod.number().min(createSessionMapPinResponseOneCoordinatesTwoLngMin).max(createSessionMapPinResponseOneCoordinatesTwoLngMax)
+})])
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "sourceId": zod.string().uuid()
+}))
+
+
+export const MoveSessionMapPinParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "sourceId": zod.coerce.string().uuid(),
+  "pinId": zod.coerce.string().uuid()
+})
+
+export const MoveSessionMapPinHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const moveSessionMapPinBodyOneXMin = 0;
+export const moveSessionMapPinBodyOneXMax = 1;
+
+export const moveSessionMapPinBodyOneYMin = 0;
+export const moveSessionMapPinBodyOneYMax = 1;
+
+export const moveSessionMapPinBodyTwoLatMin = -85;
+export const moveSessionMapPinBodyTwoLatMax = 85;
+
+export const moveSessionMapPinBodyTwoLngMin = -180;
+export const moveSessionMapPinBodyTwoLngMax = 180;
+
+
+
+export const MoveSessionMapPinBody = zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "x": zod.number().min(moveSessionMapPinBodyOneXMin).max(moveSessionMapPinBodyOneXMax),
+  "y": zod.number().min(moveSessionMapPinBodyOneYMin).max(moveSessionMapPinBodyOneYMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "lat": zod.number().min(moveSessionMapPinBodyTwoLatMin).max(moveSessionMapPinBodyTwoLatMax),
+  "lng": zod.number().min(moveSessionMapPinBodyTwoLngMin).max(moveSessionMapPinBodyTwoLngMax)
+})])
+
+export const moveSessionMapPinResponseOneCoordinatesOneXMin = 0;
+export const moveSessionMapPinResponseOneCoordinatesOneXMax = 1;
+
+export const moveSessionMapPinResponseOneCoordinatesOneYMin = 0;
+export const moveSessionMapPinResponseOneCoordinatesOneYMax = 1;
+
+export const moveSessionMapPinResponseOneCoordinatesTwoLatMin = -85;
+export const moveSessionMapPinResponseOneCoordinatesTwoLatMax = 85;
+
+export const moveSessionMapPinResponseOneCoordinatesTwoLngMin = -180;
+export const moveSessionMapPinResponseOneCoordinatesTwoLngMax = 180;
+
+
+
+export const MoveSessionMapPinResponse = zod.object({
+  "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "coordinates": zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "x": zod.number().min(moveSessionMapPinResponseOneCoordinatesOneXMin).max(moveSessionMapPinResponseOneCoordinatesOneXMax),
+  "y": zod.number().min(moveSessionMapPinResponseOneCoordinatesOneYMin).max(moveSessionMapPinResponseOneCoordinatesOneYMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "lat": zod.number().min(moveSessionMapPinResponseOneCoordinatesTwoLatMin).max(moveSessionMapPinResponseOneCoordinatesTwoLatMax),
+  "lng": zod.number().min(moveSessionMapPinResponseOneCoordinatesTwoLngMin).max(moveSessionMapPinResponseOneCoordinatesTwoLngMax)
+})])
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "sourceId": zod.string().uuid()
+}))
+
+
+export const DeleteSessionMapPinParams = zod.object({
+  "sessionId": zod.coerce.string().uuid(),
+  "sourceId": zod.coerce.string().uuid(),
+  "pinId": zod.coerce.string().uuid()
+})
+
+export const DeleteSessionMapPinHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const DeleteSessionMapPinResponse = zod.void()
+
+
 export const ListYardShelvesHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
@@ -557,6 +878,18 @@ export const GetCountSessionForAccountHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })
 
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneXMin = 0;
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneXMax = 1;
+
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneYMin = 0;
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneYMax = 1;
+
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLatMin = -85;
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLatMax = 85;
+
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLngMin = -180;
+export const getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLngMax = 180;
+
 export const getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMin = 0;
 export const getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMax = 1000000;
 
@@ -598,6 +931,23 @@ export const GetCountSessionForAccountResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 }).and(zod.object({
+  "mapPins": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "locationId": zod.string().uuid().nullable(),
+  "coordinates": zod.union([zod.object({
+  "kind": zod.literal("image"),
+  "x": zod.number().min(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneXMin).max(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneXMax),
+  "y": zod.number().min(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneYMin).max(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesOneYMax)
+}),zod.object({
+  "kind": zod.literal("satellite"),
+  "lat": zod.number().min(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLatMin).max(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLatMax),
+  "lng": zod.number().min(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLngMin).max(getCountSessionForAccountResponseTwoMapPinsItemOneCoordinatesTwoLngMax)
+})])
+}).and(zod.object({
+  "id": zod.string().uuid(),
+  "sessionId": zod.string().uuid(),
+  "sourceId": zod.string().uuid()
+}))),
   "lines": zod.array(zod.object({
   "primarySingles": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMin).max(getCountSessionForAccountResponseTwoLinesItemOnePrimarySinglesMax),
   "primaryBundleCount": zod.number().int().min(getCountSessionForAccountResponseTwoLinesItemOnePrimaryBundleCountMin).max(getCountSessionForAccountResponseTwoLinesItemOnePrimaryBundleCountMax),

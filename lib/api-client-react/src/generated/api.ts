@@ -56,10 +56,19 @@ import type {
   PipeyardAdminAnalytics,
   RequestImageUploadUrlParams,
   SearchPipeyardUsersParams,
+  SessionMap,
   ShelfInput,
   ShelfSelection,
   ShelfUpdate,
   SuppliedCatalogItem,
+  YardMapConfig,
+  YardMapCoordinates,
+  YardMapKind,
+  YardMapPin,
+  YardMapPinInput,
+  YardMapSource,
+  YardMapUploadInput,
+  YardMaps,
   YardShelf,
   YardSummary,
   YardWorkspace,
@@ -97,6 +106,632 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetYardMapsUrl = () => {
+
+
+
+
+  return `/api/yard/maps`
+}
+
+export const getYardMaps = async ( options?: Parameters<typeof customFetch>[1]): Promise<YardMaps> => {
+
+  return customFetch<YardMaps>(getGetYardMapsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetYardMapsQueryKey = () => {
+    return [
+    `/api/yard/maps`
+    ] as const;
+    }
+
+
+export const getGetYardMapsQueryOptions = <TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetYardMapsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getYardMaps>>> = ({ signal }) => getYardMaps({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetYardMapsQueryResult = NonNullable<Awaited<ReturnType<typeof getYardMaps>>>
+export type GetYardMapsQueryError = ErrorType<void>
+
+
+
+export function useGetYardMaps<TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetYardMapsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getConfigureYardMapUrl = () => {
+
+
+
+
+  return `/api/yard/maps`
+}
+
+export const configureYardMap = async (yardMapConfig: YardMapConfig, options?: Parameters<typeof customFetch>[1]): Promise<YardMapSource> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardMapSource>(getConfigureYardMapUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardMapConfig)
+  }
+);}
+
+
+
+
+
+export const getConfigureYardMapMutationKey = () => ['configureYardMap'] as const;
+
+export const getConfigureYardMapMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof configureYardMap>>, TError,ConfigureYardMapMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof configureYardMap>>, TError,ConfigureYardMapMutationVariables, TContext> => {
+
+const mutationKey = getConfigureYardMapMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof configureYardMap>>, ConfigureYardMapMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  configureYardMap(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfigureYardMapMutationResult = NonNullable<Awaited<ReturnType<typeof configureYardMap>>>
+    export type ConfigureYardMapMutationBody = BodyType<YardMapConfig>
+    export type ConfigureYardMapMutationError = ErrorType<void>
+    export type ConfigureYardMapMutationVariables = {data: BodyType<YardMapConfig>}
+
+    export const useConfigureYardMap = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof configureYardMap>>, TError,ConfigureYardMapMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof configureYardMap>>,
+        TError,
+        ConfigureYardMapMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfigureYardMapMutationOptions(options));
+    }
+
+export const getRequestYardMapUploadUrl = () => {
+
+
+
+
+  return `/api/yard/maps/image-upload`
+}
+
+export const requestYardMapUpload = async (yardMapUploadInput: YardMapUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<ImageUploadUrl> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ImageUploadUrl>(getRequestYardMapUploadUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardMapUploadInput)
+  }
+);}
+
+
+
+
+
+export const getRequestYardMapUploadMutationKey = () => ['requestYardMapUpload'] as const;
+
+export const getRequestYardMapUploadMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestYardMapUpload>>, TError,RequestYardMapUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof requestYardMapUpload>>, TError,RequestYardMapUploadMutationVariables, TContext> => {
+
+const mutationKey = getRequestYardMapUploadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestYardMapUpload>>, RequestYardMapUploadMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  requestYardMapUpload(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RequestYardMapUploadMutationResult = NonNullable<Awaited<ReturnType<typeof requestYardMapUpload>>>
+    export type RequestYardMapUploadMutationBody = BodyType<YardMapUploadInput>
+    export type RequestYardMapUploadMutationError = ErrorType<void>
+    export type RequestYardMapUploadMutationVariables = {data: BodyType<YardMapUploadInput>}
+
+    export const useRequestYardMapUpload = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestYardMapUpload>>, TError,RequestYardMapUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof requestYardMapUpload>>,
+        TError,
+        RequestYardMapUploadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRequestYardMapUploadMutationOptions(options));
+    }
+
+export const getGetYardMapImageUrl = (sourceId: string,) => {
+
+
+
+
+  return `/api/yard/maps/${sourceId}/image`
+}
+
+export const getYardMapImage = async (sourceId: string, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetYardMapImageUrl(sourceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetYardMapImageQueryKey = (sourceId: string,) => {
+    return [
+    `/api/yard/maps/${sourceId}/image`
+    ] as const;
+    }
+
+
+export const getGetYardMapImageQueryOptions = <TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(sourceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetYardMapImageQueryKey(sourceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getYardMapImage>>> = ({ signal }) => getYardMapImage(sourceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sourceId !== null && sourceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetYardMapImageQueryResult = NonNullable<Awaited<ReturnType<typeof getYardMapImage>>>
+export type GetYardMapImageQueryError = ErrorType<void>
+
+
+
+export function useGetYardMapImage<TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(
+ sourceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetYardMapImageQueryOptions(sourceId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetSessionMapUrl = (sessionId: string,
+    kind: YardMapKind,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/maps/${kind}`
+}
+
+export const getSessionMap = async (sessionId: string,
+    kind: YardMapKind, options?: Parameters<typeof customFetch>[1]): Promise<SessionMap> => {
+
+  return customFetch<SessionMap>(getGetSessionMapUrl(sessionId,kind),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSessionMapQueryKey = (sessionId: string,
+    kind: YardMapKind,) => {
+    return [
+    `/api/yard/sessions/${sessionId}/maps/${kind}`
+    ] as const;
+    }
+
+
+export const getGetSessionMapQueryOptions = <TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(sessionId: string,
+    kind: YardMapKind, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSessionMapQueryKey(sessionId,kind);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSessionMap>>> = ({ signal }) => getSessionMap(sessionId,kind, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined && kind !== null && kind !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSessionMapQueryResult = NonNullable<Awaited<ReturnType<typeof getSessionMap>>>
+export type GetSessionMapQueryError = ErrorType<void>
+
+
+
+export function useGetSessionMap<TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(
+ sessionId: string,
+    kind: YardMapKind, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSessionMapQueryOptions(sessionId,kind,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateSessionMapPinUrl = (sessionId: string,
+    sourceId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/map-sources/${sourceId}/pins`
+}
+
+export const createSessionMapPin = async (sessionId: string,
+    sourceId: string,
+    yardMapPinInput: YardMapPinInput, options?: Parameters<typeof customFetch>[1]): Promise<YardMapPin> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardMapPin>(getCreateSessionMapPinUrl(sessionId,sourceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardMapPinInput)
+  }
+);}
+
+
+
+
+
+export const getCreateSessionMapPinMutationKey = () => ['createSessionMapPin'] as const;
+
+export const getCreateSessionMapPinMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSessionMapPin>>, TError,CreateSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSessionMapPin>>, TError,CreateSessionMapPinMutationVariables, TContext> => {
+
+const mutationKey = getCreateSessionMapPinMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSessionMapPin>>, CreateSessionMapPinMutationVariables> = (props) => {
+          const {sessionId,sourceId,data} = props ?? {};
+
+          return  createSessionMapPin(sessionId,sourceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSessionMapPinMutationResult = NonNullable<Awaited<ReturnType<typeof createSessionMapPin>>>
+    export type CreateSessionMapPinMutationBody = BodyType<YardMapPinInput>
+    export type CreateSessionMapPinMutationError = ErrorType<void>
+    export type CreateSessionMapPinMutationVariables = {sessionId: string;sourceId: string;data: BodyType<YardMapPinInput>}
+
+    export const useCreateSessionMapPin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSessionMapPin>>, TError,CreateSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createSessionMapPin>>,
+        TError,
+        CreateSessionMapPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSessionMapPinMutationOptions(options));
+    }
+
+export const getMoveSessionMapPinUrl = (sessionId: string,
+    sourceId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/map-sources/${sourceId}/pins/${pinId}`
+}
+
+export const moveSessionMapPin = async (sessionId: string,
+    sourceId: string,
+    pinId: string,
+    yardMapCoordinates: YardMapCoordinates, options?: Parameters<typeof customFetch>[1]): Promise<YardMapPin> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<YardMapPin>(getMoveSessionMapPinUrl(sessionId,sourceId,pinId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(yardMapCoordinates)
+  }
+);}
+
+
+
+
+
+export const getMoveSessionMapPinMutationKey = () => ['moveSessionMapPin'] as const;
+
+export const getMoveSessionMapPinMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moveSessionMapPin>>, TError,MoveSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof moveSessionMapPin>>, TError,MoveSessionMapPinMutationVariables, TContext> => {
+
+const mutationKey = getMoveSessionMapPinMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof moveSessionMapPin>>, MoveSessionMapPinMutationVariables> = (props) => {
+          const {sessionId,sourceId,pinId,data} = props ?? {};
+
+          return  moveSessionMapPin(sessionId,sourceId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MoveSessionMapPinMutationResult = NonNullable<Awaited<ReturnType<typeof moveSessionMapPin>>>
+    export type MoveSessionMapPinMutationBody = BodyType<YardMapCoordinates>
+    export type MoveSessionMapPinMutationError = ErrorType<void>
+    export type MoveSessionMapPinMutationVariables = {sessionId: string;sourceId: string;pinId: string;data: BodyType<YardMapCoordinates>}
+
+    export const useMoveSessionMapPin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moveSessionMapPin>>, TError,MoveSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof moveSessionMapPin>>,
+        TError,
+        MoveSessionMapPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMoveSessionMapPinMutationOptions(options));
+    }
+
+export const getDeleteSessionMapPinUrl = (sessionId: string,
+    sourceId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/yard/sessions/${sessionId}/map-sources/${sourceId}/pins/${pinId}`
+}
+
+export const deleteSessionMapPin = async (sessionId: string,
+    sourceId: string,
+    pinId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteSessionMapPinUrl(sessionId,sourceId,pinId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteSessionMapPinMutationKey = () => ['deleteSessionMapPin'] as const;
+
+export const getDeleteSessionMapPinMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSessionMapPin>>, TError,DeleteSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSessionMapPin>>, TError,DeleteSessionMapPinMutationVariables, TContext> => {
+
+const mutationKey = getDeleteSessionMapPinMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSessionMapPin>>, DeleteSessionMapPinMutationVariables> = (props) => {
+          const {sessionId,sourceId,pinId} = props ?? {};
+
+          return  deleteSessionMapPin(sessionId,sourceId,pinId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSessionMapPinMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSessionMapPin>>>
+
+    export type DeleteSessionMapPinMutationError = ErrorType<void>
+    export type DeleteSessionMapPinMutationVariables = {sessionId: string;sourceId: string;pinId: string}
+
+    export const useDeleteSessionMapPin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSessionMapPin>>, TError,DeleteSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSessionMapPin>>,
+        TError,
+        DeleteSessionMapPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteSessionMapPinMutationOptions(options));
+    }
 
 export const getListYardShelvesUrl = () => {
 
