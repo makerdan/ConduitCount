@@ -84,9 +84,8 @@ try {
       expandedDescription: '',
     });
 
-    assert.match(html, /Schedule 40, 2-inch, 20-foot PVC conduit\./);
     assert.equal((html.match(/<h3\b/g) ?? []).length, 1);
-    assert.match(html, /<h3\b[^>]*>Schedule 40, 2-inch, 20-foot PVC conduit\.<\/h3><div[^>]*><span[^>]*>PVC<\/span><span[^>]*>PVC2X20<\/span>/);
+    assert.match(html, /<h3\b[^>]*>2-inch PVC conduit\.<\/h3><div[^>]*><span[^>]*>PVC<\/span><span[^>]*>PVC2X20<\/span>/);
     assert.doesNotMatch(html, /aria-(expanded|controls)=/);
     assert.doesNotMatch(html, /button-item-description-no-details/);
     assert.doesNotMatch(html, /catalog-expanded-description-no-details/);
@@ -105,7 +104,7 @@ try {
     const heading = html.match(/<h3\b[^>]*>(.*?)<\/h3>/);
     assert.ok(heading);
     assert.equal((html.match(/<h3\b/g) ?? []).length, 1);
-    assert.match(heading[1], /^<button\b.*>Schedule 40, 2-inch, 20-foot PVC conduit\.<\/span>.*<\/button>$/);
+    assert.match(heading[1], /^<button\b.*>2-inch PVC conduit\.<\/span>.*<\/button>$/);
     const controlledId = heading[1].match(/aria-controls="([^"]+)"/)?.[1];
     const afterHeading = html.slice(heading.index + heading[0].length);
     const detailsTag = afterHeading.match(
@@ -129,8 +128,28 @@ try {
     });
 
     assert.match(html, />20 ft</);
+    assert.match(html, />Schedule 40</);
     assert.match(html, /Listed footage ÷ 20 ft stock = pieces per lift\./);
     assert.match(html, /140 pcs × 20 ft = 2800 ft per lift/);
+  });
+
+  test('abbreviated PVC titles keep diameter while schedules and stock lengths appear in details', () => {
+    for (const [schedule, length] of [[40, 10], [80, 20]]) {
+      const html = renderCard({
+        description: `SCH ${schedule} 3/4" ${length}' PVC CONDUIT`,
+        unitLength: length,
+      });
+      assert.match(html, /<h3\b[^>]*>3\/4&quot; PVC CONDUIT<\/h3>/);
+      assert.match(html, new RegExp(`>Schedule ${schedule}</`));
+      assert.match(html, new RegExp(`>${length} ft</`));
+      assert.match(html, />Vendor lift sizes<\/span><span[^>]*>140</);
+    }
+  });
+
+  test('non-PVC titles retain their stock wording and do not show a conduit schedule', () => {
+    const html = renderCard({ description: `1/2" 10' RIGID CONDUIT`, vendor: 'CON' });
+    assert.match(html, /<h3\b[^>]*>1\/2&quot; 10&#x27; RIGID CONDUIT<\/h3>/);
+    assert.doesNotMatch(html, />Conduit schedule</);
   });
 
   test('preset with multiple lift sizes renders every exact footage equivalent', () => {

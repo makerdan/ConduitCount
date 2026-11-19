@@ -333,7 +333,7 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
             localStorage.setItem('pipeyard.activeWorkspaceId', 'layout-workspace');
           });
           await go('/sessions');
-          await page.getByRole('heading', { name: 'Saved Sessions', exact: true }).waitFor();
+          await page.getByRole('heading', { name: 'Count Sessions', exact: true }).waitFor();
           await id('link-session-mobile-session').waitFor();
           assert.ok((await id('link-session-mobile-session').textContent()).includes(session.title));
           await noPageOverflow(page);

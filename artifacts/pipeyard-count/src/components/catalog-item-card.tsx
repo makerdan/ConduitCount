@@ -9,6 +9,24 @@ type CatalogItemCardProps = {
   onDelete: (item: CatalogItem) => void;
 };
 
+function catalogCardDescription(description: string) {
+  if (!/\bPVC\s+conduit\b/i.test(description)) return { title: description };
+
+  const scheduleToken = /\b(?:schedule\s+|sch\.?\s*)(40|80)\b/i;
+  const schedule = description.match(scheduleToken)?.[1];
+  const stockLengthToken = /(?:,\s*)?\b(?:10|20)(?:['’′](?!["”″])|[-\s]+(?:ft|feet|foot)\b)/i;
+  const title = description
+    .replace(scheduleToken, '')
+    .replace(stockLengthToken, '')
+    .replace(/\s+,/g, ',')
+    .replace(/(?:,\s*){2,}/g, ', ')
+    .replace(/^[\s,]+|[\s,]+$/g, '')
+    .replace(/,\s*(?=[.!?]$)/, '')
+    .replace(/[ \t]{2,}/g, ' ');
+
+  return { title, schedule };
+}
+
 export function CatalogItemCard({
   item,
   imageUrl,
@@ -17,6 +35,7 @@ export function CatalogItemCard({
 }: CatalogItemCardProps) {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const detailsId = `catalog-item-details-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { title, schedule } = catalogCardDescription(item.description);
   const descriptionBullets = (item.expandedDescription ?? '')
     .split(/\r?\n+/)
     .flatMap((line) =>
@@ -57,14 +76,14 @@ export function CatalogItemCard({
                   className="inline-flex min-h-11 max-w-full items-center gap-1 text-left underline decoration-[#b8c3b6] underline-offset-2 hover:text-[#315e45] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]"
                   data-testid={`button-item-description-${item.id}`}
                 >
-                  <span className="min-w-0">{item.description}</span>
+                  <span className="min-w-0">{title}</span>
                   <ChevronDown
                     size={15}
                     aria-hidden="true"
                     className={`shrink-0 transition-transform ${detailsExpanded ? 'rotate-180' : ''}`}
                   />
                 </button>
-              ) : item.description}
+              ) : title}
             </h3>
             <div className="mt-1 flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
               <span className="min-w-0 font-bold">{item.vendor}</span>
@@ -100,6 +119,12 @@ export function CatalogItemCard({
               {item.liftSizes.length ? item.liftSizes.join(', ') : 'Not set'}
             </span>
           </div>
+          {schedule && (
+            <div>
+              <span className="block text-[#7d857e]">Conduit schedule</span>
+              <span className="mt-1 inline-block font-semibold">Schedule {schedule}</span>
+            </div>
+          )}
           {item.liftSizes.length > 0 && (
             <div
               className="col-span-2 rounded-md bg-[#f1f3eb] p-2"
