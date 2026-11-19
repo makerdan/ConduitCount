@@ -66,8 +66,7 @@ try {
         'The lift sheet lists footage. Presets use footage divided by the item’s 10-foot stock length; verify the stock length if the label differs.',
     });
 
-    assert.match(html, />CON</);
-    assert.match(html, />GAL12</);
+    assert.match(html, />GAL12 -CON<\/p>/);
     assert.match(html, /aria-expanded="false"/);
     assert.match(html, /aria-controls="catalog-item-details-/);
     assert.match(html, /<ul[^>]*hidden[^>]*data-testid="catalog-expanded-description-rigid-10"/);
@@ -81,11 +80,12 @@ try {
   test('expanded description is not rendered when the item has no details', () => {
     const html = renderCard({
       id: 'no-details',
+      sku: 'PVC12',
       expandedDescription: '',
     });
 
     assert.equal((html.match(/<h3\b/g) ?? []).length, 1);
-    assert.match(html, /<h3\b[^>]*>2-inch PVC conduit\.<\/h3><div[^>]*><span[^>]*>PVC<\/span><span[^>]*>PVC2X20<\/span>/);
+    assert.match(html, /<h3\b[^>]*>2-inch PVC conduit\.<\/h3><p\b[^>]*>PVC12 -PVC<\/p>/);
     assert.doesNotMatch(html, /aria-(expanded|controls)=/);
     assert.doesNotMatch(html, /button-item-description-no-details/);
     assert.doesNotMatch(html, /catalog-expanded-description-no-details/);
@@ -94,6 +94,8 @@ try {
   test('description disclosure starts collapsed and keeps its details associated', () => {
     const html = renderCard({
       id: 'description-bullets',
+      sku: 'eMt34',
+      vendor: 'CoN',
       expandedDescription:
         '- First existing note.\n• Second existing note. Supplier lift-sheet footage is converted to pieces per lift.',
     });
@@ -108,10 +110,10 @@ try {
     const controlledId = heading[1].match(/aria-controls="([^"]+)"/)?.[1];
     const afterHeading = html.slice(heading.index + heading[0].length);
     const detailsTag = afterHeading.match(
-      /^<div[^>]*><span[^>]*>PVC<\/span><span[^>]*>PVC2X20<\/span><\/div>(<ul\b[^>]*>)/,
+      /^<p\b[^>]*>eMt34 -CoN<\/p>(<ul\b[^>]*>)/,
     )?.[1];
     assert.ok(controlledId);
-    assert.ok(detailsTag, 'the vendor and SKU row sits between the heading and details');
+    assert.ok(detailsTag, 'the SKU and vendor identifier sits between the heading and details');
     const detailsId = detailsTag.match(/\sid="([^"]+)"/)?.[1];
     assert.equal(detailsId, controlledId);
     assert.match(html, />First existing note\.<\/li>/);

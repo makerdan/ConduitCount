@@ -66,7 +66,7 @@ export function CatalogItemCard({
             </div>
           )}
           <div className="min-w-0">
-            <h3 className="text-[1.3125rem] font-bold leading-tight text-[#58635d] [overflow-wrap:anywhere]">
+            <h3 className="text-[1.640625rem] font-bold leading-tight text-[#58635d] [overflow-wrap:anywhere]">
               {descriptionBullets.length > 0 ? (
                 <button
                   type="button"
@@ -85,12 +85,12 @@ export function CatalogItemCard({
                 </button>
               ) : title}
             </h3>
-            <div className="mt-1 flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
-              <span className="min-w-0 font-bold">{item.vendor}</span>
-              <span className="mono min-w-0 rounded bg-[#ecebe4] px-2 py-1 text-[11px] font-semibold">
-                {item.sku}
-              </span>
-            </div>
+            <p
+              className="mt-1 text-sm font-semibold [overflow-wrap:anywhere]"
+              data-testid={`text-item-identifier-${item.id}`}
+            >
+              {`${item.sku} -${item.vendor}`}
+            </p>
             {descriptionBullets.length > 0 && (
               <ul
                 id={detailsId}

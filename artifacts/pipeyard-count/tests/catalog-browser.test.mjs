@@ -27,16 +27,18 @@ const descriptions = {
   EMT3: '3" EMT conduit', EMT312: '3-1/2" EMT conduit', EMT4: '4" EMT conduit',
 };
 const item = (sku, description, expandedDescription = '') => ({
-  id: sku, sku, vendor: sku === 'EMT12' ? 'CON' : 'Fixture supplier', description, expandedDescription,
+  id: sku, sku, vendor: ['EMT12', 'EMT34'].includes(sku) ? 'CON' : 'Fixture supplier', description, expandedDescription,
   unitLength: 10, liftSizes: [100], idNotes: null, images: [],
   createdAt: '2026-01-01', updatedAt: '2026-01-01',
 });
 const longPartName = 'LongUnbrokenPartName'.repeat(8);
 const plainTitle = `Unclassified connector ${longPartName}`;
 const expandableTitle = `Slotted strut channel ${longPartName}`;
+const longSku = 'LongSku'.repeat(18);
+const longVendor = 'LongVendor'.repeat(15);
 const items = [
-  item('MISC', plainTitle),
-  item('CHANNEL', expandableTitle, 'Selected finish'),
+  { ...item('MISC', plainTitle), sku: longSku, vendor: longVendor },
+  { ...item('CHANNEL', expandableTitle, 'Selected finish'), sku: longSku, vendor: longVendor },
   item('80PVC2', '2" PVC conduit, Schedule 80'),
   ...['EMT4', 'EMT2', 'EMT312', 'EMT1BLUE', 'EMT212', 'EMT12', 'EMT3',
     'EMT112', 'EMT114', 'EMT34', 'EMT1'].map(sku =>
@@ -94,9 +96,10 @@ async function assertGroups(page, expected) {
     assert.deepEqual(await cards.evaluateAll(elements =>
       elements.map(element => element.getAttribute('data-testid').slice('card-item-'.length))), skus,
     `${name}: exact card order (including adjacent same-size variants)`);
-    for (const sku of skus) {
-      assert.equal(await section.getByTestId(`card-item-${sku}`).isVisible(), true);
-      assert.equal(await section.getByText(sku, { exact: true }).isVisible(), true, `${sku} is rendered`);
+    for (const id of skus) {
+      const card = section.getByTestId(`card-item-${id}`);
+      assert.equal(await card.isVisible(), true);
+      assert.equal(await card.getByTestId(`text-item-identifier-${id}`).isVisible(), true, `${id} is rendered`);
     }
   }
   assert.equal(await page.locator('[data-testid^="card-item-"]').count(),
@@ -104,27 +107,23 @@ async function assertGroups(page, expected) {
 }
 
 async function assertDescriptionFirst(page) {
-  const previousTitleSize = await page.evaluate(() => {
-    const sample = document.createElement('span');
-    sample.className = 'text-sm';
-    document.body.append(sample);
-    const size = parseFloat(getComputedStyle(sample).fontSize);
-    sample.remove();
-    return size;
-  });
+  const rootSize = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+  const previousTitleSize = rootSize * (21 / 16);
 
-  for (const [sku, title, vendor, hasDetails, wraps] of [
-    ['EMT12', descriptions.EMT12, 'CON', true, false],
-    ['MISC', plainTitle, 'Fixture supplier', false, true],
-    ['CHANNEL', expandableTitle, 'Fixture supplier', true, true],
+  for (const [id, title, identifierText, deleteName, hasDetails, wraps] of [
+    ['EMT12', descriptions.EMT12, 'EMT12 -CON', 'Delete CON EMT12', true, false],
+    ['EMT34', descriptions.EMT34, 'EMT34 -CON', 'Delete CON EMT34', false, false],
+    ['MISC', plainTitle, `${longSku} -${longVendor}`, `Delete ${longVendor} ${longSku}`, false, true],
+    ['CHANNEL', expandableTitle, `${longSku} -${longVendor}`, `Delete ${longVendor} ${longSku}`, true, true],
   ]) {
-    const card = page.getByTestId(`card-item-${sku}`);
+    const card = page.getByTestId(`card-item-${id}`);
     const heading = card.getByRole('heading', { level: 3, name: title, exact: true });
     assert.equal(await card.getByRole('heading').count(), 1);
     assert.equal(await heading.textContent(), title);
     const toggle = heading.getByRole('button', { name: title, exact: true });
     assert.equal(await heading.getByRole('button').count(), hasDetails ? 1 : 0);
-    const details = card.getByTestId(`catalog-expanded-description-${sku}`);
+    const details = card.getByTestId(`catalog-expanded-description-${id}`);
+    const identifier = card.getByTestId(`text-item-identifier-${id}`);
 
     async function assertLayout() {
       const layout = await heading.evaluate((element, { hasDetails, wraps }) => {
@@ -134,12 +133,19 @@ async function assertDescriptionFirst(page) {
         const range = document.createRange();
         range.selectNodeContents(title);
         const titleLines = [...range.getClientRects()];
+        range.selectNodeContents(row);
+        const identifierLines = [...range.getClientRects()];
         const cardBounds = card.getBoundingClientRect();
         const titleBounds = (title.closest('button') ?? element).getBoundingClientRect();
         const rowBounds = row.getBoundingClientRect();
         const inCard = rect => rect.width > 0 && rect.height > 0 &&
           rect.left >= cardBounds.left - 1 && rect.right <= cardBounds.right + 1 &&
           rect.top >= cardBounds.top - 1 && rect.bottom <= cardBounds.bottom + 1;
+        const inside = (rect, container) => inCard(rect) &&
+          rect.left >= container.left - 1 && rect.right <= container.right + 1 &&
+          rect.top >= container.top - 1 && rect.bottom <= container.bottom + 1;
+        const overlaps = (a, b) => a.left < b.right && a.right > b.left &&
+          a.top < b.bottom && a.bottom > b.top;
         const titleStyle = getComputedStyle(title);
         const headingStyle = getComputedStyle(element);
         const controls = card.querySelectorAll('[data-testid^="button-edit-item-"], [data-testid^="button-delete-item-"]');
@@ -149,30 +155,29 @@ async function assertDescriptionFirst(page) {
           fontWeight: titleStyle.fontWeight,
           sameHeadingTypography: titleStyle.fontSize === headingStyle.fontSize &&
             titleStyle.fontWeight === headingStyle.fontWeight && titleStyle.lineHeight === headingStyle.lineHeight,
-          identifiers: [...row.children].map(child => child.textContent),
+          identifierText: row.textContent,
           identifiersBelowTitle: rowBounds.top >= element.getBoundingClientRect().bottom,
-          identifiersFit: [...row.children].every(child => inCard(child.getBoundingClientRect())),
+          identifiersFit: identifierLines.length > 0 && identifierLines.every(rect => inside(rect, rowBounds)),
+          identifiersWrap: !wraps || new Set(identifierLines.map(rect => rect.top)).size > 1,
           detailsBelowIdentifiers: !details || details.hidden ||
             details.getBoundingClientRect().top >= rowBounds.bottom,
-          titleFits: titleLines.length > 0 && titleLines.every(rect => inCard(rect) &&
-            rect.left >= titleBounds.left - 1 && rect.right <= titleBounds.right + 1),
+          titleFits: titleLines.length > 0 && titleLines.every(rect => inside(rect, titleBounds)),
           titleWraps: !wraps || new Set(titleLines.map(rect => rect.top)).size > 1,
           cardFits: card.scrollWidth <= card.clientWidth,
           actionsFit: controls.length === 2 && [...controls].every(action => {
             const rect = action.getBoundingClientRect();
-            return inCard(rect) && (rect.top >= titleBounds.bottom || rect.left >= titleBounds.right);
+            return inCard(rect) && !overlaps(rect, titleBounds) && !overlaps(rect, rowBounds);
           }),
         };
       }, { hasDetails, wraps });
       assert.deepEqual(layout, {
-        fontSize: previousTitleSize * 1.5, fontWeight: '700', sameHeadingTypography: true,
-        identifiers: [vendor, sku], identifiersBelowTitle: true, identifiersFit: true,
+        fontSize: previousTitleSize * 1.25, fontWeight: '700', sameHeadingTypography: true,
+        identifierText, identifiersBelowTitle: true, identifiersFit: true, identifiersWrap: true,
         detailsBelowIdentifiers: true, titleFits: true, titleWraps: true, cardFits: true, actionsFit: true,
-      }, `${sku}: title typography, wrapping, identifiers and actions`);
-      assert.equal(await card.getByText(vendor, { exact: true }).isVisible(), true);
-      assert.equal(await card.getByText(sku, { exact: true }).isVisible(), true);
+      }, `${id}: title typography, wrapping, identifiers and actions`);
+      assert.equal(await identifier.isVisible(), true);
       assert.equal(await card.getByRole('button', { name: 'Edit', exact: true }).isVisible(), true);
-      assert.equal(await card.getByRole('button', { name: `Delete ${vendor} ${sku}`, exact: true }).isVisible(), true);
+      assert.equal(await card.getByRole('button', { name: deleteName, exact: true }).isVisible(), true);
     }
 
     if (hasDetails) {
@@ -187,7 +192,7 @@ async function assertDescriptionFirst(page) {
       assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
       assert.equal(await details.getByRole('listitem').isVisible(), true);
       await assertLayout();
-      await noHorizontalOverflow(page, `${sku} details open`);
+      await noHorizontalOverflow(page, `${id} details open`);
       await page.keyboard.press('Space');
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
       assert.equal(await details.isVisible(), false);
