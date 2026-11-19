@@ -67,6 +67,7 @@ import type {
   YardMapPin,
   YardMapPinInput,
   YardMapSource,
+  YardMapUploadGrant,
   YardMapUploadInput,
   YardMaps,
   YardShelf,
@@ -268,7 +269,7 @@ export const getRequestYardMapUploadUrl = () => {
   return `/api/yard/maps/image-upload`
 }
 
-export const requestYardMapUpload = async (yardMapUploadInput: YardMapUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<ImageUploadUrl> => {
+export const requestYardMapUpload = async (yardMapUploadInput: YardMapUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<YardMapUploadGrant> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -284,7 +285,7 @@ export const requestYardMapUpload = async (yardMapUploadInput: YardMapUploadInpu
     }
     return headers;
   };
-return customFetch<ImageUploadUrl>(getRequestYardMapUploadUrl(),
+return customFetch<YardMapUploadGrant>(getRequestYardMapUploadUrl(),
   {
     ...options,
     method: 'POST',
@@ -340,6 +341,89 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getRequestYardMapUploadMutationOptions(options));
+    }
+
+export const getUploadYardMapImageUrl = (uploadId: string,) => {
+
+
+
+
+  return `/api/yard/maps/image-upload/${uploadId}`
+}
+
+export const uploadYardMapImage = async (uploadId: string,
+    uploadYardMapImageBody: Blob, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUploadYardMapImageUrl(uploadId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'image/png', ...getHeaders(options?.headers) },
+    body: uploadYardMapImageBody
+  }
+);}
+
+
+
+
+
+export const getUploadYardMapImageMutationKey = () => ['uploadYardMapImage'] as const;
+
+export const getUploadYardMapImageMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadYardMapImage>>, TError,UploadYardMapImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof uploadYardMapImage>>, TError,UploadYardMapImageMutationVariables, TContext> => {
+
+const mutationKey = getUploadYardMapImageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof uploadYardMapImage>>, UploadYardMapImageMutationVariables> = (props) => {
+          const {uploadId,data} = props ?? {};
+
+          return  uploadYardMapImage(uploadId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UploadYardMapImageMutationResult = NonNullable<Awaited<ReturnType<typeof uploadYardMapImage>>>
+    export type UploadYardMapImageMutationBody = BodyType<Blob>
+    export type UploadYardMapImageMutationError = ErrorType<void>
+    export type UploadYardMapImageMutationVariables = {uploadId: string;data: BodyType<Blob>}
+
+    export const useUploadYardMapImage = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadYardMapImage>>, TError,UploadYardMapImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof uploadYardMapImage>>,
+        TError,
+        UploadYardMapImageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUploadYardMapImageMutationOptions(options));
     }
 
 export const getGetYardMapImageUrl = (sourceId: string,) => {

@@ -19,3 +19,4 @@
 - [Shared mutation callbacks](shared-mutation-upload-order.md) — shared per-call callbacks can leave uploads pending; use independently settling promises.
 - [Yard map location](yard-map-location.md) — one opt-in reading centers Google satellite; embedded previews may block geolocation.
 - [Vite browser fixture HTML](vite-browser-fixture-html.md) — explicit head/body prevent preview banner injection from breaking inline scripts.
+- [App Storage listing projections](app-storage-listing-projections.md) — GCS SDK field projections return raw metadata instead of deletable file handles.

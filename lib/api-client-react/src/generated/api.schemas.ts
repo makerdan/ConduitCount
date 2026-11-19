@@ -779,6 +779,11 @@ export interface ImageUploadInput {
   photoSetId?: string;
 }
 
+export interface YardMapUploadGrant {
+  uploadId: string;
+  objectPath: string;
+}
+
 export interface ImageUploadUrl {
   uploadURL: string;
   objectPath: string;

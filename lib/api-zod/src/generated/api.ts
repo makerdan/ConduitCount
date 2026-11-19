@@ -101,9 +101,20 @@ export const RequestYardMapUploadBody = zod.object({
 })
 
 export const RequestYardMapUploadResponse = zod.object({
-  "uploadURL": zod.string().url(),
+  "uploadId": zod.string().uuid(),
   "objectPath": zod.string()
 })
+
+
+export const UploadYardMapImageParams = zod.object({
+  "uploadId": zod.coerce.string().uuid()
+})
+
+export const UploadYardMapImageHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const UploadYardMapImageResponse = zod.void()
 
 
 export const GetYardMapImageParams = zod.object({

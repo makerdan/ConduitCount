@@ -1,4 +1,5 @@
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import type { IRouter, Request, Response } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -7,7 +8,7 @@ import {
   CreateSessionMapPinParams, CreateSessionMapPinResponse, DeleteSessionMapPinParams,
   GetSessionMapParams, GetSessionMapResponse, GetYardMapImageParams, GetYardMapsResponse,
   MoveSessionMapPinBody, MoveSessionMapPinParams, MoveSessionMapPinResponse,
-  RequestYardMapUploadBody, RequestYardMapUploadResponse,
+  RequestYardMapUploadBody, RequestYardMapUploadResponse, UploadYardMapImageParams,
 } from "@workspace/api-zod";
 import {
   countLocationsTable, countSessionsTable, db, sessionMapSourcesTable, yardItemsTable,
@@ -15,13 +16,14 @@ import {
   type YardMapKind,
 } from "@workspace/db";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
+import { streamYardMapUpload, YardMapUploadError, yardMapGrantMs, yardMapStagingDir, yardMapStagingPath } from "../lib/yardMapStaging";
 
 export type DataScope = { userId: string; workspaceId: string | null };
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Source = typeof yardMapSourcesTable.$inferSelect;
 type ScopeResolver = (req: Request, res: Response) => Promise<DataScope | null>;
 const sources = yardMapSourcesTable, pins = yardMapPinsTable, bindings = sessionMapSourcesTable, uploads = yardMapUploadsTable;
-const uploadPath = /^\/objects\/yard-map-staging\/[\da-f-]{36}$/i;
+const maxConcurrentTransfers = 4;
 
 function inYard(scope: DataScope, table: typeof sources | typeof uploads | typeof countSessionsTable | typeof yardItemsTable) {
   return scope.workspaceId ? eq(table.workspaceId, scope.workspaceId) : and(isNull(table.workspaceId), eq(table.userId, scope.userId));
@@ -73,6 +75,7 @@ export async function freezeSessionMapSources(tx: Tx, scope: DataScope, sessionI
 }
 
 export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolver, storage = new ObjectStorageService()) {
+  const transfers = new Set<string>();
   async function mapScope(req: Request, res: Response, manage = false) {
     res.setHeader("Cache-Control", "private, no-store");
     if (req.query.userId !== undefined) { reply(res, 400, "Select a Yard, not a target account"); return null; }
@@ -100,15 +103,46 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
       const pending = await tx.select({ path: uploads.objectPath }).from(uploads)
         .where(and(eq(uploads.userId, scope.userId), gt(uploads.expiresAt, now))).limit(5);
       if (pending.length >= 5) return { status: 429, error: "Too many recent map uploads. Wait a few minutes before trying again." };
-      const uploadURL = await storage.getObjectEntityUploadURL("yard-map");
-      const objectPath = storage.normalizeObjectEntityPath(uploadURL);
-      if (!uploadPath.test(objectPath)) throw new Error("Unexpected map staging path");
+      const uploadId = randomUUID();
+      const objectPath = `/objects/${yardMapStagingDir}/${uploadId}`;
       await tx.insert(uploads).values({ ...scope, objectPath, size: input.data.size, contentType: input.data.contentType,
-        expiresAt: new Date(Date.now() + 15 * 60_000) });
-      return { data: { uploadURL, objectPath } };
+        expiresAt: new Date(now.getTime() + yardMapGrantMs) });
+      return { data: { uploadId, objectPath } };
     });
     if (!result.data) { reply(res, result.status!, result.error!); return; }
     res.json(RequestYardMapUploadResponse.parse(result.data));
+  });
+
+  router.put("/yard/maps/image-upload/:uploadId", async (req, res): Promise<void> => {
+    const scope = await mapScope(req, res, true);
+    if (!scope) return;
+    const params = UploadYardMapImageParams.safeParse(req.params);
+    if (!params.success) { reply(res, 404, "Map upload not found or expired"); return; }
+    const path = `/objects/${yardMapStagingDir}/${params.data.uploadId}`;
+    const [grant] = await db.select().from(uploads).where(and(eq(uploads.objectPath, path),
+      eq(uploads.userId, scope.userId), inYard(scope, uploads), gt(uploads.expiresAt, new Date())));
+    if (!grant) { reply(res, 404, "Map upload not found or expired"); return; }
+    if (grant.consumed) { reply(res, 409, "Map upload was already used"); return; }
+    if (transfers.has(path)) { reply(res, 409, "Map upload is already in progress"); return; }
+    if (transfers.size >= maxConcurrentTransfers) {
+      res.setHeader("Retry-After", "10");
+      reply(res, 429, "Too many uploads in progress. Try again shortly.");
+      return;
+    }
+    transfers.add(path);
+    try {
+      await streamYardMapUpload(req, res, grant.size, grant.contentType, grant.expiresAt,
+        (body, signal) => storage.writeYardMapStaging(path, body, grant.contentType, signal));
+      res.sendStatus(204);
+    } catch (error) {
+      if (res.destroyed) return;
+      if (error instanceof YardMapUploadError) { reply(res, error.status, error.message); return; }
+      if ((error as { code?: number }).code === 412) { reply(res, 409, "Map upload was already staged"); return; }
+      req.log?.warn({ code: (error as { code?: number }).code }, "Unable to stage Yard map");
+      reply(res, 503, "The image could not be uploaded. Try again.");
+    } finally {
+      transfers.delete(path);
+    }
   });
 
   router.post("/yard/maps", async (req, res) => {
@@ -120,7 +154,7 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
     let publishedPath: string | null = null;
     let staging: typeof uploads.$inferSelect | undefined;
     if (config.kind === "image") {
-      if (!uploadPath.test(config.objectPath)) { reply(res, 400, "Upload a new site map first"); return; }
+      if (!yardMapStagingPath.test(config.objectPath)) { reply(res, 400, "Upload a new site map first"); return; }
       [staging] = await db.select().from(uploads).where(and(eq(uploads.objectPath, config.objectPath),
         eq(uploads.userId, scope.userId), inYard(scope, uploads), gt(uploads.expiresAt, new Date())));
       if (!staging) { reply(res, 404, "Map upload not found or expired"); return; }

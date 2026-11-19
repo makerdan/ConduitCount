@@ -1,21 +1,55 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { Readable, Writable } from "node:stream";
 import test from "node:test";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9SgAAAAASUVORK5CYII=", "base64");
 
 test("protected map versions and pin coordinates stay within the selected Yard, session and source", { timeout: 60_000 }, async t => {
-  const [{ default: express }, { default: router }, { default: storageRouter }, { pool }, { ObjectStorageService }] = await Promise.all([
-    import("express"), import("./pipeyard"), import("./storage"), import("@workspace/db"), import("../lib/objectStorage"),
+  const [{ default: express }, { default: router }, { default: storageRouter }, { pool, db }, { ObjectStorageService, objectStorageClient }, { deleteExpiredYardMapGrants }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("./storage"), import("@workspace/db"), import("../lib/objectStorage"), import("../lib/yardMapCleanup"),
   ]);
   const owner = `map-owner-${randomUUID()}`, member = `map-member-${randomUUID()}`, manager = `map-manager-${randomUUID()}`, outsider = `map-other-${randomUUID()}`;
   const yard = randomUUID(), otherYard = randomUUID(), item = randomUUID(), otherItem = randomUUID();
-  const staged = new Set<string>(), saved = new Set<string>();
-  t.mock.method(ObjectStorageService.prototype, "getObjectEntityUploadURL", async (purpose?: string) => {
-    assert.equal(purpose, "yard-map"); return `https://storage.example/yard-map-staging/${randomUUID()}`;
+  const staged = new Map<string, Buffer>(), saved = new Set<string>();
+  const prefix = "private/yard-map-staging/";
+  const old = new Date(Date.now() - 48 * 60 * 60_000).toISOString(), recent = new Date().toISOString();
+  const listing: { name: string; metadata: Record<string, string>; delete: (options: unknown) => Promise<void> }[] = [];
+  const deletions: string[] = [];
+  let written = 0, writeAttempts = 0;
+  t.mock.method(ObjectStorageService.prototype, "getPrivateObjectDir", () => "/fixture-bucket/private");
+  t.mock.method(objectStorageClient, "bucket", (bucket: string) => {
+    assert.equal(bucket, "fixture-bucket");
+    return {
+      file(name: string) {
+        assert.ok(name.startsWith(prefix));
+        const path = `/objects/${name.slice("private/".length)}`;
+        return { createWriteStream(options: { preconditionOpts: object; resumable: boolean; contentType: string }) {
+          writeAttempts++;
+          assert.deepEqual(options.preconditionOpts, { ifGenerationMatch: 0 });
+          assert.equal(options.resumable, false);
+          assert.equal(options.contentType, "image/png");
+          const chunks: Buffer[] = [];
+          return new Writable({
+            write(chunk, _encoding, callback) { written += chunk.length; chunks.push(chunk); callback(); },
+            final(callback) {
+              if (staged.has(path)) { callback(Object.assign(new Error("Already staged"), { code: 412 })); return; }
+              staged.set(path, Buffer.concat(chunks));
+              callback();
+            },
+          });
+        } };
+      },
+      async getFiles(options: { prefix: string; autoPaginate: boolean; maxResults: number; fields?: string }) {
+        assert.equal(options.prefix, prefix);
+        assert.equal(options.autoPaginate, false);
+        assert.equal(options.maxResults, 100);
+        assert.equal(options.fields, undefined, "cleanup needs SDK File handles, not raw metadata");
+        return [listing, { pageToken: "next-page" }];
+      },
+    };
   });
-  t.mock.method(ObjectStorageService.prototype, "normalizeObjectEntityPath", (url: string) => `/objects${new URL(url).pathname}`);
   t.mock.method(ObjectStorageService.prototype, "finalizeYardMapImage", async (path: string, size: number, mime: string) => {
     if (!staged.has(path) || size !== png.length || mime !== "image/png") return null;
     const published = `/objects/yard-map-images/${randomUUID()}`;
@@ -53,16 +87,40 @@ test("protected map versions and pin coordinates stay within the selected Yard, 
     const upload = { name: "yard.png", size: png.length, contentType: "image/png" };
     const reserve = (actor = owner, workspace: string | null = yard) => request("/yard/maps/image-upload", "POST", upload, actor, workspace);
     const configureImage = (objectPath: string, actor = owner, workspace: string | null = yard) => request("/yard/maps", "POST", { kind: "image", objectPath }, actor, workspace);
+    function transfer(id: string, body: Buffer | ReadableStream, actor = owner, workspace = yard, mime = "image/png") {
+      return fetch(`http://127.0.0.1:${port}/api/yard/maps/image-upload/${id}`, {
+        method: "PUT", body: body instanceof Buffer ? new Uint8Array(body) : body,
+        duplex: "half", signal: AbortSignal.timeout(5000),
+        headers: { "Content-Type": mime, "x-test-actor": actor, "x-workspace-id": workspace },
+      } as RequestInit);
+    }
     const initial = await reserve(manager);
     assert.equal(initial.status, 200);
     const staging = initial.body.objectPath as string;
+    const uploadId = initial.body.uploadId as string;
+    assert.equal(staging, `/objects/yard-map-staging/${uploadId}`);
+    assert.equal(initial.body.uploadURL, undefined);
+    assert.equal((await request("/yard/maps/image-upload", "POST", { ...upload, size: 10 * 1024 * 1024 + 1 })).status, 400);
     assert.equal((await reserve(member)).status, 403);
     assert.equal((await request("/yard/maps", "GET", undefined, null)).status, 401);
     assert.equal((await request("/yard/maps", "GET", undefined, outsider)).status, 404);
     assert.equal((await configureImage(staging, owner)).status, 404);
     assert.equal((await configureImage(staging, manager)).status, 400);
     assert.equal((await request(`/storage${staging}`, "GET", undefined, manager)).status, 404);
-    staged.add(staging);
+    assert.equal((await transfer(uploadId, png, owner)).status, 404);
+    assert.equal((await transfer(uploadId, png, manager, yard, "image/webp")).status, 400);
+    assert.equal((await transfer(uploadId, Buffer.alloc(png.length + 1), manager)).status, 413);
+    assert.equal((await transfer(uploadId, png.subarray(0, -1), manager)).status, 400);
+    assert.equal(writeAttempts, 0);
+    const chunked = (...chunks: Buffer[]) => Readable.toWeb(Readable.from(chunks)) as ReadableStream;
+    assert.equal((await transfer(uploadId, chunked(png, Buffer.from("x")), manager)).status, 413);
+    assert.ok(written <= png.length, "provider must not receive excess bytes");
+    assert.equal(staged.has(staging), false, "over-limit transfer must not commit staging");
+    assert.equal((await transfer(uploadId, chunked(png.subarray(0, -1)), manager)).status, 400);
+    assert.equal(staged.has(staging), false, "short transfer must not commit staging");
+    assert.equal((await transfer(uploadId, png, manager)).status, 204);
+    assert.equal((await transfer(uploadId, Buffer.alloc(png.length), manager)).status, 409);
+    assert.deepEqual(staged.get(staging), png);
     const image = await configureImage(staging, manager);
     assert.equal(image.status, 201);
     assert.equal((await configureImage(staging, manager)).status, 409);
@@ -127,7 +185,39 @@ test("protected map versions and pin coordinates stay within the selected Yard, 
     assert.equal((await request(`${paths[0][0]}/${savedPins[0][0]}`, "PATCH", moved)).status, 409);
     assert.equal((await request(`${paths[0][0]}/${savedPins[0][0]}`, "DELETE")).status, 409);
     const second = await reserve(); assert.equal(second.status, 200);
-    staged.add(second.body.objectPath);
+    assert.equal((await transfer(second.body.uploadId, png)).status, 204);
+    const abandoned = await reserve(); assert.equal(abandoned.status, 200);
+    await pool.query("UPDATE yard_map_uploads SET expires_at = NOW() - INTERVAL '1 second' WHERE object_path = $1", [abandoned.body.objectPath]);
+    assert.equal((await transfer(abandoned.body.uploadId, png)).status, 404);
+    const toObjectName = (path: string) => `private/${path.slice("/objects/".length)}`;
+    const orphan = `${prefix}${randomUUID()}`;
+    for (const [name, stamp, generation] of [
+      [toObjectName(abandoned.body.objectPath), old, "1"],
+      [orphan, old, "2"],
+      [toObjectName(second.body.objectPath), recent, "3"],
+      [`private/yard-map-images/${randomUUID()}`, old, "4"],
+      [`${prefix}nested/${randomUUID()}`, old, "5"],
+    ] as const) {
+      listing.push({
+        name, metadata: { timeCreated: stamp, updated: stamp, generation },
+        delete: async options => {
+          assert.deepEqual(options, { ifGenerationMatch: generation, ignoreNotFound: true });
+          deletions.push(name);
+        },
+      });
+    }
+    const sweep = await new ObjectStorageService().sweepYardMapStaging(new Date(Date.now() - 24 * 60 * 60_000));
+    assert.deepEqual(sweep, { nextPageToken: "next-page", failed: 0 });
+    assert.deepEqual(deletions, [toObjectName(abandoned.body.objectPath), orphan]);
+    // Roll back the global cleaner in the fixture so other Yard data cannot
+    // be changed by the test. Assert actual row visibility inside the transaction.
+    const rollback = new Error("rollback cleanup fixture");
+    await assert.rejects(db.transaction(async tx => {
+      const removed = await deleteExpiredYardMapGrants(new Date(), tx);
+      assert.ok(removed.some(({ path }) => path === abandoned.body.objectPath));
+      assert.ok(!removed.some(({ path }) => path === second.body.objectPath));
+      throw rollback;
+    }), error => error === rollback);
     const replacement = await configureImage(second.body.objectPath);
     assert.equal(replacement.status, 201);
     assert.notEqual(replacement.body.id, image.body.id);

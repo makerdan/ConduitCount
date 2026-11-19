@@ -67,12 +67,43 @@ paths:
           description: requestYardMapUpload
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ImageUploadUrl" }
+              schema: { $ref: "#/components/schemas/YardMapUploadGrant" }
         "400": { description: "Invalid map, image, or pin" }
         "401": { description: Authentication required }
         "403": { description: Yard management access required }
         "404": { description: Not found in selected Yard or session }
         "409": { description: Read-only session or stale map source }
+        "429": { description: Too many recent map uploads }
+  /yard/maps/image-upload/{uploadId}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+      - name: uploadId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      operationId: uploadYardMapImage
+      tags: [pipeyard]
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema: { type: string, format: binary }
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/webp:
+            schema: { type: string, format: binary }
+      responses:
+        "204": { description: "Image staged, ready for verification and saving" }
+        "400": { description: Body does not match the upload grant }
+        "401": { description: Authentication required }
+        "403": { description: Yard management access required }
+        "404": { description: Grant missing or expired }
+        "408": { description: Upload timed out }
+        "409": { description: Upload already staged or consumed }
+        "413": { description: Body exceeds the granted size }
+        "429": { description: Too many uploads in progress }
+        "503": { description: Storage temporarily unavailable }
   /yard/maps/{sourceId}/image:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -1672,6 +1703,12 @@ components:
         locationId: { type: [string, "null"], format: uuid }
         itemId: { type: string, format: uuid }
         photoSetId: { type: string, format: uuid }
+    YardMapUploadGrant:
+      type: object
+      required: [uploadId, objectPath]
+      properties:
+        uploadId: { type: string, format: uuid }
+        objectPath: { type: string }
     ImageUploadUrl:
       type: object
       required: [uploadURL, objectPath]

@@ -86,6 +86,7 @@ export * from './yardMapPin';
 export * from './yardMapPinInput';
 export * from './yardMaps';
 export * from './yardMapSource';
+export * from './yardMapUploadGrant';
 export * from './yardMapUploadInput';
 export * from './yardMapUploadInputContentType';
 export * from './yardMapViewport';

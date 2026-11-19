@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
 import { Readable } from 'stream';
+import { pipeline } from 'node:stream/promises';
 import { File, Storage } from '@google-cloud/storage';
+import { yardMapStagingDir, yardMapStagingPath, yardMapUploadTimeoutMs } from './yardMapStaging';
 
 import {
   canAccessObject,
@@ -114,7 +116,7 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
-  async getObjectEntityUploadURL(purpose?: "yard-map"): Promise<string> {
+  async getObjectEntityUploadURL(): Promise<string> {
     const privateObjectDir = this.getPrivateObjectDir();
     if (!privateObjectDir) {
       throw new Error(
@@ -124,7 +126,7 @@ export class ObjectStorageService {
     }
 
     const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/${purpose === "yard-map" ? "yard-map-staging" : "uploads"}/${objectId}`;
+    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
 
     const { bucketName, objectName } = parseObjectPath(fullPath);
 
@@ -134,6 +136,45 @@ export class ObjectStorageService {
       method: 'PUT',
       ttlSec: 900,
     });
+  }
+
+  private yardMapStagingLocation() {
+    return parseObjectPath(`${this.getPrivateObjectDir().replace(/\/+$/, "")}/${yardMapStagingDir}/`);
+  }
+
+  async writeYardMapStaging(objectPath: string, body: Readable, contentType: string, signal: AbortSignal) {
+    if (!yardMapStagingPath.test(objectPath)) throw new Error("Invalid Yard map staging path");
+    const { bucketName, objectName: prefix } = this.yardMapStagingLocation();
+    const file = objectStorageClient.bucket(bucketName).file(prefix + objectPath.slice(objectPath.lastIndexOf("/") + 1));
+    await pipeline(body, file.createWriteStream({
+      resumable: false,
+      contentType,
+      timeout: yardMapUploadTimeoutMs,
+      preconditionOpts: { ifGenerationMatch: 0 },
+    }), { signal });
+  }
+
+  async sweepYardMapStaging(cutoff: Date, pageToken?: string) {
+    const { bucketName, objectName: prefix } = this.yardMapStagingLocation();
+    // With a fields projection this SDK returns raw metadata, not File handles.
+    const [files, next] = await objectStorageClient.bucket(bucketName).getFiles({
+      prefix, pageToken, maxResults: 100, autoPaginate: false,
+    });
+    let failed = 0;
+    for (const file of files) {
+      if (!file.name.startsWith(prefix) ||
+          !yardMapStagingPath.test(`/objects/${yardMapStagingDir}/${file.name.slice(prefix.length)}`)) continue;
+      const { generation, timeCreated, updated } = file.metadata;
+      if (!generation || !timeCreated || !updated ||
+          !(Math.max(Date.parse(timeCreated), Date.parse(updated)) < cutoff.getTime())) continue;
+      try {
+        await file.delete({ ifGenerationMatch: generation, ignoreNotFound: true });
+      } catch (error) {
+        // A newer generation is not eligible based on the old listing.
+        if ((error as { code?: number }).code !== 412) failed++;
+      }
+    }
+    return { nextPageToken: next?.pageToken, failed };
   }
 
   async getObjectEntityFile(objectPath: string): Promise<File> {

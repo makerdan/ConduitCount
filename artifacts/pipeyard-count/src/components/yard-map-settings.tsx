@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { configureYardMap, getGetYardMapsQueryKey, getSelectedYard, requestYardMapUpload, useGetYardMaps, type YardMapUploadInputContentType, type YardMapViewport } from '@workspace/api-client-react';
+import { configureYardMap, getGetYardMapsQueryKey, getSelectedYard, requestYardMapUpload, uploadYardMapImage, useGetYardMaps, type YardMapUploadInputContentType, type YardMapViewport } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { googleMapsKey } from '@/lib/google-yard-map';
 
@@ -32,9 +32,12 @@ export function YardMapSettings({ yard }: { yard: string | null }) {
     setBusy('Uploading site map…');
     try {
       ensureYard();
-      const { uploadURL, objectPath } = await requestYardMapUpload({ name: file.name, size: file.size, contentType: file.type as YardMapUploadInputContentType }, opts);
-      const transfer = await fetch(uploadURL, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file, signal: AbortSignal.timeout(60000) });
-      if (!transfer.ok) throw new Error('Image upload failed. Try again.');
+      const { uploadId, objectPath } = await requestYardMapUpload({ name: file.name, size: file.size, contentType: file.type as YardMapUploadInputContentType }, opts);
+      ensureYard();
+      await uploadYardMapImage(uploadId, file, {
+        headers: { 'Content-Type': file.type, ...opts.headers },
+        signal: AbortSignal.timeout(65000),
+      });
       setBusy('Verifying and saving site map…');
       ensureYard();
       await configureYardMap({ kind: 'image', objectPath }, opts);
