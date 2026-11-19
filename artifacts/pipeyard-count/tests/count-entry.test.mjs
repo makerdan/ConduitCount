@@ -692,6 +692,130 @@ test("photo pile uploads, manual pins, reviewed totals, and saved coordinates su
   });
 });
 
+test("phone capture hands off only verified photos to a teammate for exact manual apply", { timeout: 150000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, errors, requests, photoSets, configureSession, newDevice, loseNextPhotoSaveResponse }) => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0ZsAAAAASUVORK5CYII=", "base64");
+    const locationId = "north-shelf";
+    const sessionUrl = `${origin}/sessions/${syncSession}`;
+    configureSession({ locations: [
+      { id: 'primary', name: 'Primary location', kind: 'primary', position: 0 },
+      { id: locationId, name: 'North shelf', kind: 'area', position: 1, shelfId: 'shelf-a' },
+    ] });
+    const { page: desktop } = await newDevice();
+    await first.setViewportSize({ width: 390, height: 844 });
+    await Promise.all([first.goto(sessionUrl), desktop.goto(sessionUrl)]);
+    await first.getByTestId('button-open-photo-capture').click();
+    const area = first.getByTestId('select-capture-location');
+    await area.selectOption(locationId);
+    await first.getByTestId('text-capture-scope').filter({ hasText: /A workspace exact · Saved sync count · North shelf/ }).waitFor();
+    assert.equal(await first.getByTestId('input-capture-wide').getAttribute('capture'), 'environment');
+    assert.equal(await first.getByTestId('input-capture-detail').getAttribute('capture'), 'environment');
+    assert.equal(await first.getByTestId('input-capture-gallery').getAttribute('capture'), null);
+    await first.getByTestId('input-capture-set-name').fill('North shelf handoff');
+    await first.getByTestId('input-capture-wide').setInputFiles({ name: 'overview.png', mimeType: 'image/png', buffer: png });
+    first.once('dialog', dialog => dialog.dismiss());
+    await area.selectOption('primary');
+    await first.waitForFunction(() => document.querySelector('[data-testid="select-capture-location"]')?.value === 'north-shelf');
+    await first.getByTestId('input-capture-gallery').setInputFiles({ name: 'label.png', mimeType: 'image/png', buffer: png });
+    let release, reached;
+    const held = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { reached = resolve; });
+    let transfers = 0;
+    await first.route(`${origin}/fake-upload/**`, async route => {
+      if (++transfers === 1) return route.fulfill({ status: 503, body: 'Transfer failed' });
+      if (transfers === 3) { reached(); await held; }
+      await route.fulfill({ status: 200, body: '' });
+    });
+    const save = first.getByTestId('button-save-capture');
+    await save.click();
+    await first.getByTestId('text-capture-error').filter({ hasText: /did not upload/ }).waitFor();
+    assert.match(await first.getByTestId('row-capture-photo-0').innerText(), /Failed/);
+    assert.match(await first.getByTestId('row-capture-photo-1').innerText(), /Uploaded — not yet saved/);
+    assert.equal(photoSets.length, 1);
+    const set = photoSets[0];
+    const review = desktop.getByTestId(`button-review-photo-set-${set.id}`);
+    assert.equal(set.photos.length, 0);
+    await desktop.getByTestId('button-refresh-photo-review').click();
+    assert.equal(await review.count(), 0, 'an empty reservation does not enter the saved review list');
+    assert.equal(await first.getByTestId('status-capture-ready').count(), 0);
+
+    loseNextPhotoSaveResponse();
+    await save.click();
+    await started;
+    assert.equal(await area.isDisabled(), true, 'pending transfers cannot be redirected to another area');
+    assert.equal(await first.getByTestId('button-close-photo-capture').isDisabled(), true);
+    assert.equal(await first.getByTestId('status-capture-ready').count(), 0);
+    assert.equal(set.photos.length, 0);
+    release();
+    await first.getByTestId('status-capture-ready').filter({ hasText: /2 saved photos/ }).waitFor();
+    assert.equal(transfers, 3, 'only the failed photo was retried');
+    assert.equal(photoSets.length, 1, 'a lost save response does not create a duplicate set');
+    assert.equal(set.locationId, locationId);
+    const grants = requests.filter(request => request.pathname === '/api/storage/uploads/request-url');
+    assert.equal(grants.length, 3);
+    assert.ok(grants.every(request => request.scope === yardA && request.data.locationId === locationId && request.data.photoSetId === set.id));
+    assert.equal(requests.filter(request => request.method === 'PUT' && request.pathname === `/api/yard/photo-sets/${set.id}`).length, 1,
+      'a lost acknowledgement is reconciled from durable state without rewriting the set');
+
+    await desktop.route('**/api/storage/objects/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: png }));
+    await desktop.getByTestId('button-refresh-photo-review').click();
+    await review.filter({ hasText: /North shelf · 2 photos/ }).click();
+    await desktop.getByTestId('button-inspect-photo-details').click();
+    const detail = desktop.getByTestId('dialog-count-photo-detail');
+    await detail.getByText('Photo 1 of 2.', { exact: false }).waitFor();
+    await desktop.getByTestId('button-zoom-in-detail-photo').click();
+    assert.equal(await desktop.getByTestId('img-count-photo-detail').evaluate(img => img.style.width), '150%');
+    await desktop.getByTestId('button-next-detail-photo').click();
+    await detail.getByText('Photo 2 of 2.', { exact: false }).waitFor();
+    await desktop.keyboard.press('Escape');
+    await detail.waitFor({ state: 'hidden' });
+    await desktop.getByTestId('button-layout-vertical').click();
+    await desktop.getByTestId('button-place-pin').click();
+    await desktop.getByTestId('photo-board').click({ position: { x: 35, y: 35 } });
+    const label = desktop.locator('[data-testid^="input-pin-label-"]').first();
+    const pinId = (await label.getAttribute('data-testid')).slice('input-pin-label-'.length);
+    await label.fill('North shelf loose pieces');
+    await desktop.getByTestId(`input-pin-quantity-${pinId}`).fill('7');
+    await desktop.getByTestId(`select-pin-item-${pinId}`).selectOption(syncItem);
+    await desktop.getByTestId('button-save-photo-set').click();
+    await desktop.getByTestId('status-photo-pile-success').filter({ hasText: /changes are saved/ }).waitFor();
+    const getLines = async () => desktop.evaluate(async ({ id, yard }) => (await (await fetch(`/api/yard/sessions/${id}`, { headers: { 'x-workspace-id': yard } })).json()).lines, { id: syncSession, yard: yardA });
+    assert.deepEqual(await getLines(), [], 'uploading, composing and saving a mapped pin never alter inventory');
+    assert.equal(await desktop.getByTestId('button-apply-pin-totals').isDisabled(), true);
+    await desktop.getByTestId('button-review-photo-apply').click();
+    await desktop.getByTestId('button-apply-pin-totals').click();
+    await desktop.getByTestId('status-photo-pile-success').filter({ hasText: /Applied/ }).waitFor();
+    const [line] = await getLines();
+    assert.deepEqual([line.locationId, line.primarySingles, line.totalLinearFeet], [locationId, 7, 140]);
+    await desktop.getByTestId('button-review-photo-apply').click();
+    const [reapplied] = await Promise.all([
+      desktop.waitForResponse(response => response.url().endsWith(`/photo-sets/${set.id}/apply`)),
+      desktop.getByTestId('button-apply-pin-totals').click(),
+    ]);
+    assert.ok(reapplied.ok());
+    assert.equal((await getLines())[0].primarySingles, 7, 'applying the same saved totals again adds no pieces');
+
+    await first.getByTestId('button-start-another-capture').click();
+    await first.getByTestId('input-capture-detail').setInputFiles({ name: 'unsubmitted.png', mimeType: 'image/png', buffer: png });
+    let denied = true;
+    await first.route(`**/api/yard/sessions/${syncSession}`, route => denied
+      ? route.fulfill({ status: 404, json: { error: 'Yard access lost' } }) : route.fallback());
+    await first.getByTestId('session-access-lost').waitFor({ timeout: 10000 });
+    assert.equal(await save.count(), 0);
+    assert.equal(photoSets.length, 1);
+    denied = false;
+    await first.getByTestId('button-reload-capture-access').click();
+    await first.getByTestId('row-capture-photo-0').filter({ hasText: 'unsubmitted.png' }).waitFor();
+
+    const unrelatedSet = { ...set, id: 'other-north-shelf-set', title: 'Different set at the same shelf', pins: [], appliedTotals: [] };
+    await desktop.route(`**/api/yard/sessions/${syncSession}/photo-sets`, route => route.fulfill({ json: [unrelatedSet] }));
+    await desktop.getByTestId('button-refresh-photo-review').click();
+    await desktop.getByTestId('text-requested-photo-set-missing').waitFor();
+    assert.equal(await desktop.getByTestId('select-photo-set').inputValue(), '', 'a removed handoff never opens a different set automatically');
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("photo editors survive populated location switches, deletion, and late saves without losing newer edits", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, origin, errors, photoSets, configureSession }) => {
     configureSession({

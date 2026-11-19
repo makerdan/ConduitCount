@@ -6,7 +6,7 @@ import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Link, Redirect, Route, Router as WouterRouter, Switch, useLocation, useRoute } from 'wouter';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Check, ChevronDown, ChevronRight,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Camera, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
   LogOut, Menu, Minus, Package, Plus, Printer, RotateCcw, Save, Search, Settings as SettingsIcon, ShieldCheck,
   Trash2, X,
@@ -33,7 +33,7 @@ import {
   useSavePersonalYardName, useRenameYardWorkspace,
   useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings,
 } from '@workspace/api-client-react';
-import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
+import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -55,6 +55,7 @@ import {
 import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
+import { CountPhotoCapture } from '@/components/CountPhotoCapture';
 import { SessionYardMap } from '@/components/session-yard-map';
 import { YardMapSettings } from '@/components/yard-map-settings';
 import { buildCountReport } from '@/lib/count-report-data';
@@ -1191,7 +1192,10 @@ function SessionPage() {
   const [calculator, setCalculator] = useState(false);
   const [photoApplyPending, setPhotoApplyPending] = useState(false);
   const [photoDraftDirty, setPhotoDraftDirty] = useState(false);
-  useYardDraftProtection(photoDraftDirty);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [captureDirty, setCaptureDirty] = useState(false);
+  const [photoReviewTarget, setPhotoReviewTarget] = useState<Pick<CountPhotoSet, 'id' | 'locationId'> | null>(null);
+  useYardDraftProtection(photoDraftDirty || captureDirty || photoApplyPending);
   const [showStats, setShowStats] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -1267,6 +1271,8 @@ function SessionPage() {
       : primaryLocation?.id ?? locations[0]?.id ?? null
     : selectedLocationId;
   const activeLocation = countingLocations.find(location => location.id === activeLocationId) ?? countingLocations[0];
+  const photoLocationId = photoReviewTarget ? photoReviewTarget.locationId : activeLocation?.id ?? null;
+  const photoLocation = countingLocations.find(location => location.id === photoLocationId);
   const lineKey = countLocationItemKey;
   const lineByLocationAndItem = useMemo(() => new Map(lines.map(line => [lineKey(line.locationId, line.itemId), line])), [lines]);
   const sessionProgress = useMemo(
@@ -1372,10 +1378,12 @@ function SessionPage() {
     if (photoApplyPending || (photoDraftDirty && !window.confirm('Discard unsaved photo edits and move to another area?'))) return;
     if (!detail.data || detail.data.status !== 'in_progress') {
       setSelectedLocationId(location.id);
+      setPhotoReviewTarget(null);
       return;
     }
     if (!canMoveToCountLocation(countingLocations, activeLocationId, location.id, countMode)) return;
     setSelectedLocationId(location.id);
+    setPhotoReviewTarget(null);
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: detail.data.status, currentLocationId: location.id } }, {
       onSuccess: async () => {
         await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() })]);
@@ -1394,6 +1402,7 @@ function SessionPage() {
       throw new Error('Scanned shelf could not be loaded in the active Yard');
     }
     setSelectedLocationId(location.id);
+    setPhotoReviewTarget(null);
     setSelectedItemId(itemId);
     setItemSearch('');
     setPickerOpen(false);
@@ -1410,7 +1419,7 @@ function SessionPage() {
   };
   const finish = () => {
     if (!detail.data) return;
-    if (hasUnsavedCountDrafts(id) || photoDraftDirty || photoApplyPending) {
+    if (hasUnsavedCountDrafts(id) || photoDraftDirty || captureDirty || photoApplyPending) {
       setError('Save or remove unsaved item and photo changes before completing this count.');
       return;
     }
@@ -1505,8 +1514,31 @@ function SessionPage() {
     }));
     return [...rows, ['COMBINED SESSION TOTAL', '', '', '', '', '', '', '', '', '', '', '', `${fmt(totalPieces)} pieces`, `${fmt(totalFeet)} ft`]];
   }, [items, lineByLocationAndItem, countingLocations, totalFeet, totalPieces]);
+  const openSavedPhotoSet = (set: Pick<CountPhotoSet, 'id' | 'locationId'>) => {
+    if (photoApplyPending || (photoDraftDirty && !window.confirm('Discard unsaved photo review edits and open this saved set?'))) return;
+    if (!captureDirty) setCaptureOpen(false);
+    setPhotoReviewTarget(set);
+    window.requestAnimationFrame(() => {
+      const review = document.getElementById('session-photo-review');
+      review?.focus({ preventScroll: true });
+      review?.scrollIntoView({ block: 'start' });
+    });
+  };
   const pageTitle = accessLost ? 'Count Unavailable' : detail.data ? capitalizeSessionHeading(detail.data.title) : 'Loading Session';
-  return <Shell eyebrow="Count session" title={pageTitle} headerControls={<div className="flex shrink-0 items-center gap-1" aria-label="Session controls">
+  return <Shell eyebrow="Count session" title={pageTitle}
+    actions={!accessLost && detail.data && <>
+      <Button type="button" variant="outline" onClick={() => {
+        const review = document.getElementById('session-photo-review');
+        review?.focus({ preventScroll: true });
+        review?.scrollIntoView({ block: 'start' });
+      }} disabled={!itemsQuery.data} data-testid="button-jump-photo-review">Review photos</Button>
+      {detail.data.status === 'in_progress' && <Button type="button" variant="outline" aria-expanded={captureOpen} aria-controls={captureOpen ? 'session-photo-capture' : undefined}
+      onClick={() => {
+        if (captureOpen) document.getElementById('session-photo-capture')?.scrollIntoView({ block: 'start' });
+        else setCaptureOpen(true);
+      }} data-testid="button-open-photo-capture"><Camera size={16}/>Capture photos</Button>}
+    </>}
+    headerControls={<div className="flex shrink-0 items-center gap-1" aria-label="Session controls">
     <Link href="/sessions" aria-label="All sessions" title="All sessions" className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[#4e5d55] hover:bg-[#e8e7de] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]" data-testid="link-back-sessions"><ArrowLeft size={18}/></Link>
     <button type="button" onClick={() => setCalculator(!calculator)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[#d8d5ca] hover:bg-[#f0efe8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#315e45]" aria-label="Calculator" title="Calculator" aria-expanded={calculator} aria-controls="session-calculator" data-testid="button-toggle-calculator"><Calculator size={17}/></button>
   </div>} headerMeta={!accessLost && detail.data && <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="session-header-metadata">
@@ -1514,7 +1546,11 @@ function SessionPage() {
     <span className="text-[11px] text-[#778078]" data-testid="session-header-count-started">Count Started: {dateLabel(detail.data.countDate)}</span>
     <span className="mono text-[11px] text-[#778078]" data-testid="session-header-last-saved">Last Saved: {dateLabel(detail.data.updatedAt)}</span>
   </div>}>
-    {accessLost ? <p role="alert" data-testid="session-access-lost">This count is no longer available in this Yard. No unsaved changes were sent.</p> : detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : !detail.data ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : <>
+    {captureOpen && detail.data && <div id="session-photo-capture" className="scroll-mt-36"><CountPhotoCapture
+      sessionId={id} title={detail.data.title} locations={countingLocations} initialLocationId={activeLocation?.id ?? null}
+      readOnly={detail.data.status === 'completed'} accessLost={accessLost} onReloadAccess={() => void detail.refetch()}
+      onDirtyChange={setCaptureDirty} onClose={() => setCaptureOpen(false)} onReview={openSavedPhotoSet}/></div>}
+    {accessLost ? <div role="alert" data-testid="session-access-lost"><p>This count is no longer available in this Yard.</p>{!captureOpen && <Button type="button" variant="outline" onClick={() => void detail.refetch()} data-testid="button-reload-session-access">Check access</Button>}</div> : detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : !detail.data ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : <>
       {detail.isError && <p role="status">Could not refresh saved counts. Your draft is still here. Reconnect to see the latest values.</p>}
       {detail.data.status === 'completed' && <p role="status" className="mb-4 text-sm font-semibold">This count is complete and read-only. Any unsaved inputs will not be included in the totals.</p>}
       {itemsQuery.isError ? <ErrorState message="Catalog items could not be loaded for counting." retry={() => itemsQuery.refetch()}/> : itemsQuery.isLoading ? <p role="status" className="mb-5 rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">Loading catalog items…</p> : items.length === 0 ? detail.data.status === 'completed' ? <p className="mb-5 rounded-xl border border-dashed border-[#d7d3c8] px-5 py-6 text-sm text-[#69736d]">This count has no items. Reopen it to choose an item and count.</p> : <EmptyCountSession onCountFirstItem={openSuppliedPicker}/> : <div className="relative mb-5">
@@ -1565,20 +1601,26 @@ function SessionPage() {
       </>}
       {scanOpen && detail.data.status === 'in_progress' && <Modal title="Scan SKU, then shelf" close={() => setScanOpen(false)}><BarcodeScanner key={id} sessionId={id} items={items} hasUnsavedDrafts={() => hasUnsavedCountDrafts(id)} onSelected={applyScanSelection} onClose={() => setScanOpen(false)}/></Modal>}
       <SessionYardMap key={`${getSelectedYard() ?? 'private'}:${id}`} yard={getSelectedYard()} sessionId={id} title={detail.data.title} readOnly={detail.data.status === 'completed'} items={items} locations={locations} activeLocationId={activeLocation?.id ?? null} activeItemId={selectedItemId}/>
-      {itemsQuery.data && <PhotoPileCounter
-        key={`${id}:${activeLocation?.id ?? 'legacy'}`}
+    </>}
+      {detail.data && itemsQuery.data && <div id="session-photo-review" tabIndex={-1} className="scroll-mt-36"><PhotoPileCounter
+        key={`${id}:${photoLocationId ?? 'legacy'}:${photoReviewTarget?.id ?? ''}`}
         sessionId={id}
-        locationId={activeLocation?.id ?? null}
-        locationName={activeLocation?.name ?? 'Primary location'}
+        locationId={photoLocationId}
+        locationName={photoLocation?.name ?? (photoLocationId ? 'Unavailable location' : 'Primary location')}
+        locations={countingLocations}
+        initialSetId={photoReviewTarget?.id}
+        onOpenSet={openSavedPhotoSet}
         items={items}
         readOnly={detail.data.status === 'completed'}
+        accessLost={accessLost || deniedCountAccess(itemsQuery.error)}
         imageUrl={imageUrl}
         onBeforeApply={() => !hasUnsavedCountDrafts(id)}
         onApplyPendingChange={setPhotoApplyPending}
         savedLines={lines}
-        locationKind={activeLocation?.kind ?? 'primary'}
+        locationKind={photoLocation?.kind ?? 'primary'}
         onDirtyChange={setPhotoDraftDirty}
-      />}
+      /></div>}
+    {!accessLost && detail.data && !itemsQuery.isLoading && <>
       {suppliedPickerOpen && <Modal title={items.length ? 'Add supplied items' : 'Choose supplied items to count'} close={() => { if (!createItem.isPending && !isAddingSuppliedBatch) { setSuppliedPickerOpen(false); setSuppliedSearch(''); } }} wide>
         <p className="mb-4 text-sm leading-6 text-[#69736d]">Select one or more supplied items, then use the separate add action. You can also add a single item from its row.</p>
         <div className="mb-4">

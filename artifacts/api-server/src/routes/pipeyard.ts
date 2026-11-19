@@ -2673,6 +2673,11 @@ router.post(
     const scope = await requireRecordScope(req, res, session.userId, session.workspaceId);
     if (!scope || !matchesSelectedYard(req, res, session.workspaceId)) return;
     const input = parsed.data;
+    const captureId = req.get("idempotency-key");
+    if (captureId !== undefined && !UUID_PATTERN.test(captureId)) {
+      res.status(400).json({ error: "Invalid photo capture reservation" });
+      return;
+    }
     if (input.photos.length > 0 || input.pins.length > 0) {
       res.status(400).json({ error: "Create the empty photo set first, then add protected photos and pins." });
       return;
@@ -2700,6 +2705,7 @@ router.post(
         const [photoSet] = await tx
           .insert(countPhotoSetsTable)
           .values({
+            ...(captureId ? { id: captureId } : {}),
             sessionId: session.id,
             locationId: input.locationId,
             title: input.title.trim(),
@@ -2708,7 +2714,19 @@ router.post(
             pins: [],
             appliedTotals: [],
           })
+          .onConflictDoNothing({ target: countPhotoSetsTable.id })
           .returning({ ...getTableColumns(countPhotoSetsTable), revision: countRevision(countPhotoSetsTable) });
+        if (!photoSet && captureId) {
+          const [existing] = await tx
+            .select({ ...getTableColumns(countPhotoSetsTable), revision: countRevision(countPhotoSetsTable) })
+            .from(countPhotoSetsTable)
+            .where(and(eq(countPhotoSetsTable.id, captureId), eq(countPhotoSetsTable.sessionId, session.id)))
+            .limit(1);
+          if (existing?.locationId === input.locationId && existing.title === input.title.trim() &&
+              existing.compositionMode === input.compositionMode && !existing.photos.length && !existing.pins.length &&
+              !existing.appliedTotals.length) return { photoSet: existing };
+        }
+        if (!photoSet) return { error: "reservation_conflict" as const };
         return { photoSet };
       },
     );
@@ -2718,7 +2736,9 @@ router.post(
     }
     if (res.headersSent) return;
     if ("error" in result.value) {
-      res.status(404).json({ error: "Session location not found" });
+      if (result.value.error === "reservation_conflict") {
+        res.status(409).json({ code: "count_conflict", error: "Photo capture reservation does not match" });
+      } else res.status(404).json({ error: "Session location not found" });
       return;
     }
     res.status(201).json(CreateCountPhotoSetResponse.parse(result.value.photoSet));

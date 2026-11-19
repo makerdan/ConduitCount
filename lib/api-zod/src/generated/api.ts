@@ -1394,7 +1394,8 @@ export const CreateCountPhotoSetParams = zod.object({
 })
 
 export const CreateCountPhotoSetHeader = zod.object({
-  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.'),
+  "Idempotency-Key": zod.string().uuid().optional().describe('Client-generated UUID for retrying the same capture reservation in the same session and location.')
 })
 
 export const createCountPhotoSetBodyTitleMax = 120;

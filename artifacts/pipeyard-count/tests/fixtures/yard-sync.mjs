@@ -26,6 +26,8 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
   let uploadedPhotoCount = 0;
   let personalSettings = { defaultCountMethod: null };
   let shouldFailNextPersonalSettingsSave = false;
+  let shouldLoseNextPhotoSaveResponse = false;
+  const loseNextPhotoSaveResponse = () => { shouldLoseNextPhotoSaveResponse = true; };
   const failNextPersonalSettingsSave = () => { shouldFailNextPersonalSettingsSave = true; };
   const item = { id: itemId, vendor: 'Fixture vendor', sku: 'SYNC-1', description: 'Conduit',
     expandedDescription: null, idNotes: null, images: [], unitLength: 20, liftSizes: [50] };
@@ -101,8 +103,11 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
             totalPieces: entry.data.primarySingles, totalLinearFeet: entry.data.primarySingles * 20 };
           session.lines = [...session.lines.filter(line => line !== saved), json];
         } else if (method === 'POST' && pathname === `/api/yard/sessions/${session.id}/photo-sets`) {
+          const captureId = request.headers()['idempotency-key'];
+          const existing = captureId && photoSets.find(set => set.id === captureId);
+          if (existing) return route.fulfill({ status: 201, json: existing });
           json = {
-            id: `photo-set-${photoSets.length + 1}`,
+            id: captureId ?? `photo-set-${photoSets.length + 1}`,
             sessionId: session.id,
             ...entry.data,
             revision: String(++revision),
@@ -117,6 +122,10 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
           const photoSet = photoSets.find(set => set.id === id);
           if (!photoSet) return route.fulfill({ status: 404, json: { error: 'Photo set not found' } });
           Object.assign(photoSet, entry.data, { updatedAt: '2026-10-27T00:01:00.000Z', revision: String(++revision) });
+          if (shouldLoseNextPhotoSaveResponse) {
+            shouldLoseNextPhotoSaveResponse = false;
+            return route.abort('connectionreset');
+          }
           json = photoSet;
         } else if (method === 'POST' && pathname.startsWith('/api/yard/photo-sets/') && pathname.endsWith('/apply')) {
           const id = pathname.split('/').at(-2);
@@ -215,7 +224,7 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
       await page.getByTestId('button-yard-menu').click();
       await page.getByTestId(`yard-choice-${id ?? 'personal'}`).click();
     };
-    await run({ first, second, origin, select, requests, errors, context, newDevice, failNextPersonalSettingsSave,
+    await run({ first, second, origin, select, requests, errors, context, newDevice, failNextPersonalSettingsSave, loseNextPhotoSaveResponse,
       photoSets, configureSession: patch => Object.assign(session, patch) });
   } catch (error) {
     console.error('Yard synchronization fixture failure:', error, 'Browser errors:', errors);

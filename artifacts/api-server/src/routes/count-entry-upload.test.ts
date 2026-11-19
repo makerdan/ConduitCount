@@ -51,8 +51,9 @@ test("report image reads require a current saved attachment and current Yard mem
     await once(server, "listening");
     const address = server.address();
     assert.ok(address && typeof address !== "string");
-    const read = async (path: string, reportSessionId = session, user = member, workspace = yard) => {
-      const res = await fetch(`http://127.0.0.1:${address.port}/api/storage${path}?reportSessionId=${reportSessionId}`, {
+    const read = async (path: string, reportSessionId: string = session, user = member, workspace = yard) => {
+      const query = reportSessionId ? `?reportSessionId=${reportSessionId}` : "";
+      const res = await fetch(`http://127.0.0.1:${address.port}/api/storage${path}${query}`, {
         signal: AbortSignal.timeout(5000), headers: { "x-test-actor": user, "x-workspace-id": workspace },
       });
       await res.arrayBuffer();
@@ -78,6 +79,10 @@ test("report image reads require a current saved attachment and current Yard mem
       assert.equal(response.status, 200);
       assert.equal(response.headers.get("cache-control"), "private, no-store");
     }
+    const reviewPhoto = await read(setPhoto, "");
+    assert.equal(reviewPhoto.status, 200);
+    assert.equal(reviewPhoto.headers.get("cache-control"), "private, no-store", "review cannot reuse a cached protected image after access changes");
+    assert.equal((await read(setPhoto, "", member, anotherYard)).status, 404);
     assert.equal((await read(unsaved)).status, 404);
     assert.equal((await read(wrongSet)).status, 404);
     assert.equal((await read(wrongSet, anotherSession)).status, 404);
@@ -88,7 +93,8 @@ test("report image reads require a current saved attachment and current Yard mem
     assert.equal((await read(entry)).status, 404);
     await pool.query("DELETE FROM yard_workspace_members WHERE workspace_id = $1 AND user_id = $2", [yard, member]);
     assert.equal((await read(setPhoto)).status, 404);
-    assert.deepEqual(served, [entry, area, setPhoto], "denied requests never reach object storage");
+    assert.equal((await read(setPhoto, "")).status, 404);
+    assert.deepEqual(served, [entry, area, setPhoto, setPhoto], "denied requests never reach object storage");
   } finally {
     try {
       await pool.query("DELETE FROM yard_workspaces WHERE id IN ($1,$2)", [yard, anotherYard]);

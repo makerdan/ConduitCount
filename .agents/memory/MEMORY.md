@@ -22,3 +22,4 @@
 - [Vite browser fixture HTML](vite-browser-fixture-html.md) — explicit head/body prevent preview banner injection from breaking inline scripts.
 - [App Storage listing projections](app-storage-listing-projections.md) — GCS SDK field projections return raw metadata instead of deletable file handles.
 - [Shared count review boundaries](shared-count-review-boundaries.md) — pin reviews bind both the set and destination lines; live Yard reads must not alter account/history semantics.
+- [Photo capture handoff](photo-capture-handoff.md) — upload success alone does not make a photo set ready for a teammate.

@@ -795,6 +795,11 @@ paths:
       operationId: createCountPhotoSet
       tags: [pipeyard]
       summary: Create a session- and location-scoped photo set
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Client-generated UUID for retrying the same capture reservation in the same session and location.
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:
@@ -802,14 +807,14 @@ paths:
             schema: { $ref: "#/components/schemas/CountPhotoSetInput" }
       responses:
         "201":
-          description: Created photo set
+          description: Created photo set or the existing set for this capture reservation
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CountPhotoSet" }
         "404":
           description: Session or location not found
         "409":
-          description: Completed count sessions are read-only
+          description: The session is read-only or the capture reservation does not match
   /yard/photo-sets/{photoSetId}:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"

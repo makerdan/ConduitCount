@@ -11,6 +11,7 @@ import {
   useRequestImageUploadUrl,
   useUpdateCountPhotoSet,
   type CatalogItem,
+  type CountLocation,
   type CountPhotoPin,
   type CountPhotoPlacement,
   type CountLine,
@@ -19,6 +20,8 @@ import {
   type CountPhotoSetInput,
 } from "@workspace/api-client-react";
 import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevision, revisionOf, sessionPhotoKey, sessionYardHeaders, sharedRefresh } from '@/lib/shared-count';
+import { maxSetPhotos, photoContentType, putPhoto } from '@/lib/physical-photo-upload';
+import { CountPhotoDetail } from '@/components/CountPhotoDetail';
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -45,8 +48,12 @@ export type PhotoPileCounterProps = {
   sessionId: string;
   locationId: string | null;
   locationName: string;
+  locations: CountLocation[];
+  initialSetId?: string;
+  onOpenSet: (set: CountPhotoSet) => void;
   items: CatalogItem[];
   readOnly: boolean;
+  accessLost: boolean;
   imageUrl: (path: string) => string;
   onBeforeApply?: () => boolean;
   onApplyPendingChange?: (pending: boolean) => void;
@@ -59,8 +66,6 @@ type Composition = "horizontal" | "vertical" | "manual";
 type UploadStatus = { state: "uploading" | "failed"; progress: number; message?: string; file: File };
 type Draft = { title: string; compositionMode: Composition; photos: CountPhotoPlacement[]; pins: CountPhotoPin[] };
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const rounded = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const placementDefaults = (position: number, mode: Composition, count: number): Pick<CountPhotoPlacement, "x" | "y" | "width" | "height"> => {
@@ -68,23 +73,6 @@ const placementDefaults = (position: number, mode: Composition, count: number): 
   if (mode === "vertical") return { x: 0, y: position * 100 / count, width: 100, height: 100 / count };
   return { x: 4 + (position % 4) * 4, y: 4 + (position % 4) * 4, width: 62, height: 62 };
 };
-
-function putFile(uploadURL: string, file: File, onProgress: (value: number) => void) {
-  return new Promise<void>((resolve, reject) => {
-    const request = new XMLHttpRequest();
-    request.open("PUT", uploadURL);
-    request.setRequestHeader("Content-Type", file.type);
-    request.timeout = 120000;
-    request.upload.onprogress = event => {
-      if (event.lengthComputable && event.total > 0) onProgress(Math.floor(event.loaded * 100 / event.total));
-    };
-    request.onload = () => request.status >= 200 && request.status < 300 ? resolve() : reject(new Error(`Upload failed (${request.status})`));
-    request.onerror = () => reject(new Error("Network error during upload"));
-    request.ontimeout = () => reject(new Error("Upload timed out"));
-    request.onabort = () => reject(new Error("Upload was interrupted"));
-    request.send(file);
-  });
-}
 
 function pinTotals(pins: CountPhotoPin[]) {
   return pins.reduce<Record<string, number>>((totals, pin) => {
@@ -101,8 +89,12 @@ export function PhotoPileCounter({
   sessionId,
   locationId,
   locationName,
+  locations,
+  initialSetId,
+  onOpenSet,
   items,
   readOnly,
+  accessLost,
   imageUrl,
   onBeforeApply,
   onApplyPendingChange,
@@ -114,7 +106,7 @@ export function PhotoPileCounter({
   const listKey = sessionPhotoKey(sessionId);
   const yardHeaders = sessionYardHeaders();
   const setsQuery = useListCountPhotoSets(sessionId, { query: {
-    ...sharedRefresh(!!yardHeaders['x-workspace-id']), queryKey: listKey,
+    ...sharedRefresh(!!yardHeaders['x-workspace-id']), queryKey: listKey, enabled: !accessLost,
     queryFn: ({ signal }) => listCountPhotoSets(sessionId, { headers: yardHeaders, signal: countRefreshSignal(signal), cache: 'no-store' }),
   } });
   const [baseline, setBaseline] = useState('absent');
@@ -127,15 +119,17 @@ export function PhotoPileCounter({
   const updateSet = useUpdateCountPhotoSet({ request, mutation });
   const deleteSet = useDeleteCountPhotoSet({ request, mutation });
   const applySet = useApplyCountPhotoSet({ request, mutation });
-  const requestUpload = useRequestImageUploadUrl();
+  const requestUpload = useRequestImageUploadUrl({ request: { headers: yardHeaders }, mutation });
   const locationSets = useMemo(
     () => (setsQuery.data ?? []).filter(set => set.locationId === locationId),
     [setsQuery.data, locationId],
   );
-  const [activeId, setActiveId] = useState("");
+  const [activeId, setActiveId] = useState(initialSetId ?? "");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
-  const activeSet = locationSets.find(set => set.id === activeId) ?? ((dirty || blockedByConflict) && activeId ? undefined : locationSets[0]);
+  const selectedSet = locationSets.find(set => set.id === activeId);
+  const missingRequestedSet = !!initialSetId && activeId === initialSetId && !selectedSet;
+  const activeSet = selectedSet ?? ((dirty || blockedByConflict || missingRequestedSet) && activeId ? undefined : locationSets[0]);
   const remoteRevision = revisionOf(activeSet);
   const photoConflict = blockedByConflict || (dirty && baseline !== remoteRevision);
 
@@ -148,9 +142,22 @@ export function PhotoPileCounter({
   const [placingPin, setPlacingPin] = useState(false);
   const [selectedPin, setSelectedPin] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(true);
+  const [detailIndex, setDetailIndex] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const initializedId = useRef("");
+  const uploadTarget = useRef(new AbortController());
+  const uploadKeys = useRef(new Set<string>());
+  const stopDraftUploads = () => {
+    uploadTarget.current.abort();
+    uploadTarget.current = new AbortController();
+    uploadKeys.current.clear();
+  };
+  useEffect(() => () => {
+    uploadTarget.current.abort();
+    uploadTarget.current = new AbortController();
+    uploadKeys.current.clear();
+  }, []);
   const draftRevision = useRef(0);
   const pinDrag = useRef<{ id: string; pointerId: number } | null>(null);
   const photoDrag = useRef<{ position: number; pointerId: number; startX: number; startY: number; x: number; y: number } | null>(null);
@@ -165,7 +172,7 @@ export function PhotoPileCounter({
     setBaseline(remoteRevision);
     setReviewed(null);
     if (!activeSet) {
-      setActiveId("");
+      if (!missingRequestedSet) setActiveId("");
       setDraft(null);
       setDirty(false);
       setSelectedPin(null);
@@ -182,7 +189,7 @@ export function PhotoPileCounter({
     setSelectedPin(null);
     setPlacingPin(false);
     setStatus(null);
-  }, [activeSet, activeId, baseline, blockedByConflict, dirty, remoteRevision]);
+  }, [activeSet, activeId, baseline, blockedByConflict, dirty, missingRequestedSet, remoteRevision]);
 
   const changed = (patch: Partial<Draft>) => {
     if (!draft || readOnly) return;
@@ -194,9 +201,12 @@ export function PhotoPileCounter({
   };
 
   const switchSet = (id: string) => {
-    if (applySet.isPending) return;
+    if (applySet.isPending || creating || deleteSet.isPending) return;
     if (id === activeSet?.id) return;
     if (dirty && !window.confirm("Discard unsaved photo-set edits and switch sets?")) return;
+    stopDraftUploads();
+    setUploadStates({});
+    setDetailIndex(null);
     setBlockedByConflict(false);
     setDirty(false);
     setActiveId(id);
@@ -218,6 +228,8 @@ export function PhotoPileCounter({
     const input: CountPhotoSetInput = { locationId, title, compositionMode: "horizontal", photos: [], pins: [] };
     createSet.mutate({ sessionId, data: input }, {
       onSuccess: saved => {
+        stopDraftUploads();
+        setUploadStates({});
         queryClient.setQueryData<CountPhotoSet[]>(listKey, current => [...(current ?? []).filter(set => set.id !== saved.id), saved]);
         void queryClient.invalidateQueries({ queryKey: listKey });
         setBlockedByConflict(false);
@@ -299,11 +311,15 @@ export function PhotoPileCounter({
     deleteSet.mutate({ photoSetId: activeSet.id }, {
       onSuccess: async () => {
         await queryClient.cancelQueries({ queryKey: listKey, exact: true });
-        setDirty(false);
-        setBlockedByConflict(false);
         queryClient.setQueryData<CountPhotoSet[]>(listKey, current => (current ?? []).filter(set => set.id !== activeSet.id));
-        setActiveId("");
-        setStatus({ kind: "success", message: "Photo set deleted." });
+        if (initializedId.current === activeSet.id) {
+          stopDraftUploads();
+          setUploadStates({});
+          setDirty(false);
+          setBlockedByConflict(false);
+          setActiveId("");
+          setStatus({ kind: "success", message: "Photo set deleted." });
+        }
         void queryClient.invalidateQueries({ queryKey: listKey });
       },
       onError: error => {
@@ -313,23 +329,28 @@ export function PhotoPileCounter({
     });
   };
 
-  const uploadOne = async (file: File, key: string) => {
-    if (!activeSet) return;
+  const uploadOne = async (file: File, key: string, signal = uploadTarget.current.signal) => {
+    const stillCurrent = () => !signal.aborted && uploadKeys.current.has(key);
+    const contentType = photoContentType(file);
+    if (!activeSet || !contentType || !stillCurrent()) return;
     setUploadStates(current => ({ ...current, [key]: { state: "uploading", progress: 0, file } }));
     try {
       const result = await requestUpload.mutateAsync({
           data: {
             name: file.name,
             size: file.size,
-            contentType: file.type as "image/jpeg" | "image/png" | "image/webp",
+            contentType,
             sessionId,
             locationId,
             photoSetId: activeSet.id,
           },
       });
-      await putFile(result.uploadURL, file, progress => {
+      if (!stillCurrent()) return;
+      await putPhoto(result.uploadURL, file, progress => {
         setUploadStates(current => current[key] ? { ...current, [key]: { ...current[key], progress } } : current);
-      });
+      }, signal);
+      if (!stillCurrent()) return;
+      uploadKeys.current.delete(key);
       draftRevision.current += 1;
       setDraft(current => {
         if (!current) return current;
@@ -345,6 +366,7 @@ export function PhotoPileCounter({
       setDirty(true);
       setStatus({ kind: "info", message: "Upload complete. Save the set to preserve this photo." });
     } catch {
+      if (!stillCurrent()) return;
       setUploadStates(current => ({ ...current, [key]: { state: "failed", progress: 0, file, message: "Upload failed. Retry or remove this photo." } }));
       setStatus({ kind: "error", message: `${file.name} did not upload. Retry or remove it.` });
     }
@@ -355,15 +377,16 @@ export function PhotoPileCounter({
     const nextPhotos = [...draft.photos];
     const nextUploads: Array<{ file: File; key: string }> = [];
     for (const file of Array.from(files)) {
-      if (!ACCEPTED_TYPES.includes(file.type) || file.size > MAX_FILE_SIZE || file.size < 1) {
+      if (!photoContentType(file)) {
         setStatus({ kind: "error", message: `${file.name}: choose JPG, PNG, or WEBP up to 10 MB.` });
         continue;
       }
-      if (nextPhotos.length >= 12) {
+      if (nextPhotos.length >= maxSetPhotos) {
         setStatus({ kind: "error", message: "A photo set can contain up to 12 photos." });
         break;
       }
       const key = `pending:${crypto.randomUUID()}`;
+      uploadKeys.current.add(key);
       const defaults = placementDefaults(nextPhotos.length, draft.compositionMode, nextPhotos.length + 1);
       nextPhotos.push({ objectPath: key, position: nextPhotos.length, ...defaults });
       nextUploads.push({ file, key });
@@ -376,8 +399,9 @@ export function PhotoPileCounter({
           ...(draft.compositionMode === "manual" ? {} : placementDefaults(index, draft.compositionMode, nextPhotos.length)),
         })),
       });
+      const signal = uploadTarget.current.signal;
       void (async () => {
-        for (const { file, key } of nextUploads) await uploadOne(file, key);
+        for (const { file, key } of nextUploads) await uploadOne(file, key, signal);
       })();
     }
     if (fileInput.current) fileInput.current.value = "";
@@ -386,6 +410,7 @@ export function PhotoPileCounter({
   const removePhoto = (objectPath: string) => {
     if (!draft || readOnly) return;
     if (objectPath.startsWith("pending:")) {
+      uploadKeys.current.delete(objectPath);
       setUploadStates(current => {
         const next = { ...current };
         delete next[objectPath];
@@ -476,7 +501,7 @@ export function PhotoPileCounter({
       setStatus({ kind: "error", message: "Save or remove unsaved count-entry edits before applying photo totals." });
       return;
     }
-    if (yardHeaders['x-workspace-id'] && reviewed !== applySignature) return;
+    if (reviewed !== applySignature) return;
     const data: CountPhotoReview = { lines: reviewedRows.map(({ itemId, revision, unitLength }) => ({ itemId, revision, unitLength })) };
     setReviewed(null);
     onApplyPendingChange?.(true);
@@ -517,18 +542,20 @@ export function PhotoPileCounter({
     </section>;
   }
 
-  if (deniedCountAccess(setsQuery.error) || (setsQuery.isError && !setsQuery.data)) {
+  if (accessLost || deniedCountAccess(setsQuery.error) || (setsQuery.isError && !setsQuery.data)) {
     return <section className="rounded-xl border border-[#e6c9bf] bg-[#fbf3ef] p-5" data-testid="photo-pile-query-error">
       <div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 text-[#9a493b]" size={19} aria-hidden="true" /><div>
         <h2 className="brand font-bold text-[#753d32]">Photo sets are unavailable</h2>
-        <p className="mt-1 text-sm text-[#74564f]">Your saved count photos have not been changed. Try loading them again.</p>
-        <button type="button" onClick={() => void setsQuery.refetch()} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md bg-[#315e45] px-3 text-sm font-bold text-white hover:bg-[#264d38] focus-ring" data-testid="button-retry-photo-sets"><RotateCcw size={15} />Retry loading</button>
+        <p className="mt-1 text-sm text-[#74564f]">{dirty ? 'Your unsaved edits are still here. Access must be restored before you can view or save them.' : 'Your saved count photos have not been changed.'}</p>
+        {!accessLost && <button type="button" onClick={() => void setsQuery.refetch()} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md bg-[#315e45] px-3 text-sm font-bold text-white hover:bg-[#264d38] focus-ring" data-testid="button-retry-photo-sets"><RotateCcw size={15} />Retry loading</button>}
       </div></div>
     </section>;
   }
 
   const pendingCount = draft?.photos.filter(photo => photo.objectPath.startsWith("pending:")).length ?? 0;
   const visualPhotos = draft?.photos ?? [];
+  const detailPhotos = visualPhotos.filter(photo => !photo.objectPath.startsWith('pending:'));
+  const savedSets = (setsQuery.data ?? []).filter(set => set.photos.length > 0 || set.pins.length > 0);
   const boardStyle = draft?.compositionMode === "vertical" ? "min-h-[430px]" : "min-h-[320px]";
 
   return <section className="overflow-hidden rounded-xl border border-[#d8d5ca] bg-[#fbfaf6] shadow-[0_3px_14px_#23332c0a]" data-testid="photo-pile-counter" aria-label="Manual photo pile counting">
@@ -537,7 +564,7 @@ export function PhotoPileCounter({
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#315e45] text-[#f4c66c]"><ImagePlus size={19} aria-hidden="true" /></div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="brand text-lg font-bold text-[#263630]">Photo pile count</h2>
+            <h2 className="brand text-lg font-bold text-[#263630]">Review count photos</h2>
             <span className="rounded-full border border-[#d4d8cc] bg-[#e9f0e6] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#315e45]">Human-labeled</span>
           </div>
           <p className="mt-0.5 text-xs text-[#69736d]">Protected photos · {locationName} · no automatic image reading</p>
@@ -547,8 +574,8 @@ export function PhotoPileCounter({
         <label className="sr-only" htmlFor="photo-set-select">Select photo set</label>
         <div className="relative min-w-[190px] flex-1 sm:flex-none">
           <select id="photo-set-select" value={activeSet?.id ?? ""} onChange={event => switchSet(event.target.value)} className="form-field mt-0 min-h-10 appearance-none pr-8 text-sm font-semibold" aria-label="Select photo set" data-testid="select-photo-set">
-            {!locationSets.length && <option value="">No photo sets yet</option>}
-            {locationSets.map(set => <option value={set.id} key={set.id}>{set.title}</option>)}
+            {!activeSet && <option value="" disabled>{locationSets.length ? "Select an available set" : "No photo sets yet"}</option>}
+            {locationSets.map(set => <option value={set.id} key={set.id}>{set.title}{set.photos.length || set.pins.length ? "" : " (empty set)"}</option>)}
           </select>
           <ChevronDown size={15} className="pointer-events-none absolute right-3 top-3 text-[#69736d]" aria-hidden="true" />
         </div>
@@ -556,6 +583,28 @@ export function PhotoPileCounter({
         <button type="button" disabled={readOnly || creating || applySet.isPending} onClick={() => setShowNewSetForm(value => !value)} className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-[#cdd5c9] bg-white px-3 text-xs font-bold text-[#315e45] hover:bg-[#edf2e9] disabled:opacity-50 focus-ring" data-testid="button-new-photo-set"><Plus size={14} />New set</button>
       </div>
     </header>
+
+    {missingRequestedSet && !setsQuery.isFetching && <p role="status" className="border-b border-[#e5e2d8] px-4 py-3 text-sm text-[#74564f]" data-testid="text-requested-photo-set-missing">
+      That photo set is no longer available in this location. Choose another set to review.
+    </p>}
+    <div className="border-b border-[#e5e2d8] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold text-[#263630]">Saved sets in this session</h3>
+        <button type="button" disabled={setsQuery.isFetching} onClick={() => void setsQuery.refetch()} className="min-h-10 rounded-md border px-3 text-xs font-semibold text-[#315e45] disabled:opacity-50" data-testid="button-refresh-photo-review"><RotateCcw size={14} className="mr-1 inline"/>Refresh sets</button>
+      </div>
+      {!savedSets.length ? <p className="text-sm text-[#69736d]">No saved photos or pins to review yet.</p> :
+        <ul className="mt-2 grid max-h-52 gap-2 overflow-auto sm:grid-cols-2" aria-label="Saved photo sets" data-testid="list-saved-photo-sets">
+          {savedSets.map(set => <li key={set.id}>
+            <button type="button" disabled={applySet.isPending} aria-pressed={set.id === activeSet?.id} onClick={() => {
+              if (set.locationId === locationId) switchSet(set.id);
+              else onOpenSet(set);
+            }} className="w-full rounded-md border border-[#dedbd1] bg-white px-3 py-2 text-left text-sm aria-pressed:border-[#315e45] aria-pressed:bg-[#e9f0e6]" data-testid={`button-review-photo-set-${set.id}`}>
+              <span className="block break-words font-semibold">{set.title}</span>
+              <span className="block text-xs text-[#59655e]">{set.locationId ? locations.find(location => location.id === set.locationId)?.name ?? 'Unavailable location' : 'Primary location'} · {set.photos.length} {set.photos.length === 1 ? 'photo' : 'photos'} · {set.pins.length} {set.pins.length === 1 ? 'pin' : 'pins'}</span>
+            </button>
+          </li>)}
+        </ul>}
+    </div>
 
     {photoConflict && <div className="space-y-2 border-b bg-[#fbf6e9] p-4 text-sm" data-testid="photo-set-conflict">
       <p role="alert" className="font-bold">The saved photo set changed. Your unsaved edits are still shown below.</p>
@@ -602,6 +651,7 @@ export function PhotoPileCounter({
 
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#e3e0d6] bg-[#f7f6f0] px-3 py-2">
             <p className="text-xs text-[#59655e]"><strong className="text-[#315e45]">{draft.photos.length}</strong> / 12 photos <span className="mx-1.5 text-[#b7b5aa]">·</span> <strong className="text-[#315e45]">{draft.pins.length}</strong> pins <span className="mx-1.5 text-[#b7b5aa]">·</span> positions use the photo board’s 0–100% grid</p>
+            {!!detailPhotos.length && <button type="button" onClick={() => setDetailIndex(0)} className="inline-flex min-h-10 items-center rounded-md border border-[#cdd5c9] bg-white px-3 text-xs font-bold text-[#315e45]" data-testid="button-inspect-photo-details">Inspect photos</button>}
             <button type="button" onClick={() => fileInput.current?.click()} disabled={readOnly || !activeSet || draft.photos.length >= 12} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-[#cdd5c9] bg-white px-3 text-xs font-bold text-[#315e45] hover:bg-[#edf2e9] disabled:opacity-50 focus-ring" data-testid="button-add-photos"><Upload size={15} />Add photos</button>
             <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden disabled={readOnly} onChange={event => addFiles(event.currentTarget.files)} data-testid="input-photo-files" aria-label="Upload JPG, PNG, or WEBP photos" />
           </div>
@@ -671,11 +721,6 @@ export function PhotoPileCounter({
               </div>)}
             </div>}
 
-          {draft.compositionMode !== "manual" && !readOnly && <div className="absolute bottom-2 left-2 z-[80] flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { setPlacingPin(value => !value); setSelectedPin(null); }} aria-pressed={placingPin} className={`inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-bold shadow-sm focus-ring ${placingPin ? "bg-[#f4c66c] text-[#263630]" : "bg-[#24332d]/90 text-white hover:bg-[#315e45]"}`} data-testid="button-place-pin">{placingPin ? <X size={14} /> : <Plus size={14} />}{placingPin ? "Cancel placement" : "Place pin"}</button>
-            {placingPin && <span className="rounded bg-[#24332d]/90 px-2 py-2 text-[10px] font-semibold text-white" role="status">Tap or click the composed view to place a pin.</span>}
-          </div>}
-
           {draft.pins.map((pin, index) => <button key={pin.id} type="button" data-pin-marker="true" aria-label={`Pin ${index + 1}${pin.label ? `: ${pin.label}` : ""}, ${pin.quantity} pieces. Select to edit; use arrow keys to move.`} aria-pressed={selectedPin === pin.id} onClick={event => { event.stopPropagation(); setSelectedPin(pin.id); setPlacingPin(false); }} onPointerDown={event => {
               if (readOnly) return;
               event.stopPropagation();
@@ -712,7 +757,7 @@ export function PhotoPileCounter({
                 const retry = uploadStates[photo.objectPath];
                 if (retry) void uploadOne(retry.file, photo.objectPath);
               }} onRemove={() => removePhoto(photo.objectPath)} disabled={readOnly} />}
-              {!photo.objectPath.startsWith("pending:") && <><button type="button" disabled={readOnly || index === 0} onClick={() => reorderPhoto(index, -1)} aria-label={draft.compositionMode === "manual" ? `Move photo ${index + 1} behind` : `Move photo ${index + 1} earlier in order`} className="flex h-11 w-11 items-center justify-center rounded border border-[#dedbd1] text-[#59655e] hover:bg-[#f3f2eb] disabled:opacity-40 focus-ring" data-testid={`button-order-up-${index}`}>{draft.compositionMode === "vertical" ? <ArrowUp size={14} /> : <ArrowLeft size={14} />}</button><button type="button" disabled={readOnly || index === visualPhotos.length - 1} onClick={() => reorderPhoto(index, 1)} aria-label={draft.compositionMode === "manual" ? `Bring photo ${index + 1} forward` : `Move photo ${index + 1} later in order`} className="flex h-11 w-11 items-center justify-center rounded border border-[#dedbd1] text-[#59655e] hover:bg-[#f3f2eb] disabled:opacity-40 focus-ring" data-testid={`button-order-down-${index}`}>{draft.compositionMode === "vertical" ? <ArrowDown size={14} /> : <ArrowRight size={14} />}</button><button type="button" disabled={readOnly} onClick={() => removePhoto(photo.objectPath)} aria-label={`Remove photo ${index + 1}`} className="flex h-11 w-11 items-center justify-center rounded border border-[#e0c9c1] text-[#8c493d] hover:bg-[#f9ece7] disabled:opacity-40 focus-ring" data-testid={`button-remove-photo-order-${index}`}><Trash2 size={14} /></button></>}
+              {!photo.objectPath.startsWith("pending:") && <><button type="button" onClick={() => setDetailIndex(detailPhotos.indexOf(photo))} aria-label={`Inspect photo ${index + 1}`} className="min-h-11 rounded border border-[#dedbd1] px-2 text-xs font-semibold" data-testid={`button-inspect-photo-${index}`}>Inspect</button><button type="button" disabled={readOnly || index === 0} onClick={() => reorderPhoto(index, -1)} aria-label={draft.compositionMode === "manual" ? `Move photo ${index + 1} behind` : `Move photo ${index + 1} earlier in order`} className="flex h-11 w-11 items-center justify-center rounded border border-[#dedbd1] text-[#59655e] hover:bg-[#f3f2eb] disabled:opacity-40 focus-ring" data-testid={`button-order-up-${index}`}>{draft.compositionMode === "vertical" ? <ArrowUp size={14} /> : <ArrowLeft size={14} />}</button><button type="button" disabled={readOnly || index === visualPhotos.length - 1} onClick={() => reorderPhoto(index, 1)} aria-label={draft.compositionMode === "manual" ? `Bring photo ${index + 1} forward` : `Move photo ${index + 1} later in order`} className="flex h-11 w-11 items-center justify-center rounded border border-[#dedbd1] text-[#59655e] hover:bg-[#f3f2eb] disabled:opacity-40 focus-ring" data-testid={`button-order-down-${index}`}>{draft.compositionMode === "vertical" ? <ArrowDown size={14} /> : <ArrowRight size={14} />}</button><button type="button" disabled={readOnly} onClick={() => removePhoto(photo.objectPath)} aria-label={`Remove photo ${index + 1}`} className="flex h-11 w-11 items-center justify-center rounded border border-[#e0c9c1] text-[#8c493d] hover:bg-[#f9ece7] disabled:opacity-40 focus-ring" data-testid={`button-remove-photo-order-${index}`}><Trash2 size={14} /></button></>}
             </li>)}
           </ol>}
 
@@ -779,8 +824,8 @@ export function PhotoPileCounter({
             {savedTotals.size ? <ul className="mt-2 space-y-1.5">{Array.from(savedTotals, ([itemId, quantity]) => <li key={itemId} className="flex justify-between gap-2 text-[10px]"><span className="truncate text-[#69736d]">{describeItem(items.find(item => item.id === itemId))}</span><span className="mono font-bold text-[#455349]">{quantity.toLocaleString()} pcs</span></li>)}</ul> : <p className="mt-1 text-[10px] text-[#858d84]">Nothing applied from this set yet.</p>}
           </div>
           {!!reviewedRows.length && <div className="mt-3 rounded-md border bg-white p-3 text-xs" data-testid="photo-apply-inputs"><h4 className="font-bold">Saved counts → after apply</h4>{reviewedRows.map(row => <div key={row.itemId} className="mt-1">{describeItem(items.find(item => item.id === row.itemId))} · {row.unitLength} ft stock: {row.counts.filter(count => count.saved !== count.proposed || count.kind === destinationKind).map(count => `${count.kind === 'primarySingles' ? 'Singles' : count.kind === 'overstockSingles' ? 'Overstock' : 'Damaged'} ${count.saved} → ${count.proposed}`).join(' · ')}</div>)}</div>}
-          {!!yardHeaders['x-workspace-id'] && reviewed !== applySignature && !readOnly && <button type="button" disabled={dirty || photoConflict || applySet.isPending || incompletePins.length > 0 || (!draft?.pins.length && !hasAppliedCounts)} onClick={() => setReviewed(applySignature)} className="mt-3 min-h-10 rounded border px-3 text-xs font-bold disabled:opacity-50" data-testid="button-review-photo-apply">Confirm current counts for apply</button>}
-          <button type="button" onClick={applyReviewedTotals} disabled={readOnly || photoConflict || (!!yardHeaders['x-workspace-id'] && reviewed !== applySignature) || (!draft?.pins.length && !hasAppliedCounts) || incompletePins.length > 0 || dirty || hasPendingUploads || applySet.isPending} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#f0c464] px-3 text-sm font-bold text-[#263630] shadow-[0_2px_0_#c29338] hover:bg-[#f5d17d] disabled:cursor-not-allowed disabled:bg-[#e7e4d9] disabled:text-[#92978e] disabled:shadow-none focus-ring" data-testid="button-apply-pin-totals">
+          {reviewed !== applySignature && !readOnly && <button type="button" disabled={dirty || photoConflict || applySet.isPending || incompletePins.length > 0 || (!draft?.pins.length && !hasAppliedCounts)} onClick={() => setReviewed(applySignature)} className="mt-3 min-h-10 rounded border px-3 text-xs font-bold disabled:opacity-50" data-testid="button-review-photo-apply">Confirm current counts for apply</button>}
+          <button type="button" onClick={applyReviewedTotals} disabled={readOnly || photoConflict || reviewed !== applySignature || (!draft?.pins.length && !hasAppliedCounts) || incompletePins.length > 0 || dirty || hasPendingUploads || applySet.isPending} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#f0c464] px-3 text-sm font-bold text-[#263630] shadow-[0_2px_0_#c29338] hover:bg-[#f5d17d] disabled:cursor-not-allowed disabled:bg-[#e7e4d9] disabled:text-[#92978e] disabled:shadow-none focus-ring" data-testid="button-apply-pin-totals">
             {applySet.isPending ? <LoaderCircle size={16} className="animate-spin" /> : <Check size={16} />}
             {applySet.isPending ? "Applying reviewed totals…" : "Apply reviewed totals"}
           </button>
@@ -791,6 +836,7 @@ export function PhotoPileCounter({
       </aside>
     </div>
 
+    {detailIndex !== null && draft && <CountPhotoDetail photos={detailPhotos} initialIndex={detailIndex} title={draft.title} imageUrl={imageUrl} onClose={() => setDetailIndex(null)}/>}
     {activeSet && draft && <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5e2d8] bg-[#f5f4ed] px-4 py-3 text-[10px] text-[#69736d] sm:px-5">
       <span className="flex items-center gap-1.5" data-testid="status-photo-set-save">
         {dirty ? <><AlertTriangle size={13} className="text-[#a07125]" />Unsaved edits</> : <><CheckCircle2 size={13} className="text-[#47724d]" />Saved version · {new Date(activeSet.updatedAt).toLocaleString()}</>}

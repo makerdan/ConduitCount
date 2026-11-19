@@ -480,8 +480,8 @@ test("count saves and deletes serialize with completion on the real session row"
 
 test("manual photo sets respect session and location boundaries and apply only reviewed singles", { timeout: 90000 }, async (t) => {
   assert.ok(process.env.DATABASE_URL, "DATABASE_URL is required for photo-set route coverage");
-  const [{ default: express }, { default: router }, { default: storageRouter }, { pool }] = await Promise.all([
-    import("express"), import("./pipeyard"), import("./storage"), import("@workspace/db"),
+  const [{ default: express }, { default: router }, { default: storageRouter }, { pool }, { ObjectStorageService }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("./storage"), import("@workspace/db"), import("../lib/objectStorage"),
   ]);
   const ownerId = `photo-pile-${randomUUID()}`;
   const workspaceId = randomUUID();
@@ -513,7 +513,8 @@ test("manual photo sets respect session and location boundaries and apply only r
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     const port = address.port;
-    const request = async (path: string, method: string, body?: unknown, userId = ownerId, revision?: string) => {
+    const request = async (path: string, method: string, body?: unknown, userId = ownerId, revision?: string,
+      extraHeaders: Record<string, string> = {}) => {
       const response = await fetch(`http://127.0.0.1:${port}/api${path}`, {
         method,
         headers: {
@@ -521,6 +522,7 @@ test("manual photo sets respect session and location boundaries and apply only r
           "x-workspace-id": workspaceId,
           "x-test-user": userId,
           ...(revision ? { "if-match": JSON.stringify(revision) } : {}),
+          ...extraHeaders,
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(10000),
@@ -563,10 +565,23 @@ test("manual photo sets respect session and location boundaries and apply only r
       photos: [],
       pins: [],
     };
-    const created = await request(`/yard/sessions/${sessionId}/photo-sets`, "POST", setBody);
+    const sessionSets = `/yard/sessions/${sessionId}/photo-sets`;
+    const captureId = randomUUID();
+    const captureKey: Record<string, string> = { "idempotency-key": captureId, "x-count-scope": "selected" };
+    const reserve = (path = sessionSets, body = setBody, token = captureKey, actor = ownerId) =>
+      request(path, "POST", body, actor, undefined, token);
+    const [created, retried] = await Promise.all([reserve(), reserve()]);
     assert.equal(created.status, 201);
+    assert.equal(retried.status, 201);
+    assert.equal(created.body.id, captureId);
+    assert.equal(created.body.revision, retried.body.revision, "repeating a reservation creates no new revision or set");
     const photoSetId = created.body.id as string;
-    assert.equal((await request(`/yard/sessions/${sessionId}/photo-sets`, "GET")).status, 200);
+    const savedSets = await request(sessionSets, "GET");
+    assert.equal(savedSets.status, 200);
+    assert.deepEqual(savedSets.body.map((set: { id: string }) => set.id), [captureId]);
+    assert.equal((await reserve(sessionSets, { ...setBody, title: "Changed title" })).status, 409);
+    assert.equal((await reserve(sessionSets, setBody, { ...captureKey, "x-workspace-id": randomUUID() })).status, 404);
+    assert.equal((await reserve(sessionSets, setBody, captureKey, "not-a-member")).status, 404);
     assert.equal((await request(`/yard/sessions/${otherSessionId}/photo-sets`, "GET", undefined, "not-a-member")).status, 404);
     assert.equal(
       (await request(`/yard/sessions/${otherSessionId}/photo-sets`, "POST", { ...setBody, locationId })).status,
@@ -574,14 +589,37 @@ test("manual photo sets respect session and location boundaries and apply only r
       "a location from another session cannot be attached",
     );
     let photoRevision = created.body.revision as string;
+    const path = `/objects/uploads/capture-${randomUUID()}`;
+    await pool.query(
+      `INSERT INTO yard_image_uploads(workspace_id,user_id,session_id,location_id,photo_set_id,object_path,name,content_type,size)
+       VALUES ($1,$2,$3,$4,$5,$6,'capture.png','image/png',1200)`,
+      [workspaceId, ownerId, sessionId, locationId, photoSetId, path],
+    );
+    let verified = false;
+    t.mock.method(ObjectStorageService.prototype, "verifyUploadedImage", async (objectPath: string, size: number, type: string) => {
+      assert.deepEqual([objectPath, size, type], [path, 1200, "image/png"]);
+      return verified;
+    });
+    const photos = [{ objectPath: path, position: 0, x: 0, y: 0, width: 100, height: 100 }];
+    const savePhoto = () => request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, photos }, ownerId, photoRevision);
+    assert.equal((await savePhoto()).status, 400, "an upload reservation without verified image bytes remains unsaved");
+    assert.deepEqual((await request(sessionSets, "GET")).body[0].photos, []);
+    verified = true;
+    const savedCapture = await savePhoto();
+    assert.equal(savedCapture.status, 200);
+    photoRevision = savedCapture.body.revision;
+    assert.deepEqual((await request(sessionSets, "GET")).body[0].photos, photos);
     const update = async (quantity: number, pins = [{
       id: "manual-pin-1", x: 42.5, y: 63, label: "Upper row", quantity, itemId,
     }]) => {
-      const saved = await request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, pins }, ownerId, photoRevision);
+      const saved = await request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, photos, pins }, ownerId, photoRevision);
       if (saved.status === 200) photoRevision = saved.body.revision;
       return saved;
     };
     assert.equal((await update(7)).status, 200);
+    assert.equal((await reserve()).status, 409, "reservation replay cannot reset a set a teammate has edited");
+    assert.equal((await request(`/yard/sessions/${sessionId}`, "GET")).body.lines[0].overstockSingles, 5,
+      "saving mapped pins has not applied any inventory");
     const applyPath = `/yard/photo-sets/${photoSetId}/apply`;
     const apply = async () => {
       const latest = await request(`/yard/sessions/${sessionId}`, "GET");

@@ -254,6 +254,7 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
       objectPath: imageUploadsTable.objectPath,
       userId: imageUploadsTable.userId,
       workspaceId: imageUploadsTable.workspaceId,
+      photoSetId: imageUploadsTable.photoSetId,
     })
     .from(imageUploadsTable)
     .where(and(
@@ -290,8 +291,8 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
         res.status(404).json({ error: "Image not found" });
         return;
       }
-      response.headers.set("Cache-Control", "private, no-store");
     }
+    if (reportSessionId || upload.photoSetId) response.headers.set("Cache-Control", "private, no-store");
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
     if (response.body) {
