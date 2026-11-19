@@ -14,6 +14,7 @@
 - [Yard naming intent](yard-naming-intent.md) — Company Yard is a personal/private default label, not permission to share or move inventory.
 - [Yard selection cancellation](yard-selection-cancellation.md) — keeping unsaved work must not force another tab back to the old shared selection.
 - [Development schema drift](development-schema-drift.md) — a merged Drizzle schema push may not match the database used by API tests; verify the target and table before retrying.
+- [Scoped preview data edits](scoped-preview-data-edits.md) — confirm the linked host, live development data, and the user's selected Yard separately before one-time catalog writes.
 - [Reviewed script inventories](port-authority-reviewed-inventory.md) — compare every manifest before repairing a reviewed package-script map; one failing comparison can hide later omissions.
 - [Internal barcode boundaries](internal-barcode-boundaries.md) — labels identify Yard-local app records, not manufacturer products; copying history must not reuse shelf identities.
 - [Shared mutation callbacks](shared-mutation-upload-order.md) — shared per-call callbacks can leave uploads pending; use independently settling promises.
