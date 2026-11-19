@@ -55,6 +55,7 @@ import {
 import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessionProgress, getCountSessionProgress, hasUnsavedCountEntryDraft, searchCountCatalogItems, searchCountSessionProgress, validateCountEntryForm } from '@/lib/count-entry';
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
+import { PhotoReviewPage } from '@/pages/photo-review';
 import { CountPhotoCapture } from '@/components/CountPhotoCapture';
 import { SessionYardMap } from '@/components/session-yard-map';
 import { YardMapSettings } from '@/components/yard-map-settings';
@@ -162,6 +163,7 @@ function ClerkRoutes() {
         <Route path="/catalog" component={ProtectedCatalog}/>
         <Route path="/sessions" component={ProtectedSessions}/>
         <Route path="/sessions/:sessionId" component={ProtectedSession}/>
+        <Route path="/photo-review/:yard/:sessionId/:setId" component={ProtectedPhotoReview}/>
         <Route path="/help" component={ProtectedHelp}/>
         <Route path="/maps-terms" component={MapsTerms}/>
         <Route path="/maps-privacy" component={MapsPrivacy}/>
@@ -195,6 +197,22 @@ function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
 function ProtectedSession() {
   const [, params] = useRoute('/sessions/:sessionId');
   return <Protect><SessionPage key={`${getSelectedYard() ?? 'private'}:${params?.sessionId}`}/></Protect>;
+}
+function ProtectedPhotoReview({ params }: { params: { yard: string; sessionId: string; setId: string } }) {
+  const { isLoaded, isSignedIn, user } = useUser();
+  if (!isLoaded) return <LoadingScreen label="Opening photo review"/>;
+  if (!isSignedIn) {
+    const search = new URLSearchParams({ redirect_url: window.location.pathname });
+    return <main className="mx-auto max-w-lg p-6">
+      <h1 className="brand text-2xl font-bold">Private photo review</h1>
+      <p className="my-3">Sign in with an account that already has access to the Yard.</p>
+      <Link href={`/sign-in?${search}`} className="underline" data-testid="link-sign-in-photo-review">Sign in</Link>
+    </main>;
+  }
+  return <Shell eyebrow="Count photos" title="Private Photo Review">
+    <PhotoReviewPage key={JSON.stringify([user?.id, getSelectedYard(), params.yard, params.sessionId, params.setId])}
+      {...params} selectedYard={getSelectedYard()} imageUrl={imageUrl}/>
+  </Shell>;
 }
 function ProtectedAdmin() { return <Protect><AdminRouter/></Protect>; }
 function ProtectedAdminAnalytics() { return <Protect><AdminAnalyticsPage/></Protect>; }

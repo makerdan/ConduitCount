@@ -51,6 +51,99 @@ const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
 
+test("a copied private photo link opens only its exact saved set for a teammate in the correct Yard", { timeout: 120_000 }, async () => {
+  await yardSyncFixture(async ({ first, context, origin, newDevice, photoSets, configureSession, requests, errors }) => {
+    const linkedId = '2d757373-c4fc-4153-bfd3-993ea8d13f1c';
+    const distractorId = 'a4d001a5-0c25-40c5-94ce-29065df95b35';
+    const emptyId = '3eebc8b6-1aaf-4044-9fd1-6fa6762816ff';
+    const rackId = 'bfb3cf04-544b-4f97-bae4-a7fbcef99bb6';
+    const photoPath = '/objects/uploads/exact-review.png';
+    const sessionPath = `/api/yard/sessions/${syncSession}`;
+    const photoListPath = `${sessionPath}/photo-sets`;
+    configureSession({ locations: [
+      { id: 'primary', name: 'Primary location', kind: 'primary', position: 0 },
+      { id: rackId, name: 'West Rack 7', kind: 'area', position: 1 },
+    ] });
+    const set = (id, title, locationId, file, pins = []) => ({
+      id, sessionId: syncSession, title, locationId, pins, compositionMode: 'horizontal',
+      photos: file ? [{ objectPath: file, position: 0, x: 0, y: 0, width: 100, height: 100 }] : [],
+      appliedTotals: [], appliedCountKind: null, updatedAt: '2026-10-27T00:00:00.000Z',
+    });
+    photoSets.push(
+      set(distractorId, 'Different saved set', 'primary', '/objects/uploads/not-linked.png'),
+      set(linkedId, 'West Rack conduit evidence', rackId, photoPath, [
+        { id: 'linked-pin', itemId: syncItem, label: 'Manual bundle', quantity: 12, x: 50, y: 50 },
+      ]),
+      set(emptyId, 'Empty saved set', rackId, null),
+    );
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await first.goto(`${origin}/sessions/${syncSession}`);
+    await first.getByTestId(`button-copy-photo-review-link-${linkedId}`).click();
+    await first.getByTestId(`status-photo-review-link-${linkedId}`).waitFor();
+    assert.equal(await first.getByTestId(`button-copy-photo-review-link-${emptyId}`).count(), 0);
+    const link = await first.evaluate(() => navigator.clipboard.readText());
+    assert.equal(link, `${origin}/photo-review/${yardA}/${syncSession}/${linkedId}`);
+
+    const watch = page => {
+      const seen = [];
+      page.on('request', req => {
+        const { pathname } = new URL(req.url());
+        if (pathname.startsWith('/api/')) seen.push({ path: pathname, method: req.method(), headers: req.headers() });
+      });
+      return seen;
+    };
+    const teammate = await newDevice({ userId: 'review-teammate' });
+    const allowed = watch(teammate.page);
+    await teammate.page.goto(link);
+    const review = teammate.page.getByTestId('saved-photo-review');
+    await review.waitFor();
+    assert.equal(await review.getByTestId('text-photo-review-set-title').textContent(), 'West Rack conduit evidence');
+    assert.equal(await review.getByTestId('text-photo-review-location').textContent(), 'Saved location: West Rack 7');
+    assert.match(await review.getByTestId('list-linked-photo-pins').textContent(), /Manual bundle: 12 pcs/);
+    assert.equal(await review.getByText('Different saved set').count(), 0);
+    assert.match(await review.getByTestId('img-linked-pile-photo-0').getAttribute('src'), /exact-review\.png/);
+    assert.deepEqual(allowed.filter(req => req.path.startsWith('/api/storage/')).map(req => req.path), [`/api/storage${photoPath}`]);
+    for (const path of [sessionPath, photoListPath]) {
+      const read = allowed.find(req => req.path === path);
+      assert.equal(read?.headers['x-workspace-id'], yardA);
+      assert.equal(read?.headers['x-count-scope'], 'selected');
+    }
+
+    const missing = watch(teammate.page);
+    await teammate.page.goto(link.replace(linkedId, emptyId));
+    await teammate.page.getByTestId('status-photo-review-unavailable').waitFor();
+    assert.equal(await teammate.page.getByTestId('saved-photo-review').count(), 0);
+    assert.ok(missing.some(req => req.path === photoListPath));
+    assert.ok(missing.every(req => !req.path.startsWith('/api/storage/')));
+
+    for (const { yard, revoked } of [{ yard: yardB, revoked: false }, { yard: yardA, revoked: true }]) {
+      const denied = await newDevice({ yard, userId: revoked ? 'removed-member' : 'wrong-yard-member' });
+      if (revoked) await denied.device.route(`**${sessionPath}`, route => route.fulfill({ status: 404, json: { error: 'Session not found' } }));
+      const seen = watch(denied.page);
+      await denied.page.goto(link);
+      await denied.page.getByTestId('status-photo-review-unavailable').waitFor();
+      assert.equal(await denied.page.getByText('West Rack conduit evidence', { exact: true }).count(), 0);
+      assert.equal(await denied.page.getByText(/West Rack 7/).count(), 0);
+      assert.equal(await denied.page.getByTestId('img-linked-pile-photo-0').count(), 0);
+      assert.equal(await denied.page.evaluate(() => localStorage.getItem('pipeyard.activeWorkspaceId')), yard);
+      assert.equal(seen.some(req => req.path === sessionPath), revoked);
+      assert.ok(seen.every(req => req.path !== photoListPath && !req.path.startsWith('/api/storage/') && req.method === 'GET'));
+      await denied.device.close();
+    }
+
+    const signedOut = await newDevice({ signedIn: false });
+    const anonymous = watch(signedOut.page);
+    await signedOut.page.goto(link);
+    const signIn = signedOut.page.getByTestId('link-sign-in-photo-review');
+    await signIn.waitFor();
+    const returnTo = new URL(await signIn.getAttribute('href'), origin).searchParams.get('redirect_url');
+    assert.equal(new URL(returnTo, origin).href, link);
+    assert.deepEqual(anonymous, []);
+    assert.ok([...allowed, ...missing, ...requests].every(req => req.method === 'GET'), 'copying and following the link do not save or apply');
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("yard PDF downloads only saved quantities and opt-in protected evidence", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, context, origin, errors }) => {
     const id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

@@ -193,12 +193,13 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
       await route.fulfill({ json });
     };
     await context.route('**/api/**', handleApi);
-    const newDevice = async () => {
+    const newDevice = async ({ yard = yardA, userId = 'layout-user', signedIn = true } = {}) => {
       const device = await browser.newContext();
-      await device.addInitScript(id => {
-        localStorage.setItem('layout.signedIn', 'yes');
-        if (!localStorage.getItem('pipeyard.activeWorkspaceId')) localStorage.setItem('pipeyard.activeWorkspaceId', id);
-      }, yardA);
+      await device.addInitScript(({ yard, userId, signedIn }) => {
+        if (signedIn) localStorage.setItem('layout.signedIn', 'yes');
+        localStorage.setItem('layout.userId', userId);
+        if (!localStorage.getItem('pipeyard.activeWorkspaceId')) localStorage.setItem('pipeyard.activeWorkspaceId', yard);
+      }, { yard, userId, signedIn });
       await device.route('**/api/**', handleApi);
       const page = await device.newPage();
       page.on('pageerror', error => errors.push(error.stack || error.message));

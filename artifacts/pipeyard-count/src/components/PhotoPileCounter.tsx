@@ -22,6 +22,8 @@ import {
 import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevision, revisionOf, sessionPhotoKey, sessionYardHeaders, sharedRefresh } from '@/lib/shared-count';
 import { maxSetPhotos, photoContentType, putPhoto } from '@/lib/physical-photo-upload';
 import { CountPhotoDetail } from '@/components/CountPhotoDetail';
+import { CopyPhotoReviewLink } from '@/components/CopyPhotoReviewLink';
+import { hasSavedReviewContent } from '@/lib/photo-review-link';
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -555,7 +557,7 @@ export function PhotoPileCounter({
   const pendingCount = draft?.photos.filter(photo => photo.objectPath.startsWith("pending:")).length ?? 0;
   const visualPhotos = draft?.photos ?? [];
   const detailPhotos = visualPhotos.filter(photo => !photo.objectPath.startsWith('pending:'));
-  const savedSets = (setsQuery.data ?? []).filter(set => set.photos.length > 0 || set.pins.length > 0);
+  const savedSets = (setsQuery.data ?? []).filter(hasSavedReviewContent);
   const boardStyle = draft?.compositionMode === "vertical" ? "min-h-[430px]" : "min-h-[320px]";
 
   return <section className="overflow-hidden rounded-xl border border-[#d8d5ca] bg-[#fbfaf6] shadow-[0_3px_14px_#23332c0a]" data-testid="photo-pile-counter" aria-label="Manual photo pile counting">
@@ -602,6 +604,7 @@ export function PhotoPileCounter({
               <span className="block break-words font-semibold">{set.title}</span>
               <span className="block text-xs text-[#59655e]">{set.locationId ? locations.find(location => location.id === set.locationId)?.name ?? 'Unavailable location' : 'Primary location'} · {set.photos.length} {set.photos.length === 1 ? 'photo' : 'photos'} · {set.pins.length} {set.pins.length === 1 ? 'pin' : 'pins'}</span>
             </button>
+            <CopyPhotoReviewLink sessionId={sessionId} setId={set.id} title={set.title}/>
           </li>)}
         </ul>}
     </div>
