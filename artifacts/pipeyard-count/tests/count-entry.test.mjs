@@ -2293,12 +2293,13 @@ test("catalog update failure keeps edited fields available for an explicit retry
   }
 });
 
-test("sequential EMT edits reject an invalid carried-forward field and save the exact corrected item", { timeout: 180_000 }, async t => {
+test("sequential EMT edits preserve untouched ID Notes, reject invalid details, and allow explicit clearing", { timeout: 180_000 }, async t => {
   await yardSyncFixture(async ({ first, context, origin, errors }) => {
     const lengthNote = "The lift sheet lists footage. Presets use footage divided by the item's 10-foot stock length; verify the stock length if the label differs.";
     const basis = " Supplier lift-sheet footage is converted to pieces per lift using the item's 10-foot stock length.";
+    const customCapNotes = "\n  Custom note: look for the stamped size.\nCheck the cap color against the conduit label.  \n";
     const rows = [
-      ["EMT12", '1/2" EMT CONDUIT', `1/2-inch electrical metallic tubing conduit.${basis}`, [700], lengthNote],
+      ["EMT12", '1/2" EMT CONDUIT', `1/2-inch electrical metallic tubing conduit.${basis}`, [700], customCapNotes],
       ["EMT34", '3/4" EMT CONDUIT', `3/4-inch electrical metallic tubing conduit.${basis}`, [500], lengthNote],
       ["EMT34RED", '3/4" EMT RED', "3/4-inch electrical metallic tubing conduit with a red finish.", [], null],
     ].map(([sku, description, expandedDescription, liftSizes, idNotes], index) => ({
@@ -2358,8 +2359,20 @@ test("sequential EMT edits reject an invalid carried-forward field and save the 
     await form.waitFor({ state: "hidden" });
     await success.waitFor();
     const firstSaved = { ...knownGood, description: "Half-inch EMT fixture edit" };
-    assert.deepEqual(attempts, [{ id: knownGood.id, data: payload(firstSaved) }]);
+    const firstPatch = payload(firstSaved);
+    delete firstPatch.idNotes;
+    assert.deepEqual(attempts, [{ id: knownGood.id, data: firstPatch }]);
     assert.deepEqual(stored.get(knownGood.id), firstSaved);
+
+    const readsBeforeNotesReload = reads;
+    await first.reload();
+    await search.fill("EMT12");
+    await open(knownGood);
+    assert.ok(reads > readsBeforeNotesReload, "the editor read the catalog again after reload");
+    assert.equal(await input("description").inputValue(), firstSaved.description);
+    assert.equal(await input("id-notes").inputValue(), customCapNotes);
+    await first.keyboard.press("Escape");
+    await form.waitFor({ state: "hidden" });
 
     await search.fill("emt34");
     await card(neighbor).getByText("EMT34RED", { exact: true }).waitFor();
@@ -2403,7 +2416,7 @@ test("sequential EMT edits reject an invalid carried-forward field and save the 
     assert.deepEqual([...stored.values()], [firstSaved, corrected, neighbor]);
     assert.deepEqual(fixtureErrors, []);
     assert.deepEqual(errors, []);
-    t.diagnostic(`First PATCH ${knownGood.id} accepted; ${target.id} rejected at fixture field validation (400 expandedDescription), then accepted and read back; ${neighbor.id} unchanged.`);
+    t.diagnostic(`First PATCH ${knownGood.id} preserved exact ID Notes through reload; ${target.id} rejected at fixture field validation (400 expandedDescription), then accepted and read back with notes cleared; ${neighbor.id} unchanged.`);
   });
 });
 

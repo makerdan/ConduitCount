@@ -1075,7 +1075,15 @@ function CatalogPage() {
   const save = () => {
     const sizes = draft.liftSizesText.split(/[,\s]+/).map(v => Number(v)).filter(v => Number.isInteger(v) && v > 0 && v <= 10000);
     if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { setError('Vendor, SKU, description and stock length are required.'); return; }
-    const payload: CatalogItemInput = { vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(), expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength, liftSizes: [...new Set(sizes)], idNotes: draft.idNotes.trim() || null, images: draft.images };
+    const payload: CatalogItemInput = {
+      vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(),
+      expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength,
+      liftSizes: [...new Set(sizes)], images: draft.images,
+    };
+    // Omission leaves stored notes intact; null explicitly clears them.
+    if (!editing || draft.idNotes !== (editing.idNotes ?? '')) {
+      payload.idNotes = draft.idNotes.trim() || null;
+    }
     setError('');
     const success = async (createdItemId?: string) => {
       await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
