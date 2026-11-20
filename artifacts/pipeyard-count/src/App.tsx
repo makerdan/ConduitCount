@@ -1041,14 +1041,30 @@ function CatalogPage() {
   const returnSessionId = requestedReturnSessionId && /^[A-Za-z0-9_-]{1,128}$/.test(requestedReturnSessionId)
     ? requestedReturnSessionId
     : null;
-  const items = useListYardItems();
+  const client = useQueryClient();
+  const { user } = useUser();
+  const yard = getSelectedYard();
+  const headers = { 'x-workspace-id': yard ?? '' };
+  const catalogKey = [...getListYardItemsQueryKey(), 'editor', user?.id, yard] as const;
+  const items = useListYardItems(undefined, { query: {
+    queryKey: catalogKey,
+    queryFn: async ({ signal }) => {
+      const rows = await listYardItems(undefined, { headers, signal, cache: 'no-store' });
+      const cached = new Map(client.getQueryData<CatalogItem[]>(catalogKey)?.map(row => [row.id, row]));
+      // A delayed snapshot cannot roll back a newer confirmed row. An omitted
+      // row is still removed, and subsequent newer edits remain visible.
+      return rows.map(row => {
+        const current = cached.get(row.id);
+        return current && Date.parse(current.updatedAt) > Date.parse(row.updatedAt) ? current : row;
+      });
+    },
+  } });
   const access = useGetPipeyardAccess();
   const create = useCreateYardItem();
-  const update = useUpdateYardItemForAccount();
+  const update = useUpdateYardItemForAccount({ request: { headers } });
   const remove = useDeleteYardItemForAccount();
   const importProvided = useImportSuppliedCatalog();
   const uploadUrl = useRequestImageUploadUrl();
-  const client = useQueryClient();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const [adding, setAdding] = useState(() => Boolean(returnSessionId));
@@ -1091,17 +1107,44 @@ function CatalogPage() {
       payload.idNotes = draft.idNotes.trim() || null;
     }
     setError('');
-    const success = async (createdItemId?: string) => {
+    if (editing) {
+      const itemId = editing.id;
+      const exactCatalog = { queryKey: catalogKey, exact: true };
+      const cache = client.getQueryCache();
+      const source = cache.find(exactCatalog);
+      const stillInScope = () => source && cache.find(exactCatalog) === source && getSelectedYard() === yard;
+      update.mutate({ itemId, data: payload }, {
+        onSuccess: async saved => {
+          if (!stillInScope()) return;
+          if (saved.id !== itemId) {
+            setError('The save response did not match this item. Reload the catalog before trying again.');
+            return;
+          }
+          // Cancel older reads before patching; cancellation can restore the
+          // pre-fetch cache state, so it must happen before the accepted write.
+          await client.cancelQueries(exactCatalog);
+          if (!stillInScope()) return;
+          client.setQueryData<CatalogItem[]>(catalogKey, rows => rows?.map(row => row.id === itemId ? saved : row));
+          closeForm();
+          setNotice('Item details saved.');
+          window.setTimeout(() => setNotice(''), 3500);
+          void client.invalidateQueries({ queryKey: getListYardItemsQueryKey() });
+          void client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() });
+        },
+        onError: failure => setError(catalogEditError(failure)),
+      });
+      return;
+    }
+    const onCreated = async (createdItemId: string) => {
       await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
-      if (!editing && returnSessionId && createdItemId) {
+      if (returnSessionId && createdItemId) {
         const itemQuery = `?selectItem=${encodeURIComponent(createdItemId)}`;
         setLocation(`/sessions/${encodeURIComponent(returnSessionId)}${itemQuery}`);
         return;
       }
-      closeForm(); setNotice(editing ? 'Item details saved.' : 'Item added to the catalog.'); window.setTimeout(() => setNotice(''), 3500);
+      closeForm(); setNotice('Item added to the catalog.'); window.setTimeout(() => setNotice(''), 3500);
     };
-    if (editing) update.mutate({ itemId: editing.id, data: payload }, { onSuccess: () => success(), onError: failure => setError(catalogEditError(failure)) });
-    else create.mutate({ data: payload }, { onSuccess: created => success(created.id), onError: () => setError('Could not add this item. Please try again.') });
+    create.mutate({ data: payload }, { onSuccess: created => onCreated(created.id), onError: () => setError('Could not add this item. Please try again.') });
   };
   const uploadImage = async (file?: File) => {
     if (!file) return;
@@ -1146,14 +1189,19 @@ function CatalogPage() {
   };
   const filtered = useMemo(() => filterCatalogItems(items.data ?? [], query), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
+  const catalogUnavailable = items.isError && (!items.data || deniedCountAccess(items.error));
   return <Shell eyebrow="Yard setup" title="Item Catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button variant="outline" onClick={() => setShelvesOpen(true)} disabled={items.isLoading || items.isError} data-testid="button-open-barcode-tools"><Printer size={16}/>Shelves & labels</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
       <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
     </div>
     {notice && <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-[#c6d5c5] bg-[#edf4eb] px-4 py-3 text-sm font-semibold text-[#315e45]"><Check size={16}/>{notice}</div>}
+    {items.isRefetchError && !catalogUnavailable && <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#ddc79e] bg-[#faf4e8] px-4 py-3 text-sm text-[#694e25]">
+      <p role="status" data-testid="text-catalog-refresh-error">The catalog could not be refreshed.</p>
+      <button type="button" className="font-semibold underline" onClick={() => void items.refetch()} disabled={items.isFetching} data-testid="button-retry-catalog-refresh">Retry</button>
+    </div>}
     {items.isLoading ? <div className="space-y-3"><div className="h-24 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-24 animate-pulse rounded-xl bg-[#e2e0d7]"/></div> :
-      items.isError ? <ErrorState message="The catalog could not be loaded." retry={() => items.refetch()}/> :
+      catalogUnavailable ? <ErrorState message="The catalog could not be loaded." retry={() => items.refetch()}/> :
       items.data?.length === 0 ? <CatalogEmpty onAdd={openNew}/> :
       filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
       <CatalogItemGroups items={filtered} imageUrl={imageUrl} onEdit={openEdit} onDelete={setDeleteTarget}/>}

@@ -1931,7 +1931,7 @@ test("first-item no-match offers the existing custom-item form without saving fr
 test("custom item is saved explicitly and returns selected in the count session", () => {
   assert.match(app, /const \[adding, setAdding\] = useState\(\(\) => Boolean\(returnSessionId\)\)/);
   assert.match(app, /<Button onClick=\{save\}[^>]*data-testid="button-save-item"/);
-  assert.match(app, /else create\.mutate\(\{ data: payload \}, \{ onSuccess: created => success\(created\.id\)/);
+  assert.match(app, /create\.mutate\(\{ data: payload \}, \{ onSuccess: created => onCreated\(created\.id\)/);
   assert.match(app, /setLocation\(`\/sessions\/\$\{encodeURIComponent\(returnSessionId\)\}\$\{itemQuery\}`\)/);
   assert.match(sessionPage, /const requestedSelectItemId = new URLSearchParams\(window\.location\.search\)\.get\('selectItem'\)/);
   assert.match(sessionPage, /const requestedItem = itemsQuery\.data\.find\(item => item\.id === requestedSelectItemId\)/);
@@ -2375,6 +2375,110 @@ test("catalog update failure keeps edited fields available for an explicit retry
     if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
     if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
   }
+});
+
+test("an accepted catalog edit survives delayed, failed, and stale catalog reads", { timeout: 90_000 }, async t => {
+  await yardSyncFixture(async ({ first, context, origin, errors }) => {
+    const target = {
+      id: "be370000-0000-4000-8000-000000000001", vendor: "CON", sku: "EMT34",
+      description: '3/4" EMT conduit', idNotes: "Original tag", unitLength: 10,
+      expandedDescription: null, liftSizes: [500], images: [],
+      createdAt: "2026-11-19T12:00:00.000Z", updatedAt: "2026-11-19T12:00:00.000Z",
+    };
+    const neighbor = { ...target, id: "be370000-0000-4000-8000-000000000002",
+      sku: "EMT34RED", description: "Red EMT conduit", idNotes: "Red tag" };
+    let stored = target, readMode = "fresh", freshReads = 0;
+    const writes = [];
+    const payload = ({ id, createdAt, updatedAt, ...fields }) => fields;
+    let releaseRead, readStarted;
+    const readGate = new Promise(resolve => { releaseRead = resolve; });
+    const delayedRead = new Promise(resolve => { readStarted = resolve; });
+    await context.route("**/api/yard/items**", async route => {
+      const req = route.request();
+      const pathname = new URL(req.url()).pathname;
+      const scope = req.headers()["x-workspace-id"];
+      if (req.method() === "GET" && pathname === "/api/yard/items") {
+        if (scope !== yardA) return route.fulfill({ json: [] });
+        if (readMode === "failed") {
+          readStarted();
+          await readGate;
+          return route.fulfill({ status: 503, json: { error: "Catalog unavailable" } });
+        }
+        if (readMode === "fresh") freshReads++;
+        return route.fulfill({ json: [readMode === "stale" ? target : stored, neighbor] });
+      }
+      if (req.method() !== "PATCH") return route.fallback();
+      writes.push({ pathname, scope, data: req.postDataJSON() });
+      if (pathname !== `/api/yard/items/${target.id}` || scope !== yardA) return route.fulfill({ status: 404 });
+      // The PATCH result is authoritative; do not just echo the form draft.
+      stored = { ...target, ...req.postDataJSON(), idNotes: "Verified fixture tag",
+        updatedAt: "2026-11-19T12:01:00.000Z" };
+      return route.fulfill({ json: stored });
+    });
+    await first.goto(`${origin}/catalog`);
+    const search = first.getByTestId("input-search-catalog");
+    const form = first.getByRole("dialog", { name: "Edit catalog item", exact: true });
+    const input = field => form.getByTestId(`input-item-${field}`);
+    const card = row => first.getByTestId(`card-item-${row.id}`);
+    const open = row => card(row).getByTestId(`button-edit-item-${row.id}`).click();
+    const expectCard = async row => {
+      await card(row).getByRole("heading", { name: row.description, exact: true }).waitFor({ timeout: 6000 });
+      await card(row).getByText(row.idNotes, { exact: true }).waitFor({ timeout: 6000 });
+    };
+    const expectEditor = async row => {
+      await open(row);
+      assert.equal(await input("vendor").inputValue(), row.vendor);
+      assert.equal(await input("sku").inputValue(), row.sku);
+      assert.equal(await input("description").inputValue(), row.description);
+      assert.equal(await input("id-notes").inputValue(), row.idNotes);
+      await form.getByTestId("button-close-dialog").click();
+    };
+
+    await search.fill("emt34");
+    await expectCard(neighbor);
+    await open(target);
+    assert.equal(await input("vendor").inputValue(), "CON");
+    assert.equal(await input("sku").inputValue(), "EMT34");
+    await input("description").fill("  Verified EMT conduit  ");
+    await input("id-notes").fill("  New tag  ");
+    const data = { ...payload(target), description: "Verified EMT conduit", idNotes: "New tag" };
+    readMode = "failed";
+    await form.getByTestId("button-save-item").click();
+    try {
+      await delayedRead;
+      assert.deepEqual(writes, [{ pathname: `/api/yard/items/${target.id}`, scope: yardA, data }]);
+      assert.equal(stored.description, data.description);
+      assert.equal(stored.idNotes, "Verified fixture tag");
+      t.diagnostic("PATCH accepted both edits for CON / EMT34; the post-save catalog GET is still pending.");
+      await form.waitFor({ state: "hidden", timeout: 6000 });
+      await first.getByRole("status").getByText("Item details saved.", { exact: true }).waitFor();
+      await expectCard(stored);
+      await expectEditor(stored);
+    } finally {
+      releaseRead();
+    }
+    const refreshWarning = first.getByTestId("text-catalog-refresh-error");
+    await refreshWarning.filter({ hasText: "The catalog could not be refreshed." }).waitFor();
+    await expectCard(stored);
+    await expectCard(neighbor);
+    await expectEditor(stored);
+    readMode = "stale";
+    await first.getByTestId("button-retry-catalog-refresh").click();
+    await refreshWarning.waitFor({ state: "hidden" });
+    await expectCard(stored);
+    await expectEditor(stored);
+    readMode = "fresh";
+    const readsBeforeReload = freshReads;
+    await first.reload();
+    await search.fill("emt34");
+    await expectCard(stored);
+    await expectEditor(stored);
+    await expectCard(neighbor);
+    await expectEditor(neighbor);
+    assert.ok(freshReads > readsBeforeReload);
+    assert.equal(writes.length, 1, "refresh retries never resend the accepted write");
+    assert.deepEqual(errors, []);
+  });
 });
 
 test("sequential EMT edits preserve untouched ID Notes, reject invalid details, and allow explicit clearing", { timeout: 180_000 }, async t => {
