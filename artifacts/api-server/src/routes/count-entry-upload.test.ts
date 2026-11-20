@@ -14,6 +14,7 @@ import {
   countPhotoSetPhotosMatchScope,
   sumPhotoPinTotals,
 } from "../lib/countPhotoSets";
+import { fixturePhoto, installPhotoSetStorage } from "./test-support/photoSetStorage";
 
 const scope = {
   userId: "user-1",
@@ -22,6 +23,46 @@ const scope = {
   locationId: "location-1",
   itemId: "item-1",
 };
+
+test("photo-set storage snapshots a verified generation and cleans up both abandoned objects", async (t) => {
+  const [{ default: express }, { ObjectStorageService }] = await Promise.all([
+    import("express"), import("../lib/objectStorage"),
+  ]);
+  const app = express();
+  let origin: string;
+  installPhotoSetStorage(t, app, () => origin);
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  origin = `http://127.0.0.1:${address.port}`;
+  const storage = new ObjectStorageService();
+  const regular = await storage.getObjectEntityUploadURL();
+  assert.match(storage.normalizeObjectEntityPath(regular), /^\/objects\/uploads\/[a-f0-9-]+$/);
+
+  const { uploadURL, objectPath } = await storage.requestPhotoSetImageUpload();
+  const put = (bytes: Buffer) => fetch(uploadURL, {
+    method: "PUT", headers: { "content-type": "image/png" }, body: new Uint8Array(bytes),
+    signal: AbortSignal.timeout(10000),
+  });
+  const save = () => storage.verifyAndSavePhotoSetImage(objectPath, 1200, "image/png");
+  assert.equal((await put(Buffer.alloc(1200))).status, 200);
+  assert.equal(await save(), false);
+  const original = fixturePhoto(10);
+  assert.equal((await put(original)).status, 200);
+  assert.equal(await save(), true);
+  assert.equal((await put(fixturePhoto(20))).status, 200);
+  assert.equal(await save(), true, "a retry uses the existing verified snapshot");
+  const response = await storage.downloadObject(await storage.getObjectEntityFile(objectPath));
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), original);
+
+  const cutoff = new Date("2021-01-01T00:00:00Z");
+  const stale = await storage.findStalePhotoUpload(objectPath, cutoff);
+  assert.ok(stale && stale !== "defer" && "staging" in stale && stale.staging && stale.saved);
+  assert.equal(await storage.deletePhotoUploadGeneration(objectPath, stale), true);
+  assert.equal(await storage.findStalePhotoUpload(objectPath, cutoff), null);
+});
 
 test("photo cleanup requires an administrator and an explicit JSON deletion confirmation", async (t) => {
   const [{ default: express }, { createPhotoUploadCleanupHandler, photoUploadCleanupPath },

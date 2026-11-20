@@ -11,7 +11,8 @@ import {
   yardMapSourcesTable as mapSources,
   yardMapUploadsTable as mapUploads,
 } from "@workspace/db";
-import { imageUploadUrlTtlSeconds, ObjectStorageService, privatePhotoUploadPath } from "./objectStorage";
+import { imageUploadUrlTtlSeconds, ObjectStorageService } from "./objectStorage";
+import { isPhotoSetImagePath, privatePhotoUploadPath } from "./photoSetPaths";
 
 const graceMs = 24 * 60 * 60_000;
 const maxBatch = 10;
@@ -71,7 +72,7 @@ export async function cleanupPhotoUploads(
   for (const row of rows.slice(0, maxBatch)) {
     summary.scanned++;
     try {
-      const object = await storage.findStalePhotoUpload(row.path, objectCutoff);
+      let object = await storage.findStalePhotoUpload(row.path, objectCutoff);
       if (object === "defer") {
         summary.deferred++;
         continue;
@@ -98,10 +99,13 @@ export async function cleanupPhotoUploads(
           summary.deferred++;
           continue;
         }
+        // Finalization can have created a snapshot after the initial scan.
+        // Once the grant is revoked no finalizer can create another copy.
+        if (isPhotoSetImagePath(row.path)) object = await storage.findStalePhotoUpload(row.path, objectCutoff);
       }
       // Revocation is durable before external deletion. A crash, storage
       // failure or changed generation leaves the claim available for retry.
-      if (object !== null && !(await storage.deletePhotoUploadGeneration(row.path, object))) {
+      if (object === "defer" || (object !== null && !(await storage.deletePhotoUploadGeneration(row.path, object)))) {
         summary.deferred++;
         continue;
       }

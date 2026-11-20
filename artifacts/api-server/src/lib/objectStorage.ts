@@ -3,6 +3,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'node:stream/promises';
 import { File, Storage } from '@google-cloud/storage';
 import { yardMapStagingDir, yardMapStagingPath, yardMapUploadTimeoutMs } from './yardMapStaging';
+import { isPhotoSetImagePath, photoSetImagePath, photoSetStagingPath, privatePhotoUploadPath } from './photoSetPaths';
 
 import {
   canAccessObject,
@@ -36,12 +37,10 @@ export const objectStorageClient = new Storage({
 });
 
 export const imageUploadUrlTtlSeconds = 900;
-export const privatePhotoUploadPath =
-  /^\/objects\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 // Same sidecar identity as normal storage, but bounded operations with no
-// implicit provider retry. The database claim drives retries instead.
-const photoCleanupStorageClient = new Storage({
+// implicit provider retry. Capture retries and cleanup claims drive recovery.
+const photoStorageClient = new Storage({
   authClient: objectStorageClient.authClient,
   projectId: '',
   timeout: 4000,
@@ -49,6 +48,7 @@ const photoCleanupStorageClient = new Storage({
 });
 
 export type PhotoUploadGeneration = { generation: string; metageneration: string };
+type PhotoUploadVersions = PhotoUploadGeneration | { saved: PhotoUploadGeneration | null; staging: PhotoUploadGeneration | null };
 
 export function stalePhotoUploadGeneration(
   metadata: { generation?: string | number; metageneration?: string | number; timeCreated?: string; updated?: string },
@@ -164,12 +164,22 @@ export class ObjectStorageService {
     });
   }
 
-  private photoCleanupFile(objectPath: string, version?: PhotoUploadGeneration) {
-    if (!privatePhotoUploadPath.test(objectPath)) throw new Error("Invalid private photo upload path");
-    const { bucketName, objectName } = parseObjectPath(
+  async requestPhotoSetImageUpload(): Promise<{ uploadURL: string; objectPath: string }> {
+    const objectPath = photoSetImagePath(randomUUID());
+    const staging = this.privateObjectLocation(photoSetStagingPath(objectPath));
+    const uploadURL = await signObjectURL({ ...staging, method: 'PUT', ttlSec: imageUploadUrlTtlSeconds });
+    return { uploadURL, objectPath };
+  }
+
+  private privateObjectLocation(objectPath: string) {
+    return parseObjectPath(
       `${this.getPrivateObjectDir().replace(/\/+$/, "")}${objectPath.slice("/objects".length)}`,
     );
-    return photoCleanupStorageClient.bucket(bucketName).file(objectName, version ? {
+  }
+
+  private photoCleanupFile(objectPath: string, version?: PhotoUploadGeneration) {
+    const { bucketName, objectName } = this.privateObjectLocation(objectPath);
+    return photoStorageClient.bucket(bucketName).file(objectName, version ? {
       preconditionOpts: {
         ifGenerationMatch: version.generation,
         ifMetagenerationMatch: version.metageneration,
@@ -177,7 +187,7 @@ export class ObjectStorageService {
     } : undefined);
   }
 
-  async findStalePhotoUpload(objectPath: string, cutoff: Date) {
+  private async inspectPhotoUpload(objectPath: string, cutoff: Date) {
     try {
       const [metadata] = await this.photoCleanupFile(objectPath).getMetadata();
       return stalePhotoUploadGeneration(metadata, cutoff);
@@ -187,7 +197,16 @@ export class ObjectStorageService {
     }
   }
 
-  async deletePhotoUploadGeneration(objectPath: string, version: PhotoUploadGeneration) {
+  async findStalePhotoUpload(objectPath: string, cutoff: Date): Promise<PhotoUploadVersions | "defer" | null> {
+    if (!privatePhotoUploadPath.test(objectPath)) throw new Error("Invalid private photo upload path");
+    const saved = await this.inspectPhotoUpload(objectPath, cutoff);
+    if (!isPhotoSetImagePath(objectPath) || saved === "defer") return saved;
+    const staging = await this.inspectPhotoUpload(photoSetStagingPath(objectPath), cutoff);
+    if (staging === "defer") return "defer";
+    return saved || staging ? { saved, staging } : null;
+  }
+
+  private async deletePhotoVersion(objectPath: string, version: PhotoUploadGeneration) {
     try {
       await this.photoCleanupFile(objectPath, version).delete({ ignoreNotFound: true });
       return true;
@@ -195,6 +214,16 @@ export class ObjectStorageService {
       if ((error as { code?: number }).code === 412) return false;
       throw error;
     }
+  }
+
+  async deletePhotoUploadGeneration(objectPath: string, version: PhotoUploadVersions) {
+    if (!privatePhotoUploadPath.test(objectPath)) throw new Error("Invalid private photo upload path");
+    if (!isPhotoSetImagePath(objectPath) && "generation" in version) {
+      return this.deletePhotoVersion(objectPath, version);
+    }
+    if (!isPhotoSetImagePath(objectPath) || !("staging" in version)) throw new Error("Invalid photo cleanup version");
+    if (version.staging && !(await this.deletePhotoVersion(photoSetStagingPath(objectPath), version.staging))) return false;
+    return !version.saved || this.deletePhotoVersion(objectPath, version.saved);
   }
 
   private yardMapStagingLocation() {
@@ -278,6 +307,56 @@ export class ObjectStorageService {
       if (error instanceof ObjectNotFoundError) return false;
       throw error;
     }
+  }
+
+  async getPhotoSetImagePreview(objectPath: string): Promise<File> {
+    return this.getObjectEntityFile(photoSetStagingPath(objectPath));
+  }
+
+  // The caller holds the attachable-grant lock until save commits. Only the
+  // staging key has a browser grant; the saved key is create-once, including
+  // across failed or concurrent save attempts.
+  async verifyAndSavePhotoSetImage(path: string, size: number, contentType: string): Promise<boolean> {
+    const { bucketName, objectName } = this.privateObjectLocation(path);
+    const staging = this.privateObjectLocation(photoSetStagingPath(path)).objectName;
+    const bucket = photoStorageClient.bucket(bucketName);
+    const destination = bucket.file(objectName);
+    const matches = async (file: File, metadata: { size?: string | number; contentType?: string; contentEncoding?: string }) => {
+      if (Number(metadata.size) !== size || metadata.contentType !== contentType || metadata.contentEncoding) return false;
+      const [header] = await file.download({ start: 0, end: 11 });
+      return uploadedImageMatchesContent(size, contentType, Number(metadata.size), header);
+    };
+    const savedMatches = async () => {
+      try {
+        const [metadata] = await destination.getMetadata();
+        return await matches(destination, metadata);
+      } catch (error) {
+        if ((error as { code?: number }).code === 404) return null;
+        throw error;
+      }
+    };
+    const saved = await savedMatches();
+    if (saved !== null) return saved;
+    try {
+      const source = bucket.file(staging);
+      const [metadata] = await source.getMetadata();
+      const generation = metadata.generation;
+      if (typeof generation !== "string" || !/^[1-9][0-9]*$/.test(generation)) return false;
+      if (!(await matches(source, metadata))) return false;
+      // Same-bucket copyTo is one operation. Keep the source generation as a
+      // string and enforce creation at the provider, not with a prior exists check.
+      await new Promise<void>((resolve, reject) => bucket.request({
+        method: "POST",
+        uri: `/o/${encodeURIComponent(staging)}/copyTo/b/${encodeURIComponent(bucketName)}/o/${encodeURIComponent(objectName)}`,
+        qs: { sourceGeneration: generation, ifGenerationMatch: 0 },
+        json: { contentType, cacheControl: "private, no-store", metadata: {} },
+      }, (error) => error ? reject(error) : resolve()));
+    } catch (error) {
+      const code = (error as { code?: number }).code;
+      if (code === 404) return false;
+      if (code !== 412) throw error;
+    }
+    return (await savedMatches()) === true;
   }
 
   // Copy into a path that never has a client write grant. Verify the copy,

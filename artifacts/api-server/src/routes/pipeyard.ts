@@ -145,6 +145,8 @@ import {
 
 import { freezeSessionMapSources, listScopedSessionMapPins, registerYardMapRoutes, type DataScope } from "./pipeyardMap";
 
+import { isPhotoSetImagePath } from "../lib/photoSetPaths";
+
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -345,9 +347,8 @@ router.post("/yard/sessions/:sessionId/scan-shelf", async (req, res): Promise<vo
   if (result.value) res.json(result.value);
 });
 
-// Completion takes this same row lock. Keep external work (including photo
-// verification) outside, but hold the lock from the fresh status read through
-// the line write and commit.
+// Completion takes this same row lock. Keep external work outside where
+// possible, but hold the lock from the fresh status read through commit.
 type CountMutationScope = DataScope & { administratorOverride?: true };
 
 async function mutateInProgressSession<T>(
@@ -475,7 +476,7 @@ async function validatePhotoSetImages(
   imagePaths: string[],
   res: Response,
   connection: Pick<typeof db, "select">,
-): Promise<boolean> {
+) {
   const uploads = imagePaths.length > 0
     ? await connection
         .select({
@@ -501,9 +502,10 @@ async function validatePhotoSetImages(
   };
   if (!countPhotoSetPhotosMatchScope(imagePaths, uploads, photoScope)) {
     res.status(403).json({ error: "One or more photos do not belong to this photo set" });
-    return false;
+    return null;
   }
   for (const upload of uploads) {
+    if (isPhotoSetImagePath(upload.objectPath)) continue;
     if (
       !(await objectStorageService.verifyUploadedImage(
         upload.objectPath,
@@ -514,10 +516,10 @@ async function validatePhotoSetImages(
       res.status(400).json({
         error: "One or more photos are missing or are not valid JPG, PNG, or WEBP images",
       });
-      return false;
+      return null;
     }
   }
-  return true;
+  return uploads;
 }
 
 async function validatePhotoSetPins(scope: DataScope, itemIds: string[]) {
@@ -2861,17 +2863,16 @@ router.put(
       res.status(404).json({ error: "Catalog item not found" });
       return;
     }
-    if (
-      !(await validatePhotoSetImages(
-        scope,
-        session.id,
-        initialSet.locationId,
-        initialSet.id,
-        input.photos.map((photo) => photo.objectPath),
-        res,
-        db,
-      ))
-    ) return;
+    const photoUploads = await validatePhotoSetImages(
+      scope,
+      session.id,
+      initialSet.locationId,
+      initialSet.id,
+      input.photos.map((photo) => photo.objectPath),
+      res,
+      db,
+    );
+    if (!photoUploads) return;
 
     processCheckpoint(req, "validated");
     processCheckpoint(req, "persistence-start");
@@ -2890,8 +2891,8 @@ router.put(
           return { error: "not_found" as const };
         }
         if (!matchesCountRevision(req, res, scope, photoSet.revision)) return { error: "conflict" as const };
-        // Object verification stays outside the transaction. A cleanup that
-        // revoked any grant in that gap makes this save fail without writing.
+        // Legacy byte checks ran before the transaction. New snapshots are
+        // created under the grant lock so cleanup cannot race the copy.
         if (!(await lockAttachableImages(tx, scope, input.photos.map((photo) => photo.objectPath)))) {
           res.status(409).json({ error: "One or more photo uploads expired. Upload them again before saving." });
           return { error: "conflict" as const };
@@ -2906,6 +2907,15 @@ router.put(
           if (lockedItems.length !== mappedItemIds.length) {
             return { error: "not_found" as const };
           }
+        }
+        // Wait for every in-flight copy before releasing the grant locks, even
+        // when one provider request fails.
+        const verified = await Promise.allSettled(photoUploads.filter(upload => isPhotoSetImagePath(upload.objectPath))
+          .map(upload => objectStorageService.verifyAndSavePhotoSetImage(upload.objectPath, upload.size, upload.contentType)));
+        for (const result of verified) if (result.status === "rejected") throw result.reason;
+        if (verified.some(result => result.status === "fulfilled" && !result.value)) {
+          res.status(400).json({ error: "One or more photos are missing or are not valid JPG, PNG, or WEBP images" });
+          return { error: "invalid_image" as const };
         }
         const [updated] = await tx
           .update(countPhotoSetsTable)

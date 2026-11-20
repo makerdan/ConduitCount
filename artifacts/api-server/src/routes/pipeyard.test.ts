@@ -17,6 +17,7 @@ import { getCountSessionTitle } from "./countSessionTitle";
 import { listSuppliedCatalog } from "../data/suppliedCatalog";
 import { canWriteLegacyPrimaryLine, planCountAreaUpdate } from "./pipeyardAreaUpdate";
 import { internalBarcode, parseInternalBarcode } from "./pipeyardBarcodes";
+import { fixturePhoto, installPhotoSetStorage } from "./test-support/photoSetStorage";
 
 test("internal barcode identities distinguish types and reject manufacturer or malformed codes", () => {
   const id = randomUUID();
@@ -575,6 +576,8 @@ test("manual photo sets respect session and location boundaries and apply only r
   const locationId = randomUUID();
   const completedLocationId = randomUUID();
   const app = express();
+  let origin: string;
+  const provider = installPhotoSetStorage(t, app, () => origin);
   app.use(express.json());
   app.use((req, _res, next) => {
     const userId = req.get("x-test-user") ?? ownerId;
@@ -596,6 +599,7 @@ test("manual photo sets respect session and location boundaries and apply only r
     const address = server.address();
     assert.ok(address && typeof address !== "string");
     const port = address.port;
+    origin = `http://127.0.0.1:${port}`;
     const request = async (path: string, method: string, body?: unknown, userId = ownerId, revision?: string,
       extraHeaders: Record<string, string> = {}) => {
       const response = await fetch(`http://127.0.0.1:${port}/api${path}`, {
@@ -672,28 +676,47 @@ test("manual photo sets respect session and location boundaries and apply only r
       "a location from another session cannot be attached",
     );
     let photoRevision = created.body.revision as string;
-    const path = `/objects/uploads/${randomUUID()}`;
-    await pool.query(
-      `INSERT INTO yard_image_uploads(workspace_id,user_id,session_id,location_id,photo_set_id,object_path,name,content_type,size)
-       VALUES ($1,$2,$3,$4,$5,$6,'capture.png','image/png',1200)`,
-      [workspaceId, ownerId, sessionId, locationId, photoSetId, path],
-    );
-    let verified = false;
+    const grant = await request("/storage/uploads/request-url", "POST", {
+      name: "capture.png", size: 1200, contentType: "image/png", sessionId, locationId, photoSetId,
+    });
+    assert.equal(grant.status, 200);
+    assert.deepEqual(Object.keys(grant.body).sort(), ["objectPath", "uploadURL"]);
+    const { objectPath: path, uploadURL } = grant.body as { objectPath: string; uploadURL: string };
+    const readPhoto = (userId = ownerId) => fetch(`${origin}/api/storage${path}`, {
+      headers: { "x-workspace-id": workspaceId, "x-test-user": userId },
+      signal: AbortSignal.timeout(10000),
+    });
+    const put = (bytes: Buffer) => fetch(uploadURL, {
+      method: "PUT", headers: { "content-type": "image/png" }, body: new Uint8Array(bytes),
+      signal: AbortSignal.timeout(10000),
+    });
     let verifyOther: ((path: string) => Promise<boolean>) | undefined;
     t.mock.method(ObjectStorageService.prototype, "verifyUploadedImage", async (objectPath: string, size: number, type: string) => {
-      if (verifyOther && objectPath !== path) return verifyOther(objectPath);
-      assert.deepEqual([objectPath, size, type], [path, 1200, "image/png"]);
-      return verified;
+      assert.ok(verifyOther, `Unexpected legacy verification for ${objectPath}`);
+      assert.deepEqual([size, type], [1200, "image/png"]);
+      return verifyOther(objectPath);
     });
     const photos = [{ objectPath: path, position: 0, x: 0, y: 0, width: 100, height: 100 }];
     const savePhoto = () => request(`/yard/photo-sets/${photoSetId}`, "PUT", { ...setBody, photos }, ownerId, photoRevision);
     assert.equal((await savePhoto()).status, 400, "an upload reservation without verified image bytes remains unsaved");
     assert.deepEqual((await request(sessionSets, "GET")).body[0].photos, []);
-    verified = true;
+    const original = fixturePhoto(11);
+    provider.loseNextPutAcknowledgement();
+    await assert.rejects(put(original), "the provider commits the first PUT but drops its response");
+    const preview = await readPhoto();
+    assert.equal(preview.status, 200, "an authorized editor can still preview the staged upload");
+    assert.deepEqual(Buffer.from(await preview.arrayBuffer()), original);
+    assert.equal((await put(original)).status, 200, "an uncertain first PUT can safely retry");
     const savedCapture = await savePhoto();
     assert.equal(savedCapture.status, 200);
     photoRevision = savedCapture.body.revision;
     assert.deepEqual((await request(sessionSets, "GET")).body[0].photos, photos);
+    assert.equal((await put(fixturePhoto(99))).status, 200, "the original grant still targets staging");
+    const readSaved = await readPhoto();
+    assert.equal(readSaved.status, 200);
+    assert.equal(readSaved.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await readSaved.arrayBuffer()), original);
+    assert.equal((await readPhoto("not-a-member")).status, 404);
     const update = async (quantity: number, pins = [{
       id: "manual-pin-1", x: 42.5, y: 63, label: "Upper row", quantity, itemId,
     }]) => {
@@ -878,6 +901,8 @@ test("manual photo sets respect session and location boundaries and apply only r
         fixture.release(true);
       }
     });
+    provider.removeSavedPhoto(path);
+    assert.equal((await readPhoto()).status, 404, "a missing saved snapshot must not fall back to the replayed staging object");
     assert.equal((await request(`/yard/photo-sets/${photoSetId}`, "DELETE", undefined, ownerId, photoRevision)).status, 204);
 
     const completedSet = await request(`/yard/sessions/${completedSessionId}/photo-sets`, "POST", {

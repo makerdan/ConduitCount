@@ -7,6 +7,7 @@ import {
   MAX_COUNT_ENTRY_PHOTOS,
   MAX_COUNT_ENTRY_PHOTO_BYTES,
 } from "./countEntryAttachments";
+import { isPhotoSetImagePath } from "./photoSetPaths";
 
 export const MAX_PHOTO_PIN_QUANTITY = 1_000_000;
 
@@ -40,7 +41,7 @@ export function countPhotoSetPhotosMatchScope(
   }
   const byPath = new Map(uploads.map((upload) => [upload.objectPath, upload]));
   return paths.every((path) => {
-    if (!/^\/objects\/uploads\/[a-zA-Z0-9/_-]+$/.test(path) || path.includes("..")) {
+    if (!isPhotoSetImagePath(path) && (!/^\/objects\/uploads\/[a-zA-Z0-9/_-]+$/.test(path) || path.includes(".."))) {
       return false;
     }
     const upload = byPath.get(path);

@@ -21,6 +21,7 @@
 - [Yard map location](yard-map-location.md) — one opt-in reading centers Google satellite; embedded previews may block geolocation.
 - [Vite browser fixture HTML](vite-browser-fixture-html.md) — explicit head/body prevent preview banner injection from breaking inline scripts.
 - [App Storage listing projections](app-storage-listing-projections.md) — GCS SDK field projections return raw metadata instead of deletable file handles.
+- [App Storage copy preconditions](app-storage-copy-preconditions.md) — preserve exact generation strings and do not assume SDK rewrite continuations retain create-only conditions.
 - [Shared count review boundaries](shared-count-review-boundaries.md) — pin reviews bind both the set and destination lines; live Yard reads must not alter account/history semantics.
 - [Photo capture handoff](photo-capture-handoff.md) — upload success alone does not make a photo set ready for a teammate.
 - [Photo cleanup claims](photo-cleanup-claims.md) — revoke attachability durably before deleting bytes; attachment writers must share the claim's lock.

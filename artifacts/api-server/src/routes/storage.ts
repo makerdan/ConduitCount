@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Readable } from "node:stream";
 import { Router, type IRouter, type RequestHandler } from "express";
 import {
@@ -20,8 +20,8 @@ import { MAX_COUNT_ENTRY_PHOTO_BYTES } from "../lib/countEntryAttachments";
 import {
   ObjectNotFoundError,
   ObjectStorageService,
-  privatePhotoUploadPath,
 } from "../lib/objectStorage";
+import { isPhotoSetImagePath, privatePhotoUploadPath } from "../lib/photoSetPaths";
 import {
   authorizePipeyardOwner,
   currentUserId,
@@ -225,8 +225,12 @@ router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
     entryLocationId = parsed.data.locationId ?? null;
   }
   try {
-    const uploadURL = await objectStorageService.getObjectEntityUploadURL();
-    const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+    const grant = entryPhotoSetId
+      ? await objectStorageService.requestPhotoSetImageUpload()
+      : await objectStorageService.getObjectEntityUploadURL().then(uploadURL => ({
+          uploadURL, objectPath: objectStorageService.normalizeObjectEntityPath(uploadURL),
+        }));
+    const { uploadURL, objectPath } = grant;
     await db.insert(imageUploadsTable).values({
       objectPath,
       userId,
@@ -317,7 +321,18 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
     if (!(await authorizePipeyardOwner(req, res, upload.userId))) return;
   }
   try {
-    const file = await objectStorageService.getObjectEntityFile(objectPath);
+    const file = await objectStorageService.getObjectEntityFile(objectPath).catch(async error => {
+      if (!(error instanceof ObjectNotFoundError) || !upload.photoSetId ||
+          !isPhotoSetImagePath(objectPath) || reportSessionId) throw error;
+      // The editor previews staged photos before saving. A saved reference,
+      // however, must never fall back to bytes a browser can still replace.
+      const [saved] = await db.select({ id: countPhotoSetsTable.id }).from(countPhotoSetsTable)
+        .where(and(eq(countPhotoSetsTable.id, upload.photoSetId),
+          sql`${countPhotoSetsTable.photos} @> ${JSON.stringify([{ objectPath }])}::jsonb`))
+        .limit(1);
+      if (saved) return objectStorageService.getObjectEntityFile(objectPath);
+      return objectStorageService.getPhotoSetImagePreview(objectPath);
+    });
     const response = await objectStorageService.downloadObject(file);
     if (reportSessionId) {
       const length = Number(response.headers.get("content-length"));
