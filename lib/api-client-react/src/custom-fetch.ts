@@ -1,7 +1,9 @@
 import { assertYardWriteAllowed, getSelectedYard } from "./yard-selection";
+import { apiProcessOperation, processStatusReason, processTraceHeader, rememberProcessReceipt, traceApiRequest, type ProcessTrace } from "./process-trace";
 
 export type CustomFetchOptions = RequestInit & {
   responseType?: "json" | "text" | "blob" | "auto";
+  processTrace?: ProcessTrace;
 };
 
 export type ErrorType<T = unknown> = ApiError<T>;
@@ -329,7 +331,16 @@ export async function customFetch<T = unknown>(
   options: CustomFetchOptions = {},
 ): Promise<T> {
   input = applyBaseUrl(input);
-  const { responseType = "auto", headers: headersInit, ...init } = options;
+  const { responseType = "auto", processTrace, headers: headersInit, ...init } = options;
+  const operation = apiProcessOperation(resolveUrl(input));
+  const requestTrace = traceApiRequest(operation, processTrace);
+  function assertWriteAllowed() {
+    try { assertYardWriteAllowed(); }
+    catch (error) {
+      requestTrace("blocked", "yard-change");
+      throw error;
+    }
+  }
 
   const method = resolveMethod(input, init.method);
 
@@ -344,7 +355,7 @@ export async function customFetch<T = unknown>(
   const isYardRequest = typeof window !== "undefined" && !isAdminWorkbenchRoute &&
     /\/api\/(yard|storage)\//.test(resolveUrl(input));
   const isYardWrite = isYardRequest && method !== "GET" && method !== "HEAD";
-  if (isYardWrite) assertYardWriteAllowed();
+  if (isYardWrite) assertWriteAllowed();
 
   if (
     typeof window !== "undefined" &&
@@ -371,7 +382,12 @@ export async function customFetch<T = unknown>(
   // Attach bearer token when an auth getter is configured and no
   // Authorization header has been explicitly provided.
   if (_authTokenGetter && !headers.has("authorization")) {
-    const token = await _authTokenGetter();
+    let token;
+    try { token = await _authTokenGetter(); }
+    catch (error) {
+      requestTrace("failed", "auth-unavailable");
+      throw error;
+    }
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
     }
@@ -380,13 +396,35 @@ export async function customFetch<T = unknown>(
   const requestInfo = { method, url: resolveUrl(input) };
 
   // Auth may have awaited while a storage notification opened the choice dialog.
-  if (isYardWrite) assertYardWriteAllowed();
-  const response = await fetch(input, { ...init, method, headers });
+  if (isYardWrite) assertWriteAllowed();
+  requestTrace("request");
+  let response: Response;
+  try { response = await fetch(input, { ...init, method, headers }); }
+  catch (error) {
+    const reason = init.signal?.aborted ? (init.signal.reason?.name === "TimeoutError" ? "timeout" : "cancelled") : "network";
+    requestTrace("failed", reason);
+    throw error;
+  }
+  // No diagnostic headers are sent. Only consume the app-issued ID on a
+  // non-redirected first-party response, never on a signed transfer.
+  const requestId = operation && !response.redirected ? response.headers.get(processTraceHeader) ?? undefined : undefined;
+  const reason = response.ok ? undefined : processStatusReason(response.status);
+  requestTrace("response", reason, response.status, requestId);
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);
-    throw new ApiError(response, errorData, requestInfo);
+    const error = new ApiError(response, errorData, requestInfo);
+    rememberProcessReceipt(error, response.status, requestId);
+    throw error;
   }
 
-  return (await parseSuccessBody(response, responseType, requestInfo)) as T;
+  try {
+    const value = await parseSuccessBody(response, responseType, requestInfo);
+    rememberProcessReceipt(value, response.status, requestId);
+    return value as T;
+  }
+  catch (error) {
+    requestTrace("failed", "decode", response.status, requestId);
+    throw error;
+  }
 }

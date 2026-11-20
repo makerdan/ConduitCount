@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  createSessionMapPin, deleteSessionMapPin, getGetCountSessionForAccountQueryKey, getSessionMap, getYardMapImage, moveSessionMapPin,
+  beginProcess, createSessionMapPin, deleteSessionMapPin, getGetCountSessionForAccountQueryKey, getSessionMap, getYardMapImage, moveSessionMapPin,
   type CatalogItem, type CountLocation, type YardMapCoordinates, type YardMapKind, type SessionMap,
 } from '@workspace/api-client-react';
 import { Link } from 'wouter';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { googleMapsKey } from '@/lib/google-yard-map';
 import { mapScopeHeader } from './yard-map-settings';
 import { YardSatelliteBoard, type MapMarker } from './yard-satellite-board';
+import { invalidateForProcess, processAccepted, processFailure, useProcessControl } from '@/lib/process-debug';
 
 const labels: Record<YardMapKind, string> = { image: 'Uploaded site map', satellite: 'Google satellite' };
 const sessionMapKey = (yard: string | null, sessionId: string, kind: YardMapKind) => ['session-yard-map', yard, sessionId, kind] as const;
@@ -66,23 +67,30 @@ function SessionMapEditor({ yard, sessionId, map, source, items, locations, acti
   const focusPin = markers.find(marker => marker.id === selected);
   const opts = mapScopeHeader(yard);
   async function run(action: 'add' | 'move' | 'remove', coordinates?: YardMapCoordinates) {
-    if (lock.current || noWrites || (action !== 'remove' && (!coordinates || coordinates.kind !== source.kind))) return;
-    if (action !== 'add' && !focusPin) return;
+    const trace = beginProcess('map-pin'); trace('start');
+    if (lock.current || noWrites || (action !== 'remove' && (!coordinates || coordinates.kind !== source.kind))) {
+      trace('blocked', noWrites ? 'permission' : lock.current ? 'pending' : 'validation'); return;
+    }
+    if (action !== 'add' && !focusPin) { trace('blocked', 'not-ready'); return; }
+    trace('validated');
     lock.current = true; setPending(true); setNotice(null);
     try {
-      const pin = action === 'add' && coordinates ? await createSessionMapPin(sessionId, source.id, { itemId: choice, locationId: location || null, coordinates }, opts)
-        : action === 'move' && coordinates && focusPin ? await moveSessionMapPin(sessionId, source.id, focusPin.id, coordinates, opts) : null;
-      if (action === 'remove' && focusPin) await deleteSessionMapPin(sessionId, source.id, focusPin.id, opts);
+      const request = { ...opts, processTrace: trace };
+      const pin = action === 'add' && coordinates ? await createSessionMapPin(sessionId, source.id, { itemId: choice, locationId: location || null, coordinates }, request)
+        : action === 'move' && coordinates && focusPin ? await moveSessionMapPin(sessionId, source.id, focusPin.id, coordinates, request) : null;
+      if (action === 'remove' && focusPin) await deleteSessionMapPin(sessionId, source.id, focusPin.id, request);
+      processAccepted(trace, pin);
       const queryKey = sessionMapKey(yard, sessionId, source.kind);
       client.setQueryData<SessionMap>(queryKey, previous => {
         if (!previous || previous.source?.id !== source.id) return previous;
         return { ...previous, pins: pin ? [...previous.pins.filter(p => p.id !== pin.id), pin].sort((a,b) => a.id.localeCompare(b.id)) : previous.pins.filter(p => p.id !== focusPin?.id) };
       });
-      void client.invalidateQueries({ queryKey });
-      void client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(sessionId) });
+      void invalidateForProcess(trace, client, queryKey, getGetCountSessionForAccountQueryKey(sessionId));
       setSelected(pin?.id ?? null); setPlacement(null);
       setNotice({ error: false, text: action === 'remove' ? 'Pin removed.' : 'Pin saved.' });
+      trace('ui-updated');
     } catch (error) {
+      processFailure(trace, error);
       setNotice({ error: true, text: error instanceof Error ? error.message : 'Could not save the pin.' });
       void client.invalidateQueries({ queryKey: sessionMapKey(yard, sessionId, source.kind) });
     } finally { lock.current = false; setPending(false); }
@@ -90,6 +98,8 @@ function SessionMapEditor({ yard, sessionId, map, source, items, locations, acti
   const onPlace = (coords: YardMapCoordinates) => { if (placement) void run(placement, coords); };
   const onSelect = (id: string) => { if (!lock.current) { setSelected(id); setPlacement(null); setNotice(null); } };
   const placing = !!placement && !pending && !noWrites;
+  useProcessControl('map-pin', true, noWrites ? 'permission' : pending ? 'pending' : !boardReady ? 'not-ready' :
+    !items.some(item => item.id === choice) || !locations.some(loc => (loc.id ?? '') === location) ? 'validation' : undefined);
   return <div className="min-w-0 space-y-3">
     {!noWrites && <div className="space-y-2 rounded-lg border border-[#e4e1d8] p-3">
       <div className="grid gap-2 sm:grid-cols-2">
@@ -133,12 +143,15 @@ function ImageBoard({ yard, sourceId, markers, selected, placing, onSelect, onPl
   const [keyboardPoint, setKeyboardPoint] = useState({ x: 0.5, y: 0.5 });
   useEffect(() => {
     const controller = new AbortController();
+    const trace = beginProcess('map-view');
+    trace(retry ? 'retry' : 'start');
     let objectUrl: string | undefined;
     onReady(false);
-    void getYardMapImage(sourceId, { ...mapScopeHeader(yard), signal: controller.signal }).then(blob => {
+    void getYardMapImage(sourceId, { ...mapScopeHeader(yard), signal: controller.signal, processTrace: trace }).then(blob => {
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob); setUrl(objectUrl);
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+      trace('prepared');
+    }).catch(error => { if (!controller.signal.aborted) { processFailure(trace, error); setFailed(true); } else trace('cancelled', 'cancelled'); });
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [yard, sourceId, retry, onReady]);
   if (failed) return <div role="alert" className="space-y-2 text-sm"><p>The protected site map could not be displayed.</p><Button type="button" variant="outline" onClick={() => { setFailed(false); setUrl(''); setRetry(v => v + 1); }}>Retry site map</Button></div>;

@@ -121,6 +121,7 @@ import {
   searchPipeyardAccounts,
 } from "../lib/pipeyardAdmin";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { processCheckpoint } from "../lib/process-trace";
 import { countEntryPhotosMatchScope } from "../lib/countEntryAttachments";
 import {
   findPrivateCatalogConflicts,
@@ -179,6 +180,7 @@ function currentUserId(req: Request) {
 function requireUserId(req: Request, res: Response): string | null {
   const userId = currentUserId(req);
   if (!userId) res.status(401).json({ error: "Unauthorized" });
+  else processCheckpoint(req, "authorized");
   return userId;
 }
 
@@ -190,13 +192,17 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
   }
   if (req.query.userId !== undefined) {
     const targetUserId = await resolvePipeyardUserId(req, res);
+    if (targetUserId) processCheckpoint(req, "authorized");
     return targetUserId ? { userId: targetUserId, workspaceId: null } : null;
   }
   const queryWorkspaceId = typeof req.query.workspaceId === "string"
     ? req.query.workspaceId
     : null;
   const workspaceId = req.get("x-workspace-id") ?? queryWorkspaceId;
-  if (!workspaceId) return { userId, workspaceId: null };
+  if (!workspaceId) {
+    processCheckpoint(req, "authorized");
+    return { userId, workspaceId: null };
+  }
   if (!UUID_PATTERN.test(workspaceId)) {
     res.status(404).json({ error: "Yard not found" });
     return null;
@@ -215,6 +221,7 @@ async function requireScope(req: Request, res: Response): Promise<DataScope | nu
     res.status(404).json({ error: "Yard not found" });
     return null;
   }
+  processCheckpoint(req, "authorized");
   return { userId, workspaceId };
 }
 
@@ -266,7 +273,10 @@ router.post("/yard/shelves", async (req, res): Promise<void> => {
   if (!scope) return;
   const parsed = CreateYardShelfBody.safeParse({ name: typeof req.body?.name === "string" ? req.body.name.trim() : req.body?.name });
   if (!parsed.success) { res.status(400).json({ error: "Enter a shelf name from 1 to 80 characters" }); return; }
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   const [shelf] = await db.insert(yardShelvesTable).values({ ...scope, name: parsed.data.name }).returning();
+  processCheckpoint(req, "persistence-finished");
   res.status(201).json(CreateYardShelfResponse.parse(shelfResponse(shelf)));
 });
 
@@ -281,11 +291,14 @@ router.patch("/yard/shelves/:shelfId", async (req, res): Promise<void> => {
   if (!params.success || !parsed.success || (parsed.data.name === undefined && parsed.data.retired === undefined)) {
     res.status(400).json({ error: "Enter a valid shelf name or retire the shelf" }); return;
   }
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   const [shelf] = await db.update(yardShelvesTable).set({
     ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
     ...(parsed.data.retired === true ? { retiredAt: new Date() } : {}),
   }).where(and(eq(yardShelvesTable.id, params.data.shelfId), shelfScope(scope))).returning();
   if (!shelf) { res.status(404).json({ error: "Shelf not found in this Yard" }); return; }
+  processCheckpoint(req, "persistence-finished");
   res.json(UpdateYardShelfResponse.parse(shelfResponse(shelf)));
 });
 
@@ -545,15 +558,18 @@ async function requireRecordScope(
   }
   if (workspaceId) {
     if (await getWorkspaceRole(actorId, workspaceId)) {
+      processCheckpoint(req, "authorized");
       return { userId: actorId, workspaceId };
     }
     if (req.get("x-count-scope") !== "selected" && await isPipeyardAdministrator(actorId)) {
+      processCheckpoint(req, "authorized");
       return { userId: ownerId, workspaceId, administratorOverride: true };
     }
     res.status(404).json({ error: "Pipeyard record not found" });
     return null;
   }
   if (!(await authorizePipeyardOwner(req, res, ownerId))) return null;
+  processCheckpoint(req, "authorized");
   return { userId: ownerId, workspaceId: null };
 }
 
@@ -706,7 +722,10 @@ router.put("/yard/personal-name", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Yard name must be between 1 and 120 characters" });
     return;
   }
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   await savePersonalNameInOrder(userId, parsed.data.name);
+  processCheckpoint(req, "persistence-finished");
   res.json(parsed.data);
 });
 
@@ -726,6 +745,8 @@ router.put("/yard/personal-settings", async (req, res): Promise<void> => {
     res.status(400).json({ error: "Choose a supported default counting method" });
     return;
   }
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   await db.insert(yardPersonalPreferencesTable).values({
     userId,
     name: "Company Yard",
@@ -734,6 +755,7 @@ router.put("/yard/personal-settings", async (req, res): Promise<void> => {
     target: yardPersonalPreferencesTable.userId,
     set: { defaultCountMethod: parsed.data.defaultCountMethod },
   });
+  processCheckpoint(req, "persistence-finished");
   res.json(SavePersonalSettingsResponse.parse(parsed.data));
 });
 
@@ -1569,6 +1591,8 @@ router.post("/yard/items", async (req, res): Promise<void> => {
     res.status(400).json({ error: parsed.error.message });
     return;
   }
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   const item = await db.transaction(async (tx) => {
     if (!(await lockAttachableImages(tx, scope, parsed.data.images))) return null;
     const [created] = await tx
@@ -1581,12 +1605,14 @@ router.post("/yard/items", async (req, res): Promise<void> => {
     res.status(403).json({ error: "One or more images are not owned by you" });
     return;
   }
+  processCheckpoint(req, "persistence-finished");
   res.status(201).json(CreateYardItemResponse.parse(item));
 });
 
 router.post("/yard/items/import-supplied", async (req, res): Promise<void> => {
   const scope = await requireScope(req, res);
   if (!scope) return;
+  processCheckpoint(req, "persistence-start");
   const result = await importSuppliedCatalogForUser(scope.userId, (rows) =>
     db
       .insert(yardItemsTable)
@@ -1599,6 +1625,7 @@ router.post("/yard/items/import-supplied", async (req, res): Promise<void> => {
       })
       .returning({ id: yardItemsTable.id }),
   );
+  processCheckpoint(req, "persistence-finished");
   res.json(ImportSuppliedCatalogResponse.parse(result));
 });
 
@@ -1652,6 +1679,8 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
   }
   const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
   if (!scope) return;
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   const item = await db.transaction(async (tx) => {
     if (!(await lockAttachableImages(tx, scope, parsed.data.images))) return null;
     const [updated] = await tx
@@ -1669,6 +1698,7 @@ router.patch("/yard/items/:itemId", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Catalog item not found" });
     return;
   }
+  processCheckpoint(req, "persistence-finished");
   res.json(UpdateYardItemForAccountResponse.parse(item));
 });
 
@@ -1834,6 +1864,8 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
     return;
   }
   const title = getCountSessionTitle(parsed.data.title, parsed.data.countDate);
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   const session = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(countSessionsTable)
@@ -1867,6 +1899,7 @@ router.post("/yard/sessions", async (req, res): Promise<void> => {
       .returning();
     return sessionWithLocation;
   });
+  processCheckpoint(req, "persistence-finished");
   res.status(201).json(CreateCountSessionResponse.parse(session));
 });
 
@@ -1987,6 +2020,8 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
   }
   const scope = await requireRecordScope(req, res, existing.userId, existing.workspaceId);
   if (!scope || !matchesSelectedYard(req, res, existing.workspaceId)) return;
+  processCheckpoint(req, "validated");
+  processCheckpoint(req, "persistence-start");
   const result = await db.transaction(async (tx) => {
     const [lockedSession] = await tx
       .select()
@@ -2124,6 +2159,7 @@ router.patch("/yard/sessions/:sessionId", async (req, res): Promise<void> => {
     return;
   }
   const { session } = result;
+  processCheckpoint(req, "persistence-finished");
   res.json(UpdateCountSessionForAccountResponse.parse(session));
 });
 
@@ -2223,6 +2259,7 @@ router.put(
     ) {
       return;
     }
+    processCheckpoint(req, "persistence-start");
     const result = await mutateInProgressSession(
       scope, session.id, "Count session or catalog item not found",
       async (tx) => {
@@ -2289,7 +2326,7 @@ router.put(
       res.status(result.status).json({ error: result.error });
       return;
     }
-    if (result.value) res.json(result.value);
+    if (result.value) { processCheckpoint(req, "persistence-finished"); res.json(result.value); }
   },
 );
 
@@ -2362,6 +2399,7 @@ router.put(
     ) {
       return;
     }
+    processCheckpoint(req, "persistence-start");
     const result = await mutateInProgressSession(
       scope, session.id, "Count session, location, or catalog item not found",
       async (tx) => {
@@ -2427,7 +2465,7 @@ router.put(
       res.status(result.status).json({ error: result.error });
       return;
     }
-    if (result.value) res.json(result.value);
+    if (result.value) { processCheckpoint(req, "persistence-finished"); res.json(result.value); }
   },
 );
 
@@ -2701,6 +2739,8 @@ router.post(
       res.status(400).json({ error: "Photo set names must contain non-space characters" });
       return;
     }
+    processCheckpoint(req, "validated");
+    processCheckpoint(req, "persistence-start");
     const result = await mutateInProgressSession(
       scope,
       session.id,
@@ -2756,6 +2796,7 @@ router.post(
       } else res.status(404).json({ error: "Session location not found" });
       return;
     }
+    processCheckpoint(req, "persistence-finished");
     res.status(201).json(CreateCountPhotoSetResponse.parse(result.value.photoSet));
   },
 );
@@ -2832,6 +2873,8 @@ router.put(
       ))
     ) return;
 
+    processCheckpoint(req, "validated");
+    processCheckpoint(req, "persistence-start");
     const result = await mutateInProgressSession(
       scope,
       session.id,
@@ -2887,6 +2930,7 @@ router.put(
       res.status(404).json({ error: "Photo set not found" });
       return;
     }
+    processCheckpoint(req, "persistence-finished");
     res.json(UpdateCountPhotoSetResponse.parse(result.value.photoSet));
   },
 );
@@ -3181,6 +3225,7 @@ router.post(
       });
       return;
     }
+    processCheckpoint(req, "persistence-finished");
     res.json(ApplyCountPhotoSetResponse.parse(result.value));
   },
 );

@@ -3,6 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Archive, Download, Pencil, Plus, Printer, Search, X } from 'lucide-react';
 import { getListYardShelvesQueryKey, useCreateYardShelf, useListYardShelves, useUpdateYardShelf } from '@workspace/api-client-react';
 import type { CatalogItem, YardShelf } from '@workspace/api-client-react';
+import { beginProcess } from '@workspace/api-client-react';
+import { processAccepted, processFailure, observeRefresh, useProcessControl } from '@/lib/process-debug';
 import { Button } from '@/components/ui/button';
 import { downloadLabel, downloadLabelSheet, itemLabel, printLabels, renderLabelSvg, shelfLabel, type LabelSpec } from '@/lib/barcode-labels';
 
@@ -39,22 +41,26 @@ export function BarcodeTools({ items, onDirtyChange }: { items: CatalogItem[]; o
 
   const addShelf = (event: FormEvent) => {
     event.preventDefault();
+    const trace = beginProcess('shelf-save'); trace('start');
     const name = newName.trim();
-    if (!name) { setFeedback({ kind: 'error', message: 'Enter a shelf name.' }); return; }
+    if (!name) { trace('blocked', 'validation'); setFeedback({ kind: 'error', message: 'Enter a shelf name.' }); return; }
+    trace('validated');
     setFeedback(null);
     create.mutate({ data: { name } }, {
-      onSuccess: async shelf => { setNewName(''); await refresh(); setFeedback({ kind: 'status', message: `Shelf "${shelf.name}" added. Download or print its label below.` }); },
-      onError: () => setFeedback({ kind: 'error', message: 'The shelf could not be added. Check your connection and try again.' }),
+      onSuccess: async shelf => { processAccepted(trace, shelf); setNewName(''); await observeRefresh(trace, client, [getListYardShelvesQueryKey()], refresh); setFeedback({ kind: 'status', message: `Shelf "${shelf.name}" added. Download or print its label below.` }); trace('ui-updated'); },
+      onError: error => { processFailure(trace, error); setFeedback({ kind: 'error', message: 'The shelf could not be added. Check your connection and try again.' }); },
     });
   };
   const saveRename = (event: FormEvent) => {
     event.preventDefault();
-    if (!editing) return;
+    const trace = beginProcess('shelf-save'); trace('start');
+    if (!editing) { trace('blocked', 'not-ready'); return; }
     const name = editing.name.trim();
-    if (!name) { setFeedback({ kind: 'error', message: 'Enter a shelf name.' }); return; }
+    if (!name) { trace('blocked', 'validation'); setFeedback({ kind: 'error', message: 'Enter a shelf name.' }); return; }
+    trace('validated');
     update.mutate({ shelfId: editing.id, data: { name } }, {
-      onSuccess: async () => { setEditing(null); await refresh(); setFeedback({ kind: 'status', message: 'Shelf renamed. Reprint its label so the readable name matches.' }); },
-      onError: () => setFeedback({ kind: 'error', message: 'The shelf could not be renamed. Try again.' }),
+      onSuccess: async shelf => { processAccepted(trace, shelf); setEditing(null); await observeRefresh(trace, client, [getListYardShelvesQueryKey()], refresh); setFeedback({ kind: 'status', message: 'Shelf renamed. Reprint its label so the readable name matches.' }); trace('ui-updated'); },
+      onError: error => { processFailure(trace, error); setFeedback({ kind: 'error', message: 'The shelf could not be renamed. Try again.' }); },
     });
   };
   const retire = () => {
@@ -65,15 +71,22 @@ export function BarcodeTools({ items, onDirtyChange }: { items: CatalogItem[]; o
     });
   };
   const printAll = () => {
+    const trace = beginProcess('label-output'); trace('start');
     const labels = [...items.map(itemLabel), ...activeShelves.map(shelfLabel)];
-    if (!labels.length) { setFeedback({ kind: 'error', message: 'There are no catalog items or active shelves to print.' }); return; }
+    if (!labels.length) { trace('blocked', 'not-ready'); setFeedback({ kind: 'error', message: 'There are no catalog items or active shelves to print.' }); return; }
     try {
-      if (!printLabels(labels, `ConduitCount internal labels - ${items.length} SKUs, ${activeShelves.length} shelves`)) setFeedback({ kind: 'error', message: 'Your browser blocked the print window. Allow pop-ups for this site and try again.' });
-    } catch { setFeedback({ kind: 'error', message: 'Labels could not be prepared for printing.' }); }
+      if (!printLabels(labels, `ConduitCount internal labels - ${items.length} SKUs, ${activeShelves.length} shelves`)) {
+        trace('blocked', 'popup-blocked');
+        setFeedback({ kind: 'error', message: 'Your browser blocked the print window. Allow pop-ups for this site and try again.' });
+      } else trace('prepared');
+    } catch { trace('failed', 'unexpected'); setFeedback({ kind: 'error', message: 'Labels could not be prepared for printing.' }); }
   };
   const download = (label: LabelSpec) => {
-    try { downloadLabel(label); } catch { setFeedback({ kind: 'error', message: 'That label could not be generated.' }); }
+    const trace = beginProcess('label-output'); trace('start');
+    try { downloadLabel(label); trace('done'); }
+    catch { trace('failed', 'unexpected'); setFeedback({ kind: 'error', message: 'That label could not be generated.' }); }
   };
+  useProcessControl('shelf-save', true, busy ? 'pending' : undefined);
 
   return <div className="space-y-5" data-testid="panel-barcode-tools">
     <div className="rounded-xl border border-[#d9d6cc] bg-[#e9ece4] p-4 text-sm leading-6 text-[#4f5c55]" data-testid="text-label-usage">
@@ -101,8 +114,9 @@ export function BarcodeTools({ items, onDirtyChange }: { items: CatalogItem[]; o
       </label>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" disabled={shelves.isLoading || shelves.isError || items.length + activeShelves.length === 0} data-testid="button-download-label-sheet" onClick={() => {
-          try { downloadLabelSheet([...items.map(itemLabel), ...activeShelves.map(shelfLabel)], 'ConduitCount internal Yard labels'); }
-          catch { setFeedback({ kind: 'error', message: 'The label sheet could not be generated. Try again.' }); }
+           const trace = beginProcess('label-output'); trace('start');
+           try { downloadLabelSheet([...items.map(itemLabel), ...activeShelves.map(shelfLabel)], 'ConduitCount internal Yard labels'); trace('done'); }
+           catch { trace('failed', 'unexpected'); setFeedback({ kind: 'error', message: 'The label sheet could not be generated. Try again.' }); }
         }}><Download size={16}/>Download sheet</Button>
         <Button type="button" onClick={printAll} disabled={shelves.isLoading || shelves.isError || items.length + activeShelves.length === 0} className="bg-[#21302d] text-white" data-testid="button-print-all-labels"><Printer size={16}/>Print all Yard labels ({items.length + activeShelves.length})</Button>
       </div>

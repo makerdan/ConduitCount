@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
-import { useImportCatalogItems } from '@workspace/api-client-react';
+import { beginProcess, useImportCatalogItems, type ProcessTrace } from '@workspace/api-client-react';
+import { processAccepted, processFailure, useProcessControl } from '@/lib/process-debug';
 import type { CatalogImportItemInput, CatalogItem } from '@workspace/api-client-react';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ type CheckedRow = {
 type Props = {
   existingItems: CatalogItem[];
   close: () => void;
-  onImported: (result: { created: number; existing: number }) => void;
+  onImported: (result: { created: number; existing: number }, trace: ProcessTrace) => void;
 };
 
 function parseLength(value: string): 10 | 16 | 20 | null {
@@ -127,6 +128,8 @@ export function CatalogImportDialog({ existingItems, close, onImported }: Props)
 
   const selectFile = async (file?: File) => {
     if (!file) return;
+    const trace = beginProcess('catalog-import');
+    trace('start');
     setError('');
     setGrid(null);
     setMapping(null);
@@ -137,7 +140,9 @@ export function CatalogImportDialog({ existingItems, close, onImported }: Props)
       const parsed = await parseCatalogFile(file, pdfWorkerUrl);
       setGrid(parsed);
       setMapping(guessColumnMapping(parsed.headers));
+      trace('prepared');
     } catch (cause) {
+      trace('failed', 'decode');
       setError(cause instanceof Error ? cause.message : 'This file could not be parsed. Try another supported file.');
     } finally {
       setParsing(false);
@@ -146,11 +151,15 @@ export function CatalogImportDialog({ existingItems, close, onImported }: Props)
   };
 
   const importRows = () => {
-    if (readyRows.length === 0 || importMutation.isPending) return;
+    const trace = beginProcess('catalog-import');
+    trace('start');
+    if (readyRows.length === 0 || importMutation.isPending) { trace('blocked', importMutation.isPending ? 'pending' : 'validation'); return; }
+    trace('validated');
     setError('');
     importMutation.mutate({ data: { items: readyRows.map((row) => row.item!) } }, {
-      onSuccess: (result) => onImported({ created: result.created, existing: result.existing }),
+      onSuccess: (result) => { processAccepted(trace, result); onImported({ created: result.created, existing: result.existing }, trace); },
       onError: (cause) => {
+        processFailure(trace, cause);
         const responseData = cause instanceof Error ? (cause as Error & { data?: unknown }).data : undefined;
         const serverMessage = responseData && typeof responseData === 'object' && 'error' in responseData
           ? (responseData as { error?: unknown }).error
@@ -162,6 +171,7 @@ export function CatalogImportDialog({ existingItems, close, onImported }: Props)
       },
     });
   };
+  useProcessControl('catalog-import', true, parsing || importMutation.isPending ? 'pending' : readyRows.length === 0 ? 'validation' : undefined);
 
   const updateMapping = (field: CatalogField, value: string) => {
     setMapping((current) => current ? { ...current, [field]: Number(value) } : current);
@@ -256,7 +266,7 @@ export function CatalogImportDialog({ existingItems, close, onImported }: Props)
     </>}
 
     <div className="flex flex-wrap justify-end gap-2 border-t border-[#e4e1d7] pt-4">
-      <Button variant="outline" onClick={close} disabled={importMutation.isPending || parsing}>Cancel</Button>
+      <Button variant="outline" onClick={() => { beginProcess('catalog-import')('cancelled', 'cancelled'); close(); }} disabled={importMutation.isPending || parsing}>Cancel</Button>
       <Button onClick={importRows} disabled={readyRows.length === 0 || importMutation.isPending || parsing} className="bg-[#315e45] text-white" data-testid="button-confirm-catalog-import">
         {importMutation.isPending ? 'Importing…' : `Import ${readyRows.length} valid row${readyRows.length === 1 ? '' : 's'}`}
       </Button>

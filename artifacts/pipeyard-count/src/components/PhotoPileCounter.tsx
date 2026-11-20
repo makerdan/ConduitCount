@@ -18,6 +18,7 @@ import {
   type CountPhotoReview,
   type CountPhotoSet,
   type CountPhotoSetInput,
+  beginProcess,
 } from "@workspace/api-client-react";
 import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevision, revisionOf, sessionPhotoKey, sessionYardHeaders, sharedRefresh } from '@/lib/shared-count';
 import { maxSetPhotos, photoContentType, putPhoto } from '@/lib/physical-photo-upload';
@@ -45,6 +46,8 @@ import {
   Upload,
   X,
 } from "lucide-react";
+
+import { invalidateForProcess, processAccepted, processFailure, useProcessControl } from "@/lib/process-debug";
 
 export type PhotoPileCounterProps = {
   sessionId: string;
@@ -215,25 +218,31 @@ export function PhotoPileCounter({
   };
 
   const createNewSet = () => {
-    if (readOnly || creating) return;
+    const trace = beginProcess('photo-set-create');
+    trace('start');
+    if (readOnly || creating) { trace('blocked', readOnly ? 'permission' : 'pending'); return; }
     const title = newSetTitle.trim();
     if (!title) {
+      trace('blocked', 'validation');
       setStatus({ kind: "error", message: "Enter a name for this photo set." });
       return;
     }
     if (title.length > 120) {
+      trace('blocked', 'validation');
       setStatus({ kind: "error", message: "Set names must be 120 characters or fewer." });
       return;
     }
-    if (dirty && !window.confirm("Discard unsaved edits and create a separate photo set?")) return;
+    if (dirty && !window.confirm("Discard unsaved edits and create a separate photo set?")) { trace('cancelled', 'cancelled'); return; }
+    trace('validated');
     setCreating(true);
     const input: CountPhotoSetInput = { locationId, title, compositionMode: "horizontal", photos: [], pins: [] };
     createSet.mutate({ sessionId, data: input }, {
       onSuccess: saved => {
+        processAccepted(trace, saved);
         stopDraftUploads();
         setUploadStates({});
         queryClient.setQueryData<CountPhotoSet[]>(listKey, current => [...(current ?? []).filter(set => set.id !== saved.id), saved]);
-        void queryClient.invalidateQueries({ queryKey: listKey });
+        void invalidateForProcess(trace, queryClient, listKey);
         setBlockedByConflict(false);
         setBaseline(revisionOf(saved));
         setReviewed(null);
@@ -246,8 +255,10 @@ export function PhotoPileCounter({
         setShowNewSetForm(false);
         setStatus({ kind: "success", message: "Photo set created and saved." });
         setCreating(false);
+        trace('ui-updated');
       },
-      onError: () => {
+      onError: error => {
+        processFailure(trace, error);
         setStatus({ kind: "error", message: "Could not create this photo set. Try again." });
         setCreating(false);
       },
@@ -264,12 +275,18 @@ export function PhotoPileCounter({
   };
 
   const save = () => {
-    if (!activeSet || !draft || readOnly || photoConflict || baseline !== remoteRevision || updateSet.isPending) return;
+    const trace = beginProcess('photo-set-save');
+    trace('start');
+    if (!activeSet || !draft || readOnly || photoConflict || baseline !== remoteRevision || updateSet.isPending) {
+      trace('blocked', readOnly ? 'permission' : photoConflict || baseline !== remoteRevision ? 'conflict' : updateSet.isPending ? 'pending' : 'not-ready'); return;
+    }
     if (!draft.title.trim()) {
+      trace('blocked', 'validation');
       setStatus({ kind: "error", message: "Give this photo set a name before saving." });
       return;
     }
     if (draft.pins.some(pin => !pin.label.trim() || !pin.itemId || !Number.isInteger(pin.quantity) || pin.quantity < 0)) {
+      trace('blocked', 'validation');
       setStatus({ kind: "error", message: "Each pin needs a label, whole-number quantity, and catalog item mapping." });
       return;
     }
@@ -282,26 +299,31 @@ export function PhotoPileCounter({
     };
     const savedSetId = activeSet.id;
     const savedRevision = draftRevision.current;
+    trace('validated');
     updateSet.mutate({ photoSetId: savedSetId, data: input }, {
       onSuccess: async saved => {
+        processAccepted(trace, saved);
         await queryClient.cancelQueries({ queryKey: listKey, exact: true });
         queryClient.setQueryData<CountPhotoSet[]>(listKey, current => current?.map(set => set.id === saved.id && revisionOf(set) === baseline ? saved : set));
         // Cache the originating set, but never replace another editor or edits
         // made after this request began.
-        void queryClient.invalidateQueries({ queryKey: listKey });
-        if (initializedId.current !== savedSetId) return;
+        void invalidateForProcess(trace, queryClient, listKey);
+        if (initializedId.current !== savedSetId) { trace('cancelled', 'cancelled'); return; }
         setBaseline(revisionOf(saved));
         setReviewed(null);
         if (draftRevision.current !== savedRevision) {
+          trace('draft-updated', 'draft');
           setStatus({ kind: "info", message: "Earlier edits saved. Your newer changes are still unsaved." });
           return;
         }
         setDraft({ title: saved.title, compositionMode: saved.compositionMode, photos: saved.photos.map(photo => ({ ...photo })), pins: saved.pins.map(pin => ({ ...pin })) });
         setDirty(false);
         setStatus({ kind: "success", message: "All photo, pin, and mapping changes are saved." });
-        void queryClient.invalidateQueries({ queryKey: listKey });
+        trace('ui-updated');
+        void invalidateForProcess(trace, queryClient, listKey);
       },
       onError: error => {
+        processFailure(trace, error);
         if (initializedId.current === savedSetId && (countConflict(error) || deniedCountAccess(error))) void handleConflict();
         if (initializedId.current === savedSetId) setStatus({ kind: "error", message: "Save failed. Your edits are still here; retry when connected." });
       },
@@ -331,10 +353,17 @@ export function PhotoPileCounter({
     });
   };
 
-  const uploadOne = async (file: File, key: string, signal = uploadTarget.current.signal) => {
+  const uploadOne = async (file: File, key: string, signal = uploadTarget.current.signal, retry = false) => {
     const stillCurrent = () => !signal.aborted && uploadKeys.current.has(key);
     const contentType = photoContentType(file);
-    if (!activeSet || !contentType || !stillCurrent()) return;
+    const trace = beginProcess('photo-transfer');
+    trace(retry ? 'retry' : 'start');
+    if (!activeSet || !contentType || !stillCurrent()) {
+      if (!stillCurrent()) trace('cancelled', 'cancelled');
+      else trace('blocked', contentType ? 'not-ready' : 'validation');
+      return;
+    }
+    let transferring = false;
     setUploadStates(current => ({ ...current, [key]: { state: "uploading", progress: 0, file } }));
     try {
       const result = await requestUpload.mutateAsync({
@@ -347,11 +376,14 @@ export function PhotoPileCounter({
             photoSetId: activeSet.id,
           },
       });
-      if (!stillCurrent()) return;
+      processAccepted(trace, result);
+      if (!stillCurrent()) { trace('cancelled', 'cancelled'); return; }
+      transferring = true;
+      trace('transfer-start');
       await putPhoto(result.uploadURL, file, progress => {
         setUploadStates(current => current[key] ? { ...current, [key]: { ...current[key], progress } } : current);
       }, signal);
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) { trace('cancelled', 'cancelled'); return; }
       uploadKeys.current.delete(key);
       draftRevision.current += 1;
       setDraft(current => {
@@ -367,8 +399,10 @@ export function PhotoPileCounter({
       });
       setDirty(true);
       setStatus({ kind: "info", message: "Upload complete. Save the set to preserve this photo." });
-    } catch {
-      if (!stillCurrent()) return;
+      trace('draft-updated', 'draft');
+    } catch (error) {
+      if (!stillCurrent()) { trace('cancelled', 'cancelled'); return; }
+      if (transferring) trace('failed', 'storage'); else processFailure(trace, error);
       setUploadStates(current => ({ ...current, [key]: { state: "failed", progress: 0, file, message: "Upload failed. Retry or remove this photo." } }));
       setStatus({ kind: "error", message: `${file.name} did not upload. Retry or remove it.` });
     }
@@ -378,12 +412,15 @@ export function PhotoPileCounter({
     if (!files || !draft || !activeSet || readOnly) return;
     const nextPhotos = [...draft.photos];
     const nextUploads: Array<{ file: File; key: string }> = [];
+    let invalid = false;
     for (const file of Array.from(files)) {
       if (!photoContentType(file)) {
+        invalid = true;
         setStatus({ kind: "error", message: `${file.name}: choose JPG, PNG, or WEBP up to 10 MB.` });
         continue;
       }
       if (nextPhotos.length >= maxSetPhotos) {
+        invalid = true;
         setStatus({ kind: "error", message: "A photo set can contain up to 12 photos." });
         break;
       }
@@ -393,6 +430,7 @@ export function PhotoPileCounter({
       nextPhotos.push({ objectPath: key, position: nextPhotos.length, ...defaults });
       nextUploads.push({ file, key });
     }
+    if (invalid) beginProcess('photo-transfer')('blocked', 'validation');
     if (nextUploads.length) {
       changed({
         photos: nextPhotos.map((photo, index) => ({
@@ -498,29 +536,34 @@ export function PhotoPileCounter({
   }, [activeSet, items, locationId, savedLines, destinationKind]);
   const applySignature = JSON.stringify([activeId, remoteRevision, destinationKind, reviewedRows]);
   const applyReviewedTotals = () => {
-    if (!activeSet || !draft || readOnly || dirty || photoConflict || baseline !== remoteRevision || applySet.isPending || draft.pins.some(pin => !pin.label.trim() || !pin.itemId)) return;
+    const trace = beginProcess('photo-apply');
+    trace('start');
+    if (!activeSet || !draft || readOnly || dirty || photoConflict || baseline !== remoteRevision || applySet.isPending || draft.pins.some(pin => !pin.label.trim() || !pin.itemId)) {
+      trace('blocked', readOnly ? 'permission' : photoConflict || baseline !== remoteRevision ? 'conflict' : applySet.isPending ? 'pending' : dirty ? 'draft' : 'validation'); return;
+    }
     if (onBeforeApply && !onBeforeApply()) {
+      trace('blocked', 'draft');
       setStatus({ kind: "error", message: "Save or remove unsaved count-entry edits before applying photo totals." });
       return;
     }
-    if (reviewed !== applySignature) return;
+    if (reviewed !== applySignature) { trace('blocked', 'validation'); return; }
+    trace('validated');
     const data: CountPhotoReview = { lines: reviewedRows.map(({ itemId, revision, unitLength }) => ({ itemId, revision, unitLength })) };
     setReviewed(null);
     onApplyPendingChange?.(true);
     applySet.mutate({ photoSetId: activeSet.id, data }, {
       onSuccess: async result => {
+        processAccepted(trace, result);
         await queryClient.cancelQueries({ queryKey: listKey, exact: true });
         queryClient.setQueryData<CountPhotoSet[]>(listKey, current => current?.map(set => set.id === result.photoSet.id && revisionOf(set) === baseline ? result.photoSet : set));
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: listKey }),
-          queryClient.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(sessionId) }),
-          queryClient.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }),
-          queryClient.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() }),
-        ]);
+        await invalidateForProcess(trace, queryClient, listKey, getGetCountSessionForAccountQueryKey(sessionId),
+          getListCountSessionsQueryKey(), getGetYardSummaryQueryKey());
         onApplyPendingChange?.(false);
         setStatus({ kind: "success", message: `Applied ${result.appliedTotals.length} grouped catalog total${result.appliedTotals.length === 1 ? "" : "s"} to this count.` });
+        trace('ui-updated');
       },
-      onError: () => {
+      onError: error => {
+        processFailure(trace, error);
         onApplyPendingChange?.(false);
         void setsQuery.refetch();
         void queryClient.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(sessionId) });
@@ -535,6 +578,14 @@ export function PhotoPileCounter({
   const hasAppliedCounts = appliedTotals.some(total => total.quantity > 0);
   const incompletePins = draft?.pins.filter(pin => !pin.label.trim() || !pin.itemId) ?? [];
   const hasPendingUploads = Object.values(uploadStates).some(upload => upload.state === "uploading");
+  const pendingCount = draft?.photos.filter(photo => photo.objectPath.startsWith("pending:")).length ?? 0;
+  useProcessControl('photo-set-create', !setsQuery.isLoading && (!setsQuery.isError || !!setsQuery.data) && (!draft || showNewSetForm),
+    readOnly ? 'permission' : creating ? 'pending' : !newSetTitle.trim() ? 'validation' : undefined);
+  useProcessControl('photo-set-save', !!draft, readOnly ? 'permission' : photoConflict ? 'conflict' :
+    updateSet.isPending ? 'pending' : pendingCount ? 'storage' : !dirty ? 'unchanged' : undefined);
+  useProcessControl('photo-apply', !!draft && reviewOpen, readOnly ? 'permission' : photoConflict ? 'conflict' :
+    applySet.isPending ? 'pending' : dirty ? 'draft' : hasPendingUploads ? 'storage' :
+    reviewed !== applySignature || incompletePins.length || (!draft?.pins.length && !hasAppliedCounts) ? 'validation' : undefined);
 
   if (setsQuery.isLoading) {
     return <section className="overflow-hidden rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-5" aria-label="Loading photo pile counter" data-testid="photo-pile-loading">
@@ -554,7 +605,6 @@ export function PhotoPileCounter({
     </section>;
   }
 
-  const pendingCount = draft?.photos.filter(photo => photo.objectPath.startsWith("pending:")).length ?? 0;
   const visualPhotos = draft?.photos ?? [];
   const detailPhotos = visualPhotos.filter(photo => !photo.objectPath.startsWith('pending:'));
   const savedSets = (setsQuery.data ?? []).filter(hasSavedReviewContent);
@@ -696,7 +746,7 @@ export function PhotoPileCounter({
                 {photo.objectPath.startsWith("pending:") ? <UploadPlaceholder upload={uploadStates[photo.objectPath]} /> : <img src={imageUrl(photo.objectPath)} alt={`Pile photo ${index + 1}`} draggable={false} className="h-full w-full select-none object-contain" data-testid={`img-pile-photo-${index}`} />}
                 {photo.objectPath.startsWith("pending:") && uploadStates[photo.objectPath]?.state === "failed" && !readOnly && <button type="button" data-photo-control="retry" onClick={() => {
                   const failed = uploadStates[photo.objectPath];
-                  if (failed) void uploadOne(failed.file, photo.objectPath);
+                  if (failed) void uploadOne(failed.file, photo.objectPath, undefined, true);
                 }} aria-label={`Retry upload for photo ${index + 1}`} className="absolute bottom-1 left-1 z-10 inline-flex min-h-10 items-center gap-1 rounded bg-white px-2 text-[10px] font-bold text-[#315e45] shadow focus-ring" data-testid={`button-retry-photo-${index}`}><RotateCcw size={13} />Retry upload</button>}
                 {!readOnly && <button type="button" data-photo-control="move" aria-label={`Move photo ${index + 1}`} onPointerDown={event => {
                   event.stopPropagation();
@@ -758,7 +808,7 @@ export function PhotoPileCounter({
               <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#435148]">{photo.objectPath.startsWith("pending:") ? uploadStates[photo.objectPath]?.file.name ?? "Upload pending" : photo.objectPath.split("/").pop()}</span>
               {photo.objectPath.startsWith("pending:") && <UploadStateActions state={uploadStates[photo.objectPath]} onRetry={() => {
                 const retry = uploadStates[photo.objectPath];
-                if (retry) void uploadOne(retry.file, photo.objectPath);
+                if (retry) void uploadOne(retry.file, photo.objectPath, undefined, true);
               }} onRemove={() => removePhoto(photo.objectPath)} disabled={readOnly} />}
               {!photo.objectPath.startsWith("pending:") && <><button type="button" onClick={() => setDetailIndex(detailPhotos.indexOf(photo))} aria-label={`Inspect photo ${index + 1}`} className="min-h-11 rounded border border-[#dedbd1] px-2 text-xs font-semibold" data-testid={`button-inspect-photo-${index}`}>Inspect</button><button type="button" disabled={readOnly || index === 0} onClick={() => reorderPhoto(index, -1)} aria-label={draft.compositionMode === "manual" ? `Move photo ${index + 1} behind` : `Move photo ${index + 1} earlier in order`} className="flex h-11 w-11 items-center justify-center rounded border border-[#dedbd1] text-[#59655e] hover:bg-[#f3f2eb] disabled:opacity-40 focus-ring" data-testid={`button-order-up-${index}`}>{draft.compositionMode === "vertical" ? <ArrowUp size={14} /> : <ArrowLeft size={14} />}</button><button type="button" disabled={readOnly || index === visualPhotos.length - 1} onClick={() => reorderPhoto(index, 1)} aria-label={draft.compositionMode === "manual" ? `Bring photo ${index + 1} forward` : `Move photo ${index + 1} later in order`} className="flex h-11 w-11 items-center justify-center rounded border border-[#dedbd1] text-[#59655e] hover:bg-[#f3f2eb] disabled:opacity-40 focus-ring" data-testid={`button-order-down-${index}`}>{draft.compositionMode === "vertical" ? <ArrowDown size={14} /> : <ArrowRight size={14} />}</button><button type="button" disabled={readOnly} onClick={() => removePhoto(photo.objectPath)} aria-label={`Remove photo ${index + 1}`} className="flex h-11 w-11 items-center justify-center rounded border border-[#e0c9c1] text-[#8c493d] hover:bg-[#f9ece7] disabled:opacity-40 focus-ring" data-testid={`button-remove-photo-order-${index}`}><Trash2 size={14} /></button></>}
             </li>)}

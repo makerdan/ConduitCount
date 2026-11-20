@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { IRouter, Request, Response } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { processCheckpoint } from "../lib/process-trace";
 import {
   ConfigureYardMapBody, ConfigureYardMapResponse, CreateSessionMapPinBody,
   CreateSessionMapPinParams, CreateSessionMapPinResponse, DeleteSessionMapPinParams,
@@ -96,6 +97,8 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
     if (!scope) return;
     const input = RequestYardMapUploadBody.safeParse(req.body);
     if (!input.success) { reply(res, 400, "Choose a JPG, PNG, or WebP image up to 10 MB"); return; }
+    processCheckpoint(req, "validated");
+    processCheckpoint(req, "persistence-start");
     const result = await db.transaction(async tx => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`yard-map-upload:${scope.userId}`}, 0))`);
       if (!(await canManage(scope, tx))) return { status: 403, error: "Only Yard owners and managers can upload maps" };
@@ -110,6 +113,7 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
       return { data: { uploadId, objectPath } };
     });
     if (!result.data) { reply(res, result.status!, result.error!); return; }
+    processCheckpoint(req, "persistence-finished");
     res.json(RequestYardMapUploadResponse.parse(result.data));
   });
 
@@ -131,8 +135,10 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
     }
     transfers.add(path);
     try {
+      processCheckpoint(req, "persistence-start");
       await streamYardMapUpload(req, res, grant.size, grant.contentType, grant.expiresAt,
         (body, signal) => storage.writeYardMapStaging(path, body, grant.contentType, signal));
+      processCheckpoint(req, "persistence-finished");
       res.sendStatus(204);
     } catch (error) {
       if (res.destroyed) return;
@@ -150,6 +156,7 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
     if (!scope) return;
     const input = ConfigureYardMapBody.safeParse(req.body);
     if (!input.success) { reply(res, 400, "Enter valid map settings"); return; }
+    processCheckpoint(req, "validated");
     const config = input.data;
     let publishedPath: string | null = null;
     let staging: typeof uploads.$inferSelect | undefined;
@@ -164,6 +171,7 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
     }
     let committed = false;
     try {
+      processCheckpoint(req, "persistence-start");
       const result = await db.transaction(async tx => {
         await lockYard(tx, scope);
         if (!(await canManage(scope, tx))) return { status: 403, error: "Only Yard owners and managers can configure maps" };
@@ -183,6 +191,7 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
       });
       if (!result.source) { reply(res, result.status!, result.error!); return; }
       committed = true;
+      processCheckpoint(req, "persistence-finished");
       res.status(201).json(ConfigureYardMapResponse.parse(publicSource(result.source)));
     } finally {
       if (publishedPath && !committed) await storage.deleteObjectEntity(publishedPath).catch(error => req.log?.warn({ err: error }, "Unable to remove uncommitted Yard map image"));
@@ -233,8 +242,10 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
     const move = method === "patch" ? MoveSessionMapPinBody.safeParse(req.body) : null;
     const params = (method === "post" ? CreateSessionMapPinParams : method === "patch" ? MoveSessionMapPinParams : DeleteSessionMapPinParams).safeParse(req.params);
     if (!params.success || create?.success === false || move?.success === false) { reply(res, 400, "Invalid map pin or coordinates"); return; }
+    processCheckpoint(req, "validated");
     const { sessionId, sourceId } = params.data;
     const pinId = "pinId" in params.data && typeof params.data.pinId === "string" ? params.data.pinId : undefined;
+    processCheckpoint(req, "persistence-start");
     const result = await db.transaction(async tx => {
       const [session] = await tx.select({ status: countSessionsTable.status }).from(countSessionsTable)
         .where(and(eq(countSessionsTable.id, sessionId), inYard(scope, countSessionsTable))).for("update");
@@ -271,6 +282,7 @@ export function registerYardMapRoutes(router: IRouter, requireScope: ScopeResolv
       return pin ? { status: move ? 200 : 204, pin } : { status: 404, error: "Pin not found on this session map" };
     });
     if (!result.pin) { reply(res, result.status, result.error!); return; }
+    processCheckpoint(req, "persistence-finished");
     if (result.status === 204) { res.sendStatus(204); return; }
     res.status(result.status).json((method === "post" ? CreateSessionMapPinResponse : MoveSessionMapPinResponse).parse(result.pin));
   });

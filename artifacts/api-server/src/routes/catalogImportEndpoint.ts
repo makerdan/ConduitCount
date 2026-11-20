@@ -1,4 +1,5 @@
 import type { Request, RequestHandler } from "express";
+import { processCheckpoint } from "../lib/process-trace";
 import {
   ImportCatalogItemsBody,
   ImportCatalogItemsResponse,
@@ -83,7 +84,10 @@ export function createCatalogImportEndpoint({ getUserId, insertRows }: Dependenc
       return;
     }
 
+    processCheckpoint(req, "validated");
+    processCheckpoint(req, "persistence-start");
     const created = await insertRows(userId, parsed.data.items);
+    processCheckpoint(req, "persistence-finished");
     const createdKeys = new Set(created.map((item) => JSON.stringify([item.vendor, item.sku])));
     const rows = parsed.data.items.map((item, index) => ({
       row: index + 1,

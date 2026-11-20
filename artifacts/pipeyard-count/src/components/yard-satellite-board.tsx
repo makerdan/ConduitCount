@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { YardMapCoordinates, YardMapViewport } from '@workspace/api-client-react';
+import { beginProcess } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { createGoogleYardMap, loadGoogleYardMaps, locateOnce, watchGoogleMapsAuth, type GoogleYardMap, type YardMapsSdk } from '@/lib/google-yard-map';
 
@@ -22,9 +23,12 @@ export function YardSatelliteBoard({ apiKey, viewport, markers, selected, placin
   useEffect(() => {
     const element = container.current;
     if (!element) return;
+    const trace = beginProcess('map-view');
+    trace(retry ? 'retry' : 'start');
     let active = true;
     let click: { remove(): void } | undefined;
     const stop = watchGoogleMapsAuth(() => {
+      trace('failed', 'permission');
       cancelLocation.current?.();
       setLocating(false);
       setLoaded(null);
@@ -38,7 +42,8 @@ export function YardSatelliteBoard({ apiKey, viewport, markers, selected, placin
         if (point && handlers.current.placing) handlers.current.onPlace({ kind: 'satellite', ...point });
       });
       setLoaded({ sdk, map });
-    }).catch(() => { if (active) setError('Google satellite map is unavailable. Try again or switch to the uploaded site map.'); });
+      trace('prepared');
+    }).catch(() => { if (active) { trace('failed', 'network'); setError('Google satellite map is unavailable. Try again or switch to the uploaded site map.'); } });
     return () => { active = false; stop(); click?.remove(); cancelLocation.current?.(); element.replaceChildren(); };
   }, [apiKey, viewport, retry]);
   useEffect(() => {
@@ -60,10 +65,14 @@ export function YardSatelliteBoard({ apiKey, viewport, markers, selected, placin
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" disabled={!loaded || locating} className="min-h-11" onClick={() => {
         if (!loaded) return;
+        const trace = beginProcess('map-view'); trace('start');
         setLocating(true);
         setLocationNotice('Finding your location…');
         cancelLocation.current?.();
-        cancelLocation.current = locateOnce(navigator.geolocation, point => loaded.map.panTo(point), message => { setLocating(false); setLocationNotice(message); });
+        cancelLocation.current = locateOnce(navigator.geolocation, point => { loaded.map.panTo(point); trace('ui-updated'); }, (message, reason) => {
+          if (reason) trace('failed', reason);
+          setLocating(false); setLocationNotice(message);
+        });
       }}>Center on my location</Button>
       {placing && <Button type="button" variant="outline" disabled={!loaded} className="min-h-11" onClick={() => {
         const center = loaded?.map.getCenter()?.toJSON();

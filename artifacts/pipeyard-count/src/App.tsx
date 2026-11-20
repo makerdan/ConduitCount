@@ -32,6 +32,7 @@ import {
   useGetPersonalYardName, getGetPersonalYardNameQueryKey,
   useSavePersonalYardName, useRenameYardWorkspace,
   useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings,
+  beginProcess, createYardItem, updateYardItemForAccount, type ProcessTrace,
 } from '@workspace/api-client-react';
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -65,6 +66,8 @@ import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevisio
 
 import { CatalogBundleFields } from '@/components/catalog-bundle-details';
 import { bundleSizeError, parseBundleSize } from '@/lib/catalog-bundles';
+
+import { invalidateForProcess, observeRefresh, processAccepted, processFailure, useProcessControl } from '@/lib/process-debug';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -369,20 +372,25 @@ function PersonalSettingsPage() {
     setSaveError('');
   };
   const saveSettings = () => {
+    const trace = beginProcess('preferences');
+    trace('start');
     setSaveError('');
     setNotice('');
     save.mutate({ data: { defaultCountMethod: countMethod } }, {
       onSuccess: result => {
+        processAccepted(trace, result);
         setCountMethod(result.defaultCountMethod ?? 'primary_only');
         setSavedMethod(result.defaultCountMethod ?? 'primary_only');
         setDirty(false);
         setNotice('Your personal counting preference is saved.');
         client.setQueryData(getGetPersonalSettingsQueryKey(), result);
+        trace('ui-updated');
       },
-      onError: () => setSaveError('Your preference could not be saved. Check your connection and try again.'),
+      onError: error => { processFailure(trace, error); setSaveError('Your preference could not be saved. Check your connection and try again.'); },
     });
   };
 
+  useProcessControl('preferences', settings.isSuccess, save.isPending ? 'pending' : !dirty ? 'unchanged' : undefined);
   return <Shell eyebrow="Your account" title="Personal Settings">
     <div className="mx-auto max-w-[1000px] space-y-7">
       <header>
@@ -454,10 +462,13 @@ function hasCompletedOrientation(userId: string) {
 }
 
 function saveOrientationCompletion(userId: string) {
+  const trace = beginProcess('orientation'); trace('start');
   try {
     window.localStorage.setItem(orientationStorageKey(userId), 'complete');
+    trace('done');
     return true;
   } catch {
+    trace('failed', 'storage');
     return false;
   }
 }
@@ -793,26 +804,32 @@ function WorkspaceSwitcher() {
 
   const saveName = (event: FormEvent) => {
     event.preventDefault();
+    const trace = beginProcess('yard-name');
+    trace('start');
     const name = renameName.trim();
-    if (!name || name.length > 120) { setRenameError('Yard name must be between 1 and 120 characters.'); return; }
-    if (saveLock.current || !canRename) return;
+    if (!name || name.length > 120) { trace('blocked', 'validation'); setRenameError('Yard name must be between 1 and 120 characters.'); return; }
+    if (saveLock.current || !canRename) { trace('blocked', !canRename ? 'permission' : 'pending'); return; }
+    trace('validated');
     saveLock.current = true;
     setRenameError('');
     const callbacks = {
       onSuccess: (result: { name: string }) => {
+        processAccepted(trace, result);
         if (activeId) {
           client.setQueryData(getListYardWorkspacesQueryKey(), (current: typeof workspaces.data) =>
             current?.map(workspace => workspace.id === activeId ? { ...workspace, name: result.name } : workspace));
         } else client.setQueryData(getGetPersonalYardNameQueryKey(), result);
         // Do not clear inventory queries or reload: open count drafts are unrelated.
         setRenaming(false);
+        trace('ui-updated');
       },
-      onError: () => setRenameError('Could not rename this Yard. Your saved name is unchanged. Try again.'),
+      onError: (error: unknown) => { processFailure(trace, error); setRenameError('Could not rename this Yard. Your saved name is unchanged. Try again.'); },
       onSettled: () => { saveLock.current = false; },
     };
     if (activeId) renameWorkspace.mutate({ workspaceId: activeId, data: { name } }, callbacks);
     else savePersonalName.mutate({ data: { name } }, callbacks);
   };
+  useProcessControl('yard-name', renaming, !canRename ? 'permission' : savingName ? 'pending' : !renameName.trim() || renameName.trim().length > 120 ? 'validation' : undefined);
 
   return <>
     <DropdownMenu modal={false}>
@@ -971,17 +988,22 @@ function SessionsPage() {
     setDialog(true);
   };
   const start = () => {
+    const trace = beginProcess('session-save'); trace('start');
     const names = areaNames.map(name => name.trim()).filter(Boolean);
-    if (countMethod === 'areas_first' && names.length === 0) { setError('Add at least one named area.'); return; }
-    if (countMethod === 'primary_only' && names.length > 0) { setError('Remove area names or choose the areas-first method.'); return; }
-    if (new Set(names.map(name => name.toLocaleLowerCase())).size !== names.length) { setError('Area names must be distinct.'); return; }
+    if (countMethod === 'areas_first' && names.length === 0) { trace('blocked', 'validation'); setError('Add at least one named area.'); return; }
+    if (countMethod === 'primary_only' && names.length > 0) { trace('blocked', 'validation'); setError('Remove area names or choose the areas-first method.'); return; }
+    if (new Set(names.map(name => name.toLocaleLowerCase())).size !== names.length) { trace('blocked', 'validation'); setError('Area names must be distinct.'); return; }
+    trace('validated');
     setError('');
     create.mutate({ data: { title: title.trim() || undefined, countDate, countMethod, ...(countMethod === 'areas_first' ? { areaNames: names } : {}) } }, { onSuccess: async session => {
-      await Promise.all([client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      processAccepted(trace, session);
+      await invalidateForProcess(trace, client, getListCountSessionsQueryKey(), getGetYardSummaryQueryKey());
       setTitle('');
       setLocation(`/sessions/${session.id}`);
-    }, onError: () => setError('The session could not be created. Check your connection and try again.') });
+      trace('ui-updated');
+    }, onError: error => { processFailure(trace, error); setError('The session could not be created. Check your connection and try again.'); } });
   };
+  useProcessControl('session-save', dialog, create.isPending ? 'pending' : undefined);
   const active = (list.data ?? []).filter(s => s.status === 'in_progress');
   const complete = (list.data ?? []).filter(s => s.status === 'completed');
   return <Shell eyebrow="Yard counts" title="Count Sessions" actions={<Button className="bg-[#315e45] text-white hover:bg-[#274d39]" onClick={openDialog} data-testid="button-new-session"><Plus size={17}/>New count</Button>}>
@@ -1060,8 +1082,13 @@ function CatalogPage() {
     },
   } });
   const access = useGetPipeyardAccess();
-  const create = useCreateYardItem();
-  const update = useUpdateYardItemForAccount({ request: { headers } });
+  const traceByPayload = useRef(new WeakMap<CatalogItemInput, ProcessTrace>()).current;
+  const create = useCreateYardItem({ mutation: {
+    mutationFn: ({ data, params }) => createYardItem(data, params, { processTrace: traceByPayload.get(data) }),
+    onSuccess: (item, { data }) => { const trace = traceByPayload.get(data); if (trace) processAccepted(trace, item); },
+  } });
+  const update = useUpdateYardItemForAccount({ mutation: { mutationFn: ({ itemId, data }) =>
+    updateYardItemForAccount(itemId, data, { headers, processTrace: traceByPayload.get(data) }) } });
   const remove = useDeleteYardItemForAccount();
   const importProvided = useImportSuppliedCatalog();
   const uploadUrl = useRequestImageUploadUrl();
@@ -1092,10 +1119,12 @@ function CatalogPage() {
     if (returnSessionId) setLocation(`/sessions/${encodeURIComponent(returnSessionId)}`);
   };
   const save = () => {
+    const trace = beginProcess('catalog-save');
+    trace('start');
     const sizes = draft.liftSizesText.split(/[,\s]+/).map(v => Number(v)).filter(v => Number.isInteger(v) && v > 0 && v <= 10000);
-    if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { setError('Vendor, SKU, description and stock length are required.'); return; }
+    if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { trace('blocked', 'validation'); setError('Vendor, SKU, description and stock length are required.'); return; }
     const bundleSize = parseBundleSize(draft.bundleSize);
-    if (bundleSize === undefined) { setError(bundleSizeError); return; }
+    if (bundleSize === undefined) { trace('blocked', 'validation'); setError(bundleSizeError); return; }
     const payload: CatalogItemInput = {
       vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(),
       expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength,
@@ -1106,6 +1135,8 @@ function CatalogPage() {
     if (!editing || draft.idNotes !== (editing.idNotes ?? '')) {
       payload.idNotes = draft.idNotes.trim() || null;
     }
+    trace('validated');
+    traceByPayload.set(payload, trace);
     setError('');
     if (editing) {
       const itemId = editing.id;
@@ -1115,51 +1146,60 @@ function CatalogPage() {
       const stillInScope = () => source && cache.find(exactCatalog) === source && getSelectedYard() === yard;
       update.mutate({ itemId, data: payload }, {
         onSuccess: async saved => {
-          if (!stillInScope()) return;
+          if (!stillInScope()) { trace('cancelled', 'yard-change'); return; }
           if (saved.id !== itemId) {
+            processFailure(trace, saved);
             setError('The save response did not match this item. Reload the catalog before trying again.');
             return;
           }
+          processAccepted(trace, saved);
           // Cancel older reads before patching; cancellation can restore the
           // pre-fetch cache state, so it must happen before the accepted write.
           await client.cancelQueries(exactCatalog);
-          if (!stillInScope()) return;
+          if (!stillInScope()) { trace('cancelled', 'yard-change'); return; }
           client.setQueryData<CatalogItem[]>(catalogKey, rows => rows?.map(row => row.id === itemId ? saved : row));
           closeForm();
           setNotice('Item details saved.');
           window.setTimeout(() => setNotice(''), 3500);
-          void client.invalidateQueries({ queryKey: getListYardItemsQueryKey() });
-          void client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() });
+          trace('ui-updated');
+          void invalidateForProcess(trace, client, getListYardItemsQueryKey(), getGetYardSummaryQueryKey());
         },
-        onError: failure => setError(catalogEditError(failure)),
+        onError: failure => { processFailure(trace, failure); setError(catalogEditError(failure)); },
       });
       return;
     }
-    const onCreated = async (createdItemId: string) => {
-      await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+    const success = async (createdItemId: string) => {
+      await invalidateForProcess(trace, client, getListYardItemsQueryKey(), getGetYardSummaryQueryKey());
       if (returnSessionId && createdItemId) {
         const itemQuery = `?selectItem=${encodeURIComponent(createdItemId)}`;
         setLocation(`/sessions/${encodeURIComponent(returnSessionId)}${itemQuery}`);
+        trace('ui-updated');
         return;
       }
       closeForm(); setNotice('Item added to the catalog.'); window.setTimeout(() => setNotice(''), 3500);
+      trace('ui-updated');
     };
-    create.mutate({ data: payload }, { onSuccess: created => onCreated(created.id), onError: () => setError('Could not add this item. Please try again.') });
+    create.mutate({ data: payload }, { onSuccess: created => success(created.id), onError: failure => { processFailure(trace, failure); setError('Could not add this item. Please try again.'); } });
   };
   const uploadImage = async (file?: File) => {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { setError('Choose a JPG, PNG or WEBP image up to 10 MB.'); return; }
+    const trace = beginProcess('photo-transfer');
+    trace('start');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { trace('blocked', 'validation'); setError('Choose a JPG, PNG or WEBP image up to 10 MB.'); return; }
     setBusyUpload(true); setError('');
     uploadUrl.mutate({ data: { name: file.name, size: file.size, contentType: file.type as 'image/jpeg' | 'image/png' | 'image/webp' } }, {
       onSuccess: async result => {
+        processAccepted(trace, result);
+        trace('transfer-start');
         try {
           const response = await fetch(result.uploadURL, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
           if (!response.ok) throw new Error('Image upload failed');
           setDraft(current => ({ ...current, images: [...current.images, result.objectPath] }));
-        } catch { setError('The image did not upload. Check your connection and try again.'); }
+          trace('draft-updated', 'draft');
+        } catch { trace('failed', 'storage'); setError('The image did not upload. Check your connection and try again.'); }
         finally { setBusyUpload(false); }
       },
-      onError: () => { setBusyUpload(false); setError('Could not prepare this image for upload. Please try again.'); }
+      onError: error => { processFailure(trace, error); setBusyUpload(false); setError('Could not prepare this image for upload. Please try again.'); }
     });
   };
   const removeItem = () => {
@@ -1169,27 +1209,31 @@ function CatalogPage() {
       setDeleteTarget(null); setNotice('Item removed from the catalog.');
      }, onError: () => setNotice('This item is part of a saved count session. Edit it instead of removing it so its count history stays intact.') });
   };
-  const importCatalog = () => importProvided.mutate({ params: {} }, {
+  const importCatalog = () => {
+    const trace = beginProcess('catalog-import'); trace('start');
+    importProvided.mutate({ params: {} }, {
     onSuccess: async result => {
-      await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      processAccepted(trace, result);
+      await invalidateForProcess(trace, client, getListYardItemsQueryKey(), getGetYardSummaryQueryKey());
       setImportOpen(false);
       setNotice(`Added ${result.created} catalog items; ${result.existing} matching items were left unchanged.`);
       window.setTimeout(() => setNotice(''), 5000);
+      trace('ui-updated');
     },
-    onError: () => setNotice('The supplied catalog could not be added. Please try again.')
-  });
-  const finishBulkImport = async (result: { created: number; existing: number }) => {
-    await Promise.all([
-      client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
-      client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })
-    ]);
+    onError: error => { processFailure(trace, error); setNotice('The supplied catalog could not be added. Please try again.'); }
+    });
+  };
+  const finishBulkImport = async (result: { created: number; existing: number }, trace: ProcessTrace) => {
+    await invalidateForProcess(trace, client, getListYardItemsQueryKey(), getGetYardSummaryQueryKey());
     setBulkImportOpen(false);
     setNotice(`Imported ${result.created} catalog items; ${result.existing} matching items were left unchanged.`);
+    trace('ui-updated');
     window.setTimeout(() => setNotice(''), 5000);
   };
   const filtered = useMemo(() => filterCatalogItems(items.data ?? [], query), [items.data, query]);
   const saving = create.isPending || update.isPending || busyUpload;
   const catalogUnavailable = items.isError && (!items.data || deniedCountAccess(items.error));
+  useProcessControl('catalog-save', adding || !!editing, busyUpload ? 'storage' : saving ? 'pending' : undefined);
   return <Shell eyebrow="Yard setup" title="Item Catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button variant="outline" onClick={() => setShelvesOpen(true)} disabled={items.isLoading || items.isError} data-testid="button-open-barcode-tools"><Printer size={16}/>Shelves & labels</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
     <div className="mb-6 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <p className="max-w-xl text-sm leading-6 text-[#6b756e]">Your catalog is the source of truth for each item's length, vendor lift sizes and identification notes.</p>
@@ -1371,22 +1415,28 @@ function SessionPage() {
   const totalFeet = lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
   const countedItems = new Set(lines.filter(line => line.totalPieces > 0).map(line => line.itemId)).size;
   const countSuppliedItem = (entry: NonNullable<typeof suppliedQuery.data>[number]) => {
+    const trace = beginProcess('catalog-import');
+    trace('start');
     setPickerFeedback(null);
     createItem.mutate({ data: suppliedEntryToCatalogInput(entry) }, {
       onSuccess: async created => {
-        await Promise.all([
-          client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
-          client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() }),
-        ]);
+        processAccepted(trace, created);
+        await invalidateForProcess(trace, client, getListYardItemsQueryKey(), getGetYardSummaryQueryKey());
         setSelectedItemId(created.id);
         setSuppliedPickerOpen(false);
+        trace('ui-updated');
       },
-      onError: () => setPickerFeedback({ kind: 'error', message: 'That item could not be added to this count. Try again.' }),
+      onError: error => { processFailure(trace, error); setPickerFeedback({ kind: 'error', message: 'That item could not be added to this count. Try again.' }); },
     });
   };
   const addSelectedSuppliedItems = async () => {
+    const trace = beginProcess('catalog-import');
+    trace('start');
     const selectedEntries = selectedSuppliedItems;
-    if (!selectedEntries.length || isAddingSuppliedBatch || createItem.isPending) return;
+    if (!selectedEntries.length || isAddingSuppliedBatch || createItem.isPending) {
+      trace('blocked', !selectedEntries.length ? 'validation' : 'pending');
+      return;
+    }
     setPickerFeedback(null);
     setIsAddingSuppliedBatch(true);
     try {
@@ -1394,14 +1444,12 @@ function SessionPage() {
         createItem.mutateAsync({ data: suppliedEntryToCatalogInput(entry) }),
       );
       if (batch.added.length) {
+        trace('accepted', batch.failed.length ? 'partial' : undefined);
         setSelectedItemId(batch.added[0].result.id);
         setItemSearch('');
         setPickerOpen(false);
-        await Promise.all([
-          client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }),
-          client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() }),
-        ]);
-      }
+        await invalidateForProcess(trace, client, getListYardItemsQueryKey(), getGetYardSummaryQueryKey());
+      } else trace('failed', 'unknown-outcome');
       const failedKeys = batch.failed.map(({ entry }) => suppliedCatalogKey(entry));
       setSelectedSuppliedKeys(new Set(failedKeys));
       const failedNames = batch.failed.map(({ entry }) => `${entry.vendor} ${entry.sku}`).join(', ');
@@ -1423,7 +1471,9 @@ function SessionPage() {
         });
         setSelectedSuppliedKeys(new Set(selectedEntries.map(suppliedCatalogKey)));
       }
+      trace('ui-updated');
     } catch {
+      trace('failed', 'unknown-outcome');
       setPickerFeedback({
         kind: 'error',
         message: 'The supplied items were added, but the catalog could not be refreshed. Close and reopen this chooser to check the results.',
@@ -1456,20 +1506,27 @@ function SessionPage() {
     setLocation(`/sessions/${encodeURIComponent(id)}`, { replace: true });
   }, [id, itemsQuery.data, requestedSelectItemId, setLocation]);
   const moveToLocation = (location: (typeof countingLocations)[number]) => {
-    if (photoApplyPending || (photoDraftDirty && !window.confirm('Discard unsaved photo edits and move to another area?'))) return;
+    const trace = beginProcess('session-save');
+    trace('start');
+    if (photoApplyPending || (photoDraftDirty && !window.confirm('Discard unsaved photo edits and move to another area?'))) {
+      trace(photoApplyPending ? 'blocked' : 'cancelled', photoApplyPending ? 'pending' : 'cancelled'); return;
+    }
     if (!detail.data || detail.data.status !== 'in_progress') {
       setSelectedLocationId(location.id);
       setPhotoReviewTarget(null);
+      trace('draft-updated', 'draft');
       return;
     }
-    if (!canMoveToCountLocation(countingLocations, activeLocationId, location.id, countMode)) return;
+    if (!canMoveToCountLocation(countingLocations, activeLocationId, location.id, countMode)) { trace('blocked', 'validation'); return; }
     setSelectedLocationId(location.id);
     setPhotoReviewTarget(null);
     updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: detail.data.status, currentLocationId: location.id } }, {
-      onSuccess: async () => {
-        await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() })]);
+      onSuccess: async result => {
+        processAccepted(trace, result);
+        await invalidateForProcess(trace, client, getGetCountSessionForAccountQueryKey(id), getListCountSessionsQueryKey());
       },
-      onError: () => {
+      onError: error => {
+        processFailure(trace, error);
         setSelectedLocationId(activeLocationId);
         setError('Could not save your place in this count. Please try again.');
       }
@@ -1493,27 +1550,35 @@ function SessionPage() {
     });
   };
   const openScanner = () => {
-    if (photoApplyPending || photoDraftDirty) { setError('Save or remove unsaved photo changes before scanning labels.'); return; }
-    if (hasUnsavedCountDrafts(id)) { setError('Save or remove unsaved item changes before scanning labels.'); return; }
+    const trace = beginProcess('barcode-scan');
+    if (photoApplyPending || photoDraftDirty) { trace('blocked', photoApplyPending ? 'pending' : 'draft'); setError('Save or remove unsaved photo changes before scanning labels.'); return; }
+    if (hasUnsavedCountDrafts(id)) { trace('blocked', 'draft'); setError('Save or remove unsaved item changes before scanning labels.'); return; }
     setError('');
     setScanOpen(true);
   };
   const finish = () => {
-    if (!detail.data) return;
+    const trace = beginProcess('session-save');
+    trace('start');
+    if (!detail.data) { trace('blocked', 'not-ready'); return; }
     if (hasUnsavedCountDrafts(id) || photoDraftDirty || captureDirty || photoApplyPending) {
+      trace('blocked', photoApplyPending ? 'pending' : 'draft');
       setError('Save or remove unsaved item and photo changes before completing this count.');
       return;
     }
     setError('');
-    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'completed' } }, { onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
-    }, onError: () => setError('Could not complete this count. Your saved lines are still safe; try again.') });
+    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'completed' } }, { onSuccess: async result => {
+      processAccepted(trace, result);
+      await invalidateForProcess(trace, client, getGetCountSessionForAccountQueryKey(id), getListCountSessionsQueryKey(), getGetYardSummaryQueryKey());
+    }, onError: error => { processFailure(trace, error); setError('Could not complete this count. Your saved lines are still safe; try again.'); } });
   };
   const reopen = () => {
-    if (!detail.data) return;
-    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'in_progress' } }, { onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
-    }, onError: () => setError('Could not reopen this session. Please try again.') });
+    const trace = beginProcess('session-save');
+    trace('start');
+    if (!detail.data) { trace('blocked', 'not-ready'); return; }
+    updateSession.mutate({ sessionId: id, data: { title: detail.data.title, status: 'in_progress' } }, { onSuccess: async result => {
+      processAccepted(trace, result);
+      await invalidateForProcess(trace, client, getGetCountSessionForAccountQueryKey(id), getListCountSessionsQueryKey(), getGetYardSummaryQueryKey());
+    }, onError: error => { processFailure(trace, error); setError('Could not reopen this session. Please try again.'); } });
   };
   const openAreaEditor = () => {
     setAreaDraft(countingLocations.filter(location => location.kind !== 'primary' && !location.shelfId).map(location => ({
@@ -1535,21 +1600,27 @@ function SessionPage() {
     });
   };
   const saveAreas = () => {
-    if (!detail.data) return;
+    const trace = beginProcess('session-save');
+    trace('start');
+    if (!detail.data) { trace('blocked', 'not-ready'); return; }
     const names = areaDraft.map(area => area.name.trim());
     if (names.some(name => !name)) {
+      trace('blocked', 'validation');
       setAreaEditorError('Enter a name for each area before saving.');
       return;
     }
     if (names.length > 20) {
+      trace('blocked', 'validation');
       setAreaEditorError('A count can have up to 20 areas.');
       return;
     }
     if (new Set(names.map(name => name.toLocaleLowerCase())).size !== names.length) {
+      trace('blocked', 'validation');
       setAreaEditorError('Area names must be distinct.');
       return;
     }
     setAreaEditorError('');
+    trace('validated');
     updateSession.mutate({
       sessionId: id,
       data: {
@@ -1560,14 +1631,13 @@ function SessionPage() {
         areaKinds: areaDraft.map(area => area.kind),
       },
     }, {
-      onSuccess: async () => {
-        await Promise.all([
-          client.invalidateQueries({ queryKey: getGetCountSessionForAccountQueryKey(id) }),
-          client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }),
-        ]);
+      onSuccess: async result => {
+        processAccepted(trace, result);
+        await invalidateForProcess(trace, client, getGetCountSessionForAccountQueryKey(id), getListCountSessionsQueryKey());
         setAreaEditorOpen(false);
+        trace('ui-updated');
       },
-      onError: () => setAreaEditorError('Could not save these areas. Your saved counts are unchanged; try again.'),
+      onError: error => { processFailure(trace, error); setAreaEditorError('Could not save these areas. Your saved counts are unchanged; try again.'); },
     });
   };
   const addCountArea = (kind: Exclude<CountLocationKind, 'primary'>) => {
@@ -1606,6 +1676,8 @@ function SessionPage() {
     });
   };
   const pageTitle = accessLost ? 'Count Unavailable' : detail.data ? capitalizeSessionHeading(detail.data.title) : 'Loading Session';
+  useProcessControl('session-save', !!detail.data && (areaEditorOpen || detail.data.status === 'in_progress'),
+    accessLost ? 'permission' : updateSession.isPending ? 'pending' : undefined);
   return <Shell eyebrow="Count session" title={pageTitle}
     actions={!accessLost && detail.data && <>
       <Button type="button" variant="outline" onClick={() => {
@@ -1860,6 +1932,7 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
   const deleteLocationLine = useDeleteLocationCountLineForAccount({ request, mutation: { networkMode: 'always' } });
   const existingRevision = revisionOf(existing);
   const dirty = hasUnsavedCountEntryDraft(Boolean(draft.fields.dirty), draft.extraLiftSize, draft.photoFiles.length);
+  useEffect(() => { if (dirty) beginProcess('count-draft')('draft-updated', 'draft'); }, [dirty]);
   const needsReview = draft.conflict || (dirty && draft.baseline !== existingRevision);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewFailed, setReviewFailed] = useState(false);
@@ -1930,8 +2003,12 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
     finally { setReviewLoading(false); }
   };
   const save = async () => {
-    if (readOnly || saving || needsReview || draft.baseline !== existingRevision) return;
-    if (draft.extraLiftSize.trim()) { setMessage('Add or clear the lift size before saving.'); return; }
+    const trace = beginProcess('count-save');
+    trace('start');
+    if (readOnly || saving || needsReview || draft.baseline !== existingRevision) {
+      trace('blocked', readOnly ? 'permission' : saving ? 'pending' : 'conflict'); return;
+    }
+    if (draft.extraLiftSize.trim()) { trace('blocked', 'validation'); setMessage('Add or clear the lift size before saving.'); return; }
     const validationMessage = validateCountEntryForm(draft.fields, {
       bundlesEnabled: (locationKind === 'primary' || locationKind === 'area') && bundleEnabled,
       bundleSizeChosen: draft.bundleSizeChosen,
@@ -1939,14 +2016,18 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
       photosReady: photoFiles.every(file => file.status === 'uploaded'),
       countKind: locationKind,
     });
-    if (validationMessage) { setMessage(validationMessage); return; }
+    if (validationMessage) { trace('blocked', 'validation'); setMessage(validationMessage); return; }
+    trace('validated');
+    let accepted = false;
     try {
       const persisted = await (locationId
         ? saveLocationLine.mutateAsync({ sessionId, locationId, itemId: item.id, data: line })
         : saveLine.mutateAsync({ sessionId, itemId: item.id, data: line }));
-      if (lifecycleDisposed()) return;
+      accepted = true;
+      processAccepted(trace, persisted);
+      if (lifecycleDisposed()) { trace('cancelled', 'cancelled'); return; }
       await client.cancelQueries({ queryKey: detailKey, exact: true });
-      if (lifecycleDisposed()) return;
+      if (lifecycleDisposed()) { trace('cancelled', 'cancelled'); return; }
       client.setQueryData<CountSessionDetail>(detailKey, current => {
         if (!current) return current;
         const matches = (row: CountLine) => row.itemId === item.id && row.locationId === locationId;
@@ -1962,8 +2043,11 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
         commitDraft(fromExisting(persisted));
       }
       setMessage(`Saved · ${fmt(persisted.totalLinearFeet)} ft`);
-      void Promise.all([client.invalidateQueries({ queryKey: detailKey }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
+      trace('ui-updated');
+      const keys = [detailKey, getListCountSessionsQueryKey(), getGetYardSummaryQueryKey()];
+      void observeRefresh(trace, client, keys, () => Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey }))));
     } catch (error) {
+      if (accepted) trace('refresh-failed', 'unexpected'); else processFailure(trace, error);
       if (lifecycleDisposed()) return;
       if (countConflict(error)) {
         commitDraft({ ...(countDrafts.get(draftKey) ?? draft), conflict: true });
@@ -2005,17 +2089,22 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
     const number = value === '' ? 0 : Math.min(1000000, Math.max(0, Math.floor(Number(value) || 0)));
     commitDraft({ ...current, fields: nextFields, line: { ...current.line, [key]: number } });
   };
-  const uploadPhoto = async (file: File, id: string) => {
+  const uploadPhoto = async (file: File, id: string, retry = false) => {
+    const trace = beginProcess('photo-transfer'); trace(retry ? 'retry' : 'start');
+    let transferring = false;
     updatePhotoFiles(current => current.map(entry => entry.id === id ? { ...entry, status: 'uploading', progress: 0, error: undefined } : entry));
     try {
       const result = await new Promise<{ uploadURL: string; objectPath: string }>((resolve, reject) => uploadUrl.mutate({ data: { name: file.name, size: file.size, contentType: file.type as 'image/jpeg' | 'image/png' | 'image/webp', sessionId, locationId, itemId: item.id } }, { onSuccess: resolve, onError: reject }));
-      if (lifecycleDisposed()) return;
+      processAccepted(trace, result);
+      if (lifecycleDisposed()) { trace('cancelled', 'cancelled'); return; }
+      transferring = true;
+      trace('transfer-start');
       await putEntryPhoto(result.uploadURL, file, progress => updatePhotoFiles(current => current.map(entry => entry.id === id ? { ...entry, progress } : entry)));
-      if (lifecycleDisposed()) return;
-      if (!(countDrafts.get(draftKey) ?? draft).photoFiles.some(entry => entry.id === id)) return;
+      if (lifecycleDisposed() || !(countDrafts.get(draftKey) ?? draft).photoFiles.some(entry => entry.id === id)) { trace('cancelled', 'cancelled'); return; }
       updatePhotoFiles(current => current.map(entry => entry.id === id ? { ...entry, status: 'uploaded', progress: 100, path: result.objectPath, error: undefined } : entry));
       setLine(current => ({ ...current, entryPhotos: [...new Set([...current.entryPhotos, result.objectPath])] }));
-    } catch { updatePhotoFiles(current => current.map(entry => entry.id === id ? { ...entry, status: 'failed', progress: 0, error: 'Upload failed. Retry or remove this file before saving.' } : entry)); }
+      trace('draft-updated', 'draft');
+    } catch (error) { if (transferring) trace('failed', 'storage'); else processFailure(trace, error); updatePhotoFiles(current => current.map(entry => entry.id === id ? { ...entry, status: 'failed', progress: 0, error: 'Upload failed. Retry or remove this file before saving.' } : entry)); }
   };
   const selectPhotos = (files: FileList | null) => {
     if (!files) return;
@@ -2075,6 +2164,8 @@ function CountCard({ item, unitLengthOverride, existing, sessionId, draftLifecyc
     const current = countDrafts.get(draftKey) ?? draft;
     commitDraft({ ...current, bundleSizeChosen: true, line: { ...current.line, primaryBundleSize: size }, fields: { ...current.fields, dirty: '1' } });
   };
+  useProcessControl('count-save', true, sessionReadOnly ? 'permission' : saving || applyLocked ? 'pending' : needsReview ? 'conflict' :
+    photoFiles.some(file => file.status !== 'uploaded') ? 'storage' : undefined);
   return <article id={`card-count-item-${item.id}`} className="overflow-hidden rounded-xl border border-[#dcd9cf] bg-[#fbfaf6] shadow-[0_2px_9px_#23332c08]" data-testid={`card-count-item-${item.id}`}>
     <div className="flex flex-col gap-3 border-b border-[#e8e5dc] bg-[#f8f7f1] px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
        <div className="flex gap-3">{item.images[0] ? <img src={imageUrl(item.images[0])} alt={`${item.vendor} ${item.sku}`} className="h-14 w-16 rounded-md object-cover"/> : <span className="flex h-14 w-16 items-center justify-center rounded-md bg-[#e7e8df] text-[#748477]"><Package size={21}/></span>}<div><div className="flex flex-wrap items-center gap-2"><h3 className="min-w-0"><span className="text-[22px] font-bold">{item.sku}</span><span className="mono text-[11px] font-normal text-[#69736d]"> - {item.vendor}</span></h3><span className="rounded-full bg-[#e6eee4] px-2 py-0.5 text-[10px] font-bold text-[#315e45]">{locationName}</span></div><p className="mt-1 text-sm text-[#59655e]">{item.description}</p>{item.idNotes && <details className="mt-1.5 text-xs text-[#657168]"><summary className="flex cursor-pointer list-none items-center gap-1 font-semibold"><CircleHelp size={13}/>ID notes<ChevronDown size={12}/></summary><p className="mt-1 max-w-xl pl-4 leading-5">{item.idNotes}</p></details>}</div></div>
@@ -2163,7 +2254,9 @@ function ExportMenu({ rows, title, sessionId }: { rows: Array<Array<string | num
     };
   }, [sessionId, user?.id]);
   const savePdf = async () => {
-    if (activeExport.current) return;
+    const trace = beginProcess('pdf-export');
+    trace('start');
+    if (activeExport.current) { trace('blocked', 'pending'); return; }
     const controller = new AbortController();
     activeExport.current = controller;
     setExporting(true);
@@ -2172,7 +2265,7 @@ function ExportMenu({ rows, title, sessionId }: { rows: Array<Array<string | num
     const yardId = getSelectedYard();
     const headers: HeadersInit = yardId ? { 'x-workspace-id': yardId } : {};
     try {
-      const request = { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), cache: 'no-store' as const, headers };
+      const request = { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]), cache: 'no-store' as const, headers, processTrace: trace };
       const [session, catalog, yardName, { createCountReportPdf }] = await Promise.all([
         getCountSessionForAccount(sessionId, request),
         listYardItems(undefined, request),
@@ -2182,18 +2275,22 @@ function ExportMenu({ rows, title, sessionId }: { rows: Array<Array<string | num
         import('@/lib/count-report-pdf'),
       ]);
       if (!yardName || session.id !== sessionId || getSelectedYard() !== yardId) throw new Error('Could not confirm the selected Yard and saved session.');
+      trace('validated');
       const report = buildCountReport(session, catalog, yardName);
       const appendix = includePhotos
         ? await (await import('@/lib/count-report-photos')).loadReportPhotos(report, sessionId, headers, signal)
         : undefined;
+      if (appendix?.notices.length || appendix?.photos.some(photo => photo.unavailable)) trace('prepared', 'partial');
       signal.throwIfAborted();
       const blob = await createCountReportPdf(report, appendix);
       signal.throwIfAborted();
-      if (getSelectedYard() !== yardId) return;
+      if (getSelectedYard() !== yardId) { trace('cancelled', 'yard-change'); return; }
       const safeTitle = report.title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'yard-count';
       downloadBlob(blob, `${safeTitle}-yard-count.pdf`);
       setPdfOptions(false);
+      trace('done');
     } catch (error) {
+      if (signal.aborted) trace('cancelled', 'cancelled'); else processFailure(trace, error);
       if (!signal.aborted) setPdfStatus(error instanceof Error && error.message.startsWith('This count is too large')
         ? error.message : 'Could not save the PDF. Retry, or use the spreadsheet export.');
     } finally {
@@ -2205,11 +2302,16 @@ function ExportMenu({ rows, title, sessionId }: { rows: Array<Array<string | num
   };
   const headers = ['Location', 'Vendor', 'SKU', 'Description', 'Length (ft)', 'Singles', 'Bundle count', 'Bundle size', 'Other loose pieces', 'Lifts', 'Damaged singles', 'Entry note', 'Total pieces', 'Linear feet'];
   const exportSheet = (kind: 'xlsx' | 'ods') => {
+    const trace = beginProcess('spreadsheet-export');
+    trace('start');
+    try {
     const allRows = [headers, ...rows];
     const safeTitle = title.replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '') || 'yard-count';
     const blob = kind === 'xlsx' ? createXlsx(allRows) : createOds(allRows);
     downloadBlob(blob, `${safeTitle}.${kind}`);
     setOpen(false);
+    trace('done');
+    } catch (error) { trace('failed', 'unexpected'); throw error; }
   };
   return <div className="relative">
     <Button variant="outline" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="button-export-menu"><Download size={15}/><span>Export</span><ChevronDown size={14}/></Button>

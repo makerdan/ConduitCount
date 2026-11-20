@@ -65,15 +65,15 @@ export function createGoogleYardMap(sdk: YardMapsSdk, element: HTMLElement, view
   });
 }
 
-export function locateOnce(geo: Pick<Geolocation, 'getCurrentPosition'> | undefined, center: (point: GeographicPoint) => void, finish: (message: string) => void) {
+export function locateOnce(geo: Pick<Geolocation, 'getCurrentPosition'> | undefined, center: (point: GeographicPoint) => void, finish: (message: string, reason?: 'not-ready' | 'validation' | 'permission' | 'timeout' | 'unexpected') => void) {
   let active = true;
-  if (!geo) finish('Location is unavailable here. You can still navigate the map manually.');
+  if (!geo) finish('Location is unavailable here. You can still navigate the map manually.', 'not-ready');
   else {
     try {
       geo.getCurrentPosition(({ coords }) => {
         if (!active) return;
         if (!Number.isFinite(coords.latitude) || Math.abs(coords.latitude) > 85 || !Number.isFinite(coords.longitude) || Math.abs(coords.longitude) > 180) {
-          finish('Your location is outside the supported map area. Navigate the map manually.');
+          finish('Your location is outside the supported map area. Navigate the map manually.', 'validation');
           return;
         }
         center({ lat: coords.latitude, lng: coords.longitude });
@@ -81,10 +81,11 @@ export function locateOnce(geo: Pick<Geolocation, 'getCurrentPosition'> | undefi
       }, error => {
         if (!active) return;
         finish(error.code === 1 ? 'Location permission was denied. You can still navigate the map manually.'
-          : 'Could not determine your location. Try again or navigate the map manually.');
+          : 'Could not determine your location. Try again or navigate the map manually.',
+          error.code === 1 ? 'permission' : error.code === 3 ? 'timeout' : 'unexpected');
       }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
     } catch {
-      finish('Location is unavailable here. You can still navigate the map manually.');
+      finish('Location is unavailable here. You can still navigate the map manually.', 'not-ready');
     }
   }
   return () => { active = false; };

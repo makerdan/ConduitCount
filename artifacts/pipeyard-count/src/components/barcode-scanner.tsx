@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Camera, CameraOff, RotateCcw, ScanLine, X } from 'lucide-react';
-import { useResolveYardBarcode, useSelectCountShelf, getSelectedYard } from '@workspace/api-client-react';
+import { beginProcess, useResolveYardBarcode, useSelectCountShelf, getSelectedYard } from '@workspace/api-client-react';
+import { processAccepted, processFailure } from '@/lib/process-debug';
 import type { CatalogItem, CountLocation } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 
@@ -101,34 +102,45 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
     && scope.current.sessionId === sessionId && scope.current.yard === getSelectedYard();
 
   const submitCode = async (raw: string) => {
+    const trace = beginProcess('barcode-scan');
+    trace('start');
     const value = raw.trim();
-    if (!value || pending || !stillCurrent(run.current)) return;
+    if (!value || pending || !stillCurrent(run.current)) { trace('blocked', !value ? 'validation' : pending ? 'pending' : 'yard-change'); return; }
     stopCamera();
-    if (draftsRef.current()) { setError('Save or discard the open count changes before scanning. Scanning will not move unsaved quantities.'); return; }
+    if (draftsRef.current()) { trace('blocked', 'draft'); setError('Save or discard the open count changes before scanning. Scanning will not move unsaved quantities.'); return; }
     const token = ++run.current;
     setPending(true); setError('');
+    let selecting = false;
     try {
       const match = await resolveRef.current({ data: { code: value } });
-      if (!stillCurrent(token)) return;
+      processAccepted(trace, match);
+      if (!stillCurrent(token)) { trace('cancelled', 'cancelled'); return; }
       if (step === 'item') {
-        if (match.type !== 'item') { setError('That is a shelf label. Scan the INTERNAL SKU label first.'); setCode(''); return; }
-        if (!itemsRef.current.some(entry => entry.id === match.id)) { setError('That SKU is not in this Yard\u2019s active catalog. Refresh the catalog or scan another label.'); setCode(''); return; }
+        if (match.type !== 'item') { trace('blocked', 'validation'); setError('That is a shelf label. Scan the INTERNAL SKU label first.'); setCode(''); return; }
+        if (!itemsRef.current.some(entry => entry.id === match.id)) { trace('blocked', 'not-found'); setError('That SKU is not in this Yard\u2019s active catalog. Refresh the catalog or scan another label.'); setCode(''); return; }
         setItem({ id: match.id, name: match.name }); setCode(''); setStep('shelf');
+        trace('ui-updated');
         return;
       }
       if (step === 'shelf' && item) {
-        if (match.type !== 'shelf') { setError('That is a SKU label. Scan the INTERNAL SHELF label for where this stock sits.'); setCode(''); return; }
-        if (draftsRef.current()) { setError('Save or discard the open count changes before finishing this scan.'); return; }
+        if (match.type !== 'shelf') { trace('blocked', 'validation'); setError('That is a SKU label. Scan the INTERNAL SHELF label for where this stock sits.'); setCode(''); return; }
+        if (draftsRef.current()) { trace('blocked', 'draft'); setError('Save or discard the open count changes before finishing this scan.'); return; }
         setStep('selecting');
         const location = await selectRef.current({ sessionId, data: { itemId: item.id, shelfId: match.id } });
-        if (!stillCurrent(token)) return;
-        if (draftsRef.current()) { setStep('shelf'); setError('Count changes were started while scanning. Save or discard them, then scan the shelf again.'); return; }
+        processAccepted(trace, location);
+        if (!stillCurrent(token)) { trace('cancelled', 'cancelled'); return; }
+        if (draftsRef.current()) { trace('blocked', 'draft'); setStep('shelf'); setError('Count changes were started while scanning. Save or discard them, then scan the shelf again.'); return; }
+        selecting = true;
+        trace('refresh-start');
         await onSelectedRef.current({ itemId: item.id, location }, () => stillCurrent(token));
-        if (!stillCurrent(token)) return;
+        if (!stillCurrent(token)) { trace('cancelled', 'cancelled'); return; }
+        trace('refresh-finished');
         setStep('done');
+        trace('ui-updated');
       }
-    } catch {
-      if (!stillCurrent(token)) return;
+    } catch (error) {
+      if (!stillCurrent(token)) { trace('cancelled', 'cancelled'); return; }
+      if (selecting) trace('refresh-failed', 'unknown-outcome'); else processFailure(trace, error);
       setStep(current => current === 'selecting' ? 'shelf' : current);
       setError(step === 'item'
         ? 'That code was not recognised in this Yard. Check the label and scan again.'
@@ -144,12 +156,15 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
   const onSubmit = (event: FormEvent) => { event.preventDefault(); void submitCode(code); };
 
   const startCamera = async () => {
-    if (!stillCurrent(run.current)) return;
+    const trace = beginProcess('barcode-camera');
+    trace('start');
+    if (!stillCurrent(run.current)) { trace('blocked', 'yard-change'); return; }
     stopCamera();
     const myRun = cameraRun.current;
     const isCurrent = () => myRun === cameraRun.current && stillCurrent(run.current);
     setCameraNote(''); setError('');
     if (!navigator.mediaDevices?.getUserMedia) {
+      trace('blocked', 'not-ready');
       setCameraNote('This browser does not offer camera access here. Use a handheld wedge scanner or type the code printed under the bars.');
       return;
     }
@@ -159,6 +174,7 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
       if (!isCurrent()) return;
       readFrame = native ?? (await import('@/lib/code128-frame-reader')).createCode128FrameReader();
     } catch {
+      trace('failed', 'decode');
       if (isCurrent()) setCameraNote('Camera barcode scanning could not start. Use a wedge scanner or typed code.');
       return;
     }
@@ -172,6 +188,7 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
     } catch (err) {
       if (!isCurrent()) return;
       const name = (err as { name?: string })?.name;
+      trace('failed', name === 'NotAllowedError' || name === 'SecurityError' ? 'permission' : name === 'NotFoundError' ? 'not-found' : 'unexpected');
       setCameraNote(name === 'NotAllowedError' || name === 'SecurityError'
         ? 'Camera permission was denied. Allow camera access in your browser settings, or use a wedge scanner or typed code.'
         : name === 'NotFoundError' ? 'No camera was found on this device. Use a wedge scanner or typed code.'
@@ -191,6 +208,7 @@ export function BarcodeScanner({ sessionId, items, hasUnsavedDrafts, onSelected,
       return;
     }
     if (!isCurrent()) return;
+    trace('prepared');
     const tick = async () => {
       if (!isCurrent()) return;
       timerRef.current = null;

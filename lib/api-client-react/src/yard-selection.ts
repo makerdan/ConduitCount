@@ -1,3 +1,5 @@
+import { beginProcess } from "./process-trace";
+
 // Requests use the context accepted by this document, never a live storage read.
 // A tab may deliberately keep its Yard while another tab selects a different one.
 export const yardSelectionKey = "pipeyard.activeWorkspaceId";
@@ -25,19 +27,25 @@ export function assertYardWriteAllowed() {
 }
 
 export function keepSelectedYard() {
+  const trace = beginProcess("yard-selection");
+  trace("start");
   window.sessionStorage.setItem(tabKey, JSON.stringify(getSelectedYard()));
   writesBlocked = false;
+  trace("draft-updated", "draft");
 }
 
 // Reload is intentional: query keys and in-memory drafts must never cross Yards.
 // Keep the old scope pinned until the document is replaced, including late callbacks.
 export function commitYardSelection(next: string | null, publish = true) {
+  const trace = beginProcess("yard-selection");
+  trace("start");
   changing = true;
   window.sessionStorage.setItem(tabKey, JSON.stringify(next));
   if (publish) {
     if (next) window.localStorage.setItem(yardSelectionKey, next);
     else window.localStorage.removeItem(yardSelectionKey);
   }
+  trace("draft-updated", "draft");
   window.location.assign(window.location.pathname.replace(/\/sessions\/[^/]+\/?$/, "/sessions"));
 }
 

@@ -9,6 +9,7 @@ import {
   LoaderCircle, Package, Plus, Search, ShieldCheck, Trash2, UserRound, X
 } from 'lucide-react';
 import {
+  beginProcess,
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getListCountSessionsQueryKey,
   getListYardItemsQueryKey, getGetPipeyardUserQueryKey, getSearchPipeyardUsersQueryKey,
   getGetPipeyardAdminAnalyticsQueryKey, useGetPipeyardAdminAnalytics, useCreateCountSession,
@@ -18,7 +19,8 @@ import {
   useRequestImageUploadUrl, useSaveCountLineForAccount, useSaveLocationCountLineForAccount, useDeleteLocationCountLineForAccount, useSearchPipeyardUsers,
   useUpdateCountSessionForAccount, useUpdateYardItemForAccount
 } from '@workspace/api-client-react';
-import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionInput, PipeyardAccount } from '@workspace/api-client-react';
+import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountSessionInput, PipeyardAccount, ProcessTrace } from '@workspace/api-client-react';
+import { invalidateForProcess, observeRefresh, processAccepted, processFailure, useProcessControl } from '@/lib/process-debug';
 
 const q = (userId: string) => ({ userId });
 const detailKey = (id: string, userId: string) => [...getGetCountSessionForAccountQueryKey(id), 'admin-account', userId];
@@ -169,25 +171,36 @@ function AdminCatalog({ userId }: { userId: string }) {
   const invalidate = async () => Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey(q(userId)) }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey(q(userId)) })]);
   const open = (item?: CatalogItem) => { setTarget(item ?? 'new'); setDraft(itemDraft(item)); setError(''); };
   const save = () => {
-    if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { setError('Vendor, SKU, description and stock length are required.'); return; }
+    const trace = beginProcess('admin-catalog-save'); trace('start');
+    if (!draft.vendor.trim() || !draft.sku.trim() || !draft.description.trim() || !draft.unitLength) { trace('blocked', 'validation'); setError('Vendor, SKU, description and stock length are required.'); return; }
     const sizes = draft.liftSizes.split(/[,\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0 && n <= 10000);
     const bundleSize = parseBundleSize(draft.bundleSize);
-    if (bundleSize === undefined) { setError(bundleSizeError); return; }
+    if (bundleSize === undefined) { trace('blocked', 'validation'); setError(bundleSizeError); return; }
     const originalBundleSize = target && target !== 'new' ? target.bundleSize ?? null : null;
     const data: CatalogItemInput = { vendor: draft.vendor.trim(), sku: draft.sku.trim(), description: draft.description.trim(), expandedDescription: draft.expandedDescription.trim() || null, unitLength: draft.unitLength, liftSizes: [...new Set(sizes)], ...(bundleSize !== originalBundleSize && { bundleSize }), idNotes: draft.idNotes.trim() || null, images: draft.images };
-    const done = async () => { await invalidate(); setTarget(null); setFeedback(target === 'new' ? 'Catalog item created.' : 'Catalog item updated.'); };
-    if (target === 'new') create.mutate({ data, params: q(userId) }, { onSuccess: done, onError: () => setError('Could not save this item. Try again.') });
-    else if (target) update.mutate({ itemId: target.id, data }, { onSuccess: done, onError: () => setError('Could not save this item. Try again.') });
+    trace('validated');
+    const done = async (result: CatalogItem) => {
+      processAccepted(trace, result);
+      await observeRefresh(trace, client, [getListYardItemsQueryKey(q(userId)), getGetYardSummaryQueryKey(q(userId))], invalidate);
+      setTarget(null); setFeedback(target === 'new' ? 'Catalog item created.' : 'Catalog item updated.');
+      trace('ui-updated');
+    };
+    const failed = (error: unknown) => { processFailure(trace, error); setError('Could not save this item. Try again.'); };
+    if (target === 'new') create.mutate({ data, params: q(userId) }, { onSuccess: done, onError: failed });
+    else if (target) update.mutate({ itemId: target.id, data }, { onSuccess: done, onError: failed });
   };
+  useProcessControl('admin-catalog-save', !!target, uploading ? 'storage' : create.isPending || update.isPending ? 'pending' : undefined);
   const removeItem = () => { if (!confirm) return; const item = confirm; remove.mutate({ itemId: item.id }, { onSuccess: async () => { await invalidate(); setConfirm(null); setFeedback('Catalog item deleted.'); }, onError: () => setError('This item could not be deleted. It may be referenced by saved count history.') }); };
   const uploadPhoto = (file?: File) => {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { setError('Choose a JPG, PNG or WEBP image up to 10 MB.'); return; }
+    const trace = beginProcess('photo-transfer'); trace('start');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) { trace('blocked', 'validation'); setError('Choose a JPG, PNG or WEBP image up to 10 MB.'); return; }
     setUploading(true); setError('');
     upload.mutate({ data: { name: file.name, size: file.size, contentType: file.type as 'image/jpeg' | 'image/png' | 'image/webp' }, params: q(userId) }, { onSuccess: async signed => {
-      try { const response = await fetch(signed.uploadURL, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file }); if (!response.ok) throw new Error(); setDraft(current => ({ ...current, images: [...current.images, signed.objectPath] })); }
-      catch { setError('The protected photo did not upload. Please retry.'); } finally { setUploading(false); }
-    }, onError: () => { setUploading(false); setError('Could not prepare the protected photo upload.'); } });
+      processAccepted(trace, signed); trace('transfer-start');
+      try { const response = await fetch(signed.uploadURL, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file }); if (!response.ok) throw new Error(); setDraft(current => ({ ...current, images: [...current.images, signed.objectPath] })); trace('draft-updated', 'draft'); }
+      catch { trace('failed', 'storage'); setError('The protected photo did not upload. Please retry.'); } finally { setUploading(false); }
+    }, onError: error => { processFailure(trace, error); setUploading(false); setError('Could not prepare the protected photo upload.'); } });
   };
   const protectedPhotoUrl = (path: string) => `/api/storage${path}`;
   return <AdminFrame userId={userId} selected="catalog" title="Account Catalog">
@@ -256,14 +269,22 @@ function AdminCatalogItemCard({ item, onEdit, onDelete, imageUrl }: {
 function AdminSessions({ userId }: { userId: string }) {
   const client = useQueryClient(), [, setLocation] = useLocation(), list = useListCountSessions(q(userId), { query: { queryKey: getListCountSessionsQueryKey(q(userId)) } }), summary = useGetYardSummary(q(userId), { query: { queryKey: getGetYardSummaryQueryKey(q(userId)) } });
   const create = useCreateCountSession(); const [newOpen, setNewOpen] = useState(false), [title, setTitle] = useState(''), [date, setDate] = useState(new Date().toISOString().slice(0, 10)), [countMethod, setCountMethod] = useState<CountSessionInput['countMethod']>('primary_only'), [areaNames, setAreaNames] = useState(['']), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const invalidate = async () => Promise.all([client.invalidateQueries({ queryKey: getListCountSessionsQueryKey(q(userId)) }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey(q(userId)) })]);
+  useProcessControl('session-save', newOpen, create.isPending ? 'pending' : undefined);
   const makeSession = () => {
+    const trace = beginProcess('session-save');
+    trace('start');
     const normalizedAreas = areaNames.map(name => name.trim()).filter(Boolean);
-    if (!title.trim()) { setError('Enter a session title.'); return; }
-    if (countMethod === 'areas_first' && !normalizedAreas.length) { setError('Add at least one area.'); return; }
-    if (normalizedAreas.length > 20 || new Set(normalizedAreas.map(name => name.toLocaleLowerCase())).size !== normalizedAreas.length) { setError('Area names must be distinct, with no more than 20 areas.'); return; }
+    if (!title.trim()) { trace('blocked', 'validation'); setError('Enter a session title.'); return; }
+    if (countMethod === 'areas_first' && !normalizedAreas.length) { trace('blocked', 'validation'); setError('Add at least one area.'); return; }
+    if (normalizedAreas.length > 20 || new Set(normalizedAreas.map(name => name.toLocaleLowerCase())).size !== normalizedAreas.length) { trace('blocked', 'validation'); setError('Area names must be distinct, with no more than 20 areas.'); return; }
+    trace('validated');
     const data: CountSessionInput = { title: title.trim(), countDate: date, countMethod, ...(countMethod === 'areas_first' ? { areaNames: normalizedAreas } : {}) };
-    create.mutate({ data, params: q(userId) }, { onSuccess: async session => { await invalidate(); setNewOpen(false); setTitle(''); setCountMethod('primary_only'); setAreaNames(['']); setError(''); setNotice('Count session created.'); setLocation(`/admin/${encodeURIComponent(userId)}/sessions/${session.id}`); }, onError: () => setError('The count session could not be created.') });
+    create.mutate({ data, params: q(userId) }, { onSuccess: async session => {
+      processAccepted(trace, session);
+      await invalidateForProcess(trace, client, getListCountSessionsQueryKey(q(userId)), getGetYardSummaryQueryKey(q(userId)));
+      setNewOpen(false); setTitle(''); setCountMethod('primary_only'); setAreaNames(['']); setError(''); setNotice('Count session created.'); setLocation(`/admin/${encodeURIComponent(userId)}/sessions/${session.id}`);
+      trace('ui-updated');
+    }, onError: cause => { processFailure(trace, cause); setError('The count session could not be created.'); } });
   };
   return <AdminFrame userId={userId} selected="sessions" title="Account Count Sessions">
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="mono text-xs uppercase tracking-[.15em] text-[#718078]">Customer inventory history</p><h2 className="brand mt-1 text-2xl font-bold">Count sessions <span className="mono text-base text-[#899188]">{list.data?.length ?? '—'}</span></h2><p className="mt-2 text-sm text-[#6c766e]">Review session totals, resume counts, or create a session for this account.</p></div><button className={`${button} bg-[#315e45] text-white`} onClick={() => { setNewOpen(true); setError(''); setCountMethod('primary_only'); setAreaNames(['']); }} data-testid="button-admin-new-session"><Plus size={16}/>New session</button></div>
@@ -284,7 +305,17 @@ function AdminSession({ userId, sessionId }: { userId: string; sessionId: string
   const [, setLocation] = useLocation();
   const [editing, setEditing] = useState(false), [title, setTitle] = useState(''), [confirmDelete, setConfirmDelete] = useState(false), [lineToDelete, setLineToDelete] = useState<{ locationId: string | null; itemId: string } | null>(null), [feedback, setFeedback] = useState(''), [error, setError] = useState('');
   const invalidate = async () => Promise.all([client.invalidateQueries({ queryKey: accountKey }), client.invalidateQueries({ queryKey: getListCountSessionsQueryKey(q(userId)) }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey(q(userId)) })]);
-  const updateSession = (status: 'in_progress' | 'completed') => { if (!detail.data) return; update.mutate({ sessionId, data: { title: title.trim() || detail.data.title, status } }, { onSuccess: async () => { await invalidate(); setEditing(false); setFeedback(status === 'completed' ? 'Session marked complete.' : 'Session updated.'); }, onError: () => setError('The session could not be updated.') }); };
+  const tracedInvalidate = (trace: ProcessTrace) => observeRefresh(trace, client, [accountKey,
+    getListCountSessionsQueryKey(q(userId)), getGetYardSummaryQueryKey(q(userId))], invalidate);
+  const updateSession = (status: 'in_progress' | 'completed') => {
+    const trace = beginProcess('session-save'); trace('start');
+    if (!detail.data) { trace('blocked', 'not-ready'); return; }
+    update.mutate({ sessionId, data: { title: title.trim() || detail.data.title, status } }, {
+      onSuccess: async result => { processAccepted(trace, result); await tracedInvalidate(trace); setEditing(false); setFeedback(status === 'completed' ? 'Session marked complete.' : 'Session updated.'); trace('ui-updated'); },
+      onError: error => { processFailure(trace, error); setError('The session could not be updated.'); },
+    });
+  };
+  useProcessControl('session-save', !!detail.data && editing, update.isPending ? 'pending' : undefined);
   const removeSession = () => remove.mutate({ sessionId }, { onSuccess: async () => { await Promise.all([client.invalidateQueries({ queryKey: getListCountSessionsQueryKey(q(userId)) }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey(q(userId)) })]); setConfirmDelete(false); setLocation(`/admin/${encodeURIComponent(userId)}/sessions`); }, onError: () => setError('The session could not be deleted.') });
   if (detail.isLoading || items.isLoading) return <AdminFrame userId={userId} selected="sessions" title="Count Session"><div className="space-y-3"><div className="h-28 animate-pulse rounded-xl bg-[#e2e0d7]"/><div className="h-48 animate-pulse rounded-xl bg-[#e2e0d7]"/></div></AdminFrame>;
   if (detail.isError || items.isError || !detail.data) return <AdminFrame userId={userId} selected="sessions" title="Count Session"><AdminMessage title="Count details unavailable" text="This session could not be loaded for the selected account." action={<button onClick={() => detail.refetch()} className={`${button} bg-[#315e45] text-white`} data-testid="button-retry-admin-session">Retry session</button>}/></AdminFrame>;
@@ -292,9 +323,9 @@ function AdminSession({ userId, sessionId }: { userId: string; sessionId: string
   const totalPieces = detail.data.lines.reduce((sum, line) => sum + line.totalPieces, 0), totalFeet = detail.data.lines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
   const countedItems = new Set(detail.data.lines.filter(line => line.totalPieces > 0).map(line => line.itemId)).size;
   const locations = detail.data.locations;
-  const saveCount = (locationId: string | null, itemId: string, data: CountLineInput) => {
+  const saveCount = (locationId: string | null, itemId: string, data: CountLineInput, trace: ProcessTrace) => {
     setError('');
-    const callbacks = { onSuccess: async () => { await invalidate(); setFeedback('Count line saved; session totals refreshed.'); }, onError: () => setError('Could not save this count line.') };
+    const callbacks = { onSuccess: async (result: CountLine) => { processAccepted(trace, result); await tracedInvalidate(trace); setFeedback('Count line saved; session totals refreshed.'); trace('ui-updated'); }, onError: (error: unknown) => { processFailure(trace, error); setError('Could not save this count line.'); } };
     if (locationId) saveLocationLine.mutate({ sessionId, locationId, itemId, data }, callbacks);
     else saveLine.mutate({ sessionId, itemId, data }, callbacks);
   };
@@ -321,7 +352,7 @@ function AdminSession({ userId, sessionId }: { userId: string; sessionId: string
       const locationFeet = locationLines.reduce((sum, line) => sum + line.totalLinearFeet, 0);
       return <section key={location.id ?? 'legacy-primary'} className="rounded-xl border border-[#dedbd1] bg-[#f7f6f0] p-4" data-testid={`admin-location-${location.id ?? 'primary'}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h4 className="font-bold">{location.name}</h4><p className="mono mt-1 text-xs text-[#788079]">{fmt(locationPieces)} pieces · {fmt(locationFeet)} linear feet</p></div><span className="rounded-full bg-[#e8eee5] px-2.5 py-1 text-xs font-bold text-[#315e45]">{location.kind === 'primary' ? 'Primary location' : 'Area'}</span></div>
-        <div className="space-y-3">{items.data!.map(item => <AdminCountLine key={`${location.id ?? 'legacy'}-${item.id}`} item={item} line={lineFor(location.id, item.id)} locationId={location.id} locationName={location.name} readOnly={detail.data!.status === 'completed'} onSave={data => saveCount(location.id, item.id, data)} onDelete={() => removeLine(location.id, item.id)}/>)}</div>
+        <div className="space-y-3">{items.data!.map(item => <AdminCountLine key={`${location.id ?? 'legacy'}-${item.id}`} item={item} line={lineFor(location.id, item.id)} locationId={location.id} locationName={location.name} readOnly={detail.data!.status === 'completed'} onSave={(data, trace) => saveCount(location.id, item.id, data, trace)} onDelete={() => removeLine(location.id, item.id)}/>)}</div>
         {locationLines.some(line => !items.data?.some(item => item.id === line.itemId)) && <div className="mt-4 border-t border-[#ddd9cc] pt-3"><p className="text-sm font-bold">Lines for removed catalog items</p><div className="mt-2 space-y-2">{locationLines.filter(line => !items.data?.some(item => item.id === line.itemId)).map(line => <OrphanLine key={`${location.id}-${line.itemId}`} line={line} onDelete={() => removeLine(location.id, line.itemId)}/>)}</div></div>}
       </section>;
     })}</div>}
@@ -330,7 +361,7 @@ function AdminSession({ userId, sessionId }: { userId: string; sessionId: string
   </AdminFrame>;
 }
 
-function AdminCountLine({ item, line, locationId, locationName, readOnly, onSave, onDelete }: { item: CatalogItem; line?: CountLine; locationId: string | null; locationName: string; readOnly: boolean; onSave: (data: CountLineInput) => void; onDelete: () => void }) {
+function AdminCountLine({ item, line, locationId, locationName, readOnly, onSave, onDelete }: { item: CatalogItem; line?: CountLine; locationId: string | null; locationName: string; readOnly: boolean; onSave: (data: CountLineInput, trace: ProcessTrace) => void; onDelete: () => void }) {
   const [primarySingles, setPrimarySingles] = useState(line ? String(line.primarySingles) : '');
   const [bundleEnabled, setBundleEnabled] = useState(!!line?.primaryBundleCount);
   const [bundleCount, setBundleCount] = useState(line?.primaryBundleCount ? String(line.primaryBundleCount) : '');
@@ -367,11 +398,13 @@ function AdminCountLine({ item, line, locationId, locationName, readOnly, onSave
   const preview = data.primarySingles + (bundleEnabled && bundleSize ? data.primaryBundleCount * data.primaryBundleSize : 0) + data.overstockSingles + parsed.reduce((sum, lift) => sum + lift.piecesPerLift * lift.liftCount, 0) + data.damagedSingles;
   const rowId = `${locationId ?? 'legacy-primary'}-${item.id}`;
   const save = () => {
-    if (!primarySingles) { setValidationError('Enter the primary-location piece count. Use 0 if there are none.'); return; }
-    if (bundleEnabled && (!bundleSize || !bundleCount)) { setValidationError(!bundleSize ? 'Choose a bundle size.' : 'Enter the bundle count. Use 0 if there are none.'); return; }
-    if (!validLifts) { setValidationError('Enter lift quantities as pieces per lift: quantity, for example 50:2.'); return; }
+    const trace = beginProcess('admin-count-save'); trace('start');
+    if (!primarySingles) { trace('blocked', 'validation'); setValidationError('Enter the primary-location piece count. Use 0 if there are none.'); return; }
+    if (bundleEnabled && (!bundleSize || !bundleCount)) { trace('blocked', 'validation'); setValidationError(!bundleSize ? 'Choose a bundle size.' : 'Enter the bundle count. Use 0 if there are none.'); return; }
+    if (!validLifts) { trace('blocked', 'validation'); setValidationError('Enter lift quantities as pieces per lift: quantity, for example 50:2.'); return; }
     setValidationError('');
-    onSave(data);
+    trace('validated');
+    onSave(data, trace);
   };
   return <article className="rounded-xl border border-[#dedbd1] bg-[#fbfaf6] p-4 sm:p-5" data-testid={`card-admin-count-line-${rowId}`}><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="mono text-[11px] font-semibold uppercase tracking-wide text-[#9b6d29]">{item.vendor} · {item.sku}</p><h4 className="mt-1 font-bold">{item.description}</h4><p className="mt-1 text-xs text-[#788079]">{locationName} · {item.unitLength} ft / piece{line ? ` · saved ${fmt(line.totalPieces)} pieces · ${fmt(line.totalLinearFeet)} ft` : ' · not counted yet'}</p></div><div className="flex items-center gap-2"><span className="mono rounded-md bg-[#e9eee6] px-2.5 py-1.5 text-xs font-bold text-[#315e45]">{fmt(preview)} pcs preview</span>{line && !readOnly && <button onClick={onDelete} className="rounded-lg border border-[#e4c7bc] bg-[#fbf1ed] p-2 text-[#8b3d32]" aria-label={`Delete count line for ${item.sku} at ${locationName}`} data-testid={`button-delete-admin-line-${rowId}`}><Trash2 size={15}/></button>}</div></div>
     <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><NumericField label="Primary singles" value={primarySingles} setValue={setPrimarySingles} id={`admin-primary-singles-${rowId}`} disabled={readOnly}/><div><label className="inline-flex items-center gap-2 text-xs font-semibold text-[#66736b]"><input type="checkbox" checked={bundleEnabled} disabled={readOnly} onChange={e => { const enabled=e.target.checked; if (!enabled && Number(bundleCount)>0 && !window.confirm('Disable this bundle count? Its quantity will be cleared.')) return; setBundleEnabled(enabled); if (!enabled) { setBundleCount(''); setBundleSize(''); } }} data-testid={`checkbox-admin-bundles-${rowId}`}/>Count bundles</label>{bundleEnabled && <><label className="mt-2 block text-xs font-semibold text-[#66736b]">Bundle size<select className={field} disabled={readOnly} value={bundleSize} onChange={e => setBundleSize(e.target.value ? Number(e.target.value) as 5 | 10 : '')} data-testid={`select-admin-bundle-size-${rowId}`}><option value="">Choose size</option><option value={5}>5 pieces</option><option value={10}>10 pieces</option></select></label><NumericField label="Bundle count" value={bundleCount} setValue={setBundleCount} id={`admin-bundles-${rowId}`} disabled={readOnly}/></>}</div><NumericField label="Other loose pieces" value={overstockSingles} setValue={setOverstockSingles} id={`admin-overstock-singles-${rowId}`} disabled={readOnly}/><label className="text-xs font-semibold text-[#66736b] lg:col-span-2">Overstock lifts <input className={field} disabled={readOnly} value={lifts} onChange={e => setLifts(e.target.value)} placeholder="pieces per lift: lift count" data-testid={`input-admin-overstock-lifts-${rowId}`}/><span className="mt-1 block font-normal">Example: 50:2, 100:1</span></label><NumericField label="Damaged singles" value={damagedSingles} setValue={setDamagedSingles} id={`admin-damaged-singles-${rowId}`} disabled={readOnly}/></div>
