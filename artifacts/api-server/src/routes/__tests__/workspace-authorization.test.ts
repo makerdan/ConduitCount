@@ -1,0 +1,297 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import test from "node:test";
+
+test("workspace data and protected images require current membership", { timeout: 60000 }, async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for workspace authorization coverage");
+    return;
+  }
+
+  const [
+    { default: express },
+    { default: pipeyardRouter },
+    { default: storageRouter },
+    { pool },
+    { ObjectStorageService },
+  ] = await Promise.all([
+    import("express"),
+    import("../pipeyard"),
+    import("../storage"),
+    import("@workspace/db"),
+    import("../../lib/objectStorage"),
+  ]);
+
+  const [workspaceA, workspaceB, sharedItemId, privateItemId, otherItemId,
+    sharedSessionId, privateSessionId, otherSessionId] =
+    Array.from({ length: 8 }, () => randomUUID());
+  const owner = `workspace-owner-${randomUUID()}`;
+  const member = `workspace-member-${randomUUID()}`;
+  const outsider = `workspace-outsider-${randomUUID()}`;
+  const protectedImage = `/objects/uploads/${randomUUID()}`;
+  const servedImages: string[] = [];
+
+  t.mock.method(ObjectStorageService.prototype, "getObjectEntityFile", async (path: string) => {
+    servedImages.push(path);
+    return path;
+  });
+  t.mock.method(ObjectStorageService.prototype, "downloadObject", async () =>
+    new Response(new Uint8Array([1, 2, 3]), {
+      headers: { "Content-Type": "image/png", "Content-Length": "3" },
+    }));
+
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: req.get("x-test-actor") ?? null, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    Object.assign(req, { auth, log: { error: () => {} } });
+    next();
+  });
+  app.use("/api", pipeyardRouter);
+  app.use("/api", storageRouter);
+
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`;
+
+    const request = async (
+      actor: string | null,
+      path: string,
+      method = "GET",
+      body?: unknown,
+      workspaceId?: string,
+      revision?: string,
+    ) => {
+      const response = await fetch(`${origin}/api${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          ...(actor ? { "x-test-actor": actor } : {}),
+          ...(workspaceId ? { "x-workspace-id": workspaceId } : {}),
+          ...(revision ? { "if-match": JSON.stringify(revision) } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) as any : null };
+    };
+    const readImage = async (actor: string | null, scope?: string, query = "") => {
+      const response = await fetch(
+        `${origin}/api/storage${protectedImage}${query}`,
+        {
+          headers: {
+            ...(actor ? { "x-test-actor": actor } : {}),
+            ...(scope ? { "x-workspace-id": scope } : {}),
+          },
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      await response.arrayBuffer();
+      return response.status;
+    };
+    const countBody = (primarySingles: number) => ({
+      primarySingles,
+      primaryBundleCount: 0,
+      primaryBundleSize: 5,
+      overstockSingles: 0,
+      overstockLifts: [],
+      damagedSingles: 0,
+      entryNote: "",
+      entryPhotos: [],
+    });
+
+    await pool.query(
+      "INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Authorization A'), ($2, 'Authorization B')",
+      [workspaceA, workspaceB],
+    );
+    await pool.query(
+      `INSERT INTO yard_workspace_members (workspace_id, user_id, role)
+       VALUES ($1, $3, 'owner'), ($1, $4, 'member'), ($2, $3, 'owner')`,
+      [workspaceA, workspaceB, owner, member],
+    );
+    await pool.query(
+      `INSERT INTO yard_items (id, user_id, workspace_id, vendor, sku, description, unit_length, images)
+       VALUES ($1, $3, $4, 'Fixture', 'SHARED', 'Shared item', 20, ARRAY[$7]::text[]),
+              ($2, $3, NULL, 'Fixture', 'PRIVATE', 'Private item', 10, '{}'),
+              ($5, $3, $6, 'Fixture', 'OTHER-YARD', 'Other workspace item', 16, '{}')`,
+      [sharedItemId, privateItemId, owner, workspaceA, otherItemId, workspaceB, protectedImage],
+    );
+    await pool.query(
+      `INSERT INTO yard_count_sessions (id, user_id, workspace_id, title, count_date, status)
+       VALUES ($1, $3, $4, 'Shared count', '2026-11-19', 'in_progress'),
+              ($2, $3, NULL, 'Private count', '2026-11-19', 'in_progress'),
+              ($5, $3, $6, 'Other workspace count', '2026-11-19', 'in_progress')`,
+      [sharedSessionId, privateSessionId, owner, workspaceA, otherSessionId, workspaceB],
+    );
+    await pool.query(
+      `INSERT INTO yard_count_lines
+         (session_id, item_id, primary_singles, primary_bundle_count, primary_bundle_size,
+          overstock_singles, damaged_singles, unit_length_snapshot)
+       VALUES ($1, $2, 3, 0, 5, 0, 0, 20),
+              ($3, $4, 9, 0, 5, 0, 0, 10),
+              ($5, $6, 5, 0, 5, 0, 0, 16)`,
+      [sharedSessionId, sharedItemId, privateSessionId, privateItemId, otherSessionId, otherItemId],
+    );
+    await pool.query(
+      `INSERT INTO yard_image_uploads (object_path, user_id, workspace_id, name, content_type, size)
+       VALUES ($1, $2, $3, 'protected.png', 'image/png', 3)`,
+      [protectedImage, owner, workspaceA],
+    );
+
+    const catalogIds = async (actor: string, scope?: string) => {
+      const result = await request(actor, "/yard/items", "GET", undefined, scope);
+      assert.equal(result.status, 200);
+      return result.body.map((item: { id: string }) => item.id);
+    };
+    const sessionIds = async (actor: string, scope?: string) => {
+      const result = await request(actor, "/yard/sessions", "GET", undefined, scope);
+      assert.equal(result.status, 200);
+      return result.body.map((session: { id: string }) => session.id);
+    };
+
+    assert.deepEqual(await catalogIds(owner), [privateItemId]);
+    assert.deepEqual((await catalogIds(owner, workspaceA)).sort(), [sharedItemId].sort());
+    assert.deepEqual((await catalogIds(owner, workspaceB)).sort(), [otherItemId].sort());
+    assert.deepEqual((await catalogIds(member, workspaceA)).sort(), [sharedItemId].sort());
+    assert.deepEqual((await sessionIds(owner)).sort(), [privateSessionId].sort());
+    assert.deepEqual((await sessionIds(owner, workspaceA)).sort(), [sharedSessionId].sort());
+    assert.deepEqual((await sessionIds(owner, workspaceB)).sort(), [otherSessionId].sort());
+    assert.deepEqual((await sessionIds(member, workspaceA)).sort(), [sharedSessionId].sort());
+
+    const ownerRead = await request(owner, `/yard/sessions/${sharedSessionId}`, "GET", undefined, workspaceA);
+    const memberRead = await request(member, `/yard/sessions/${sharedSessionId}`, "GET", undefined, workspaceA);
+    assert.equal(ownerRead.status, 200);
+    assert.equal(memberRead.status, 200);
+    assert.equal(memberRead.body.lines[0].totalPieces, ownerRead.body.lines[0].totalPieces);
+    assert.equal(memberRead.body.lines[0].totalPieces, 3);
+    const sharedRevision = memberRead.body.lines[0].revision;
+    const savedByMember = await request(
+      member,
+      `/yard/sessions/${sharedSessionId}/items/${sharedItemId}`,
+      "PUT",
+      countBody(7),
+      workspaceA,
+      sharedRevision,
+    );
+    assert.equal(savedByMember.status, 200);
+    const reloadedByOwner = await request(owner, `/yard/sessions/${sharedSessionId}`, "GET", undefined, workspaceA);
+    assert.equal(reloadedByOwner.body.lines[0].totalPieces, 7);
+
+    const addSharedItem = await request(member, "/yard/items", "POST", {
+      vendor: "Fixture",
+      sku: `MEMBER-${randomUUID()}`,
+      description: "Added by a workspace member",
+      unitLength: 10,
+      liftSizes: [],
+      images: [],
+    }, workspaceA);
+    assert.equal(addSharedItem.status, 201, JSON.stringify(addSharedItem.body));
+    assert.ok((await catalogIds(owner, workspaceA)).includes(addSharedItem.body.id));
+
+    const forgedWorkspace = randomUUID();
+    assert.equal((await request(outsider, "/yard/items", "GET", undefined, workspaceA)).status, 404);
+    assert.equal((await request(outsider, "/yard/items", "GET", undefined, forgedWorkspace)).status, 404);
+    assert.equal((await request(outsider, `/yard/items/${sharedItemId}`, "PATCH", {
+      vendor: "Fixture",
+      sku: "SHARED",
+      description: "Unauthorized edit",
+      unitLength: 20,
+      liftSizes: [],
+      images: [protectedImage],
+    }, workspaceA)).status, 404);
+    assert.equal((await request(outsider, "/yard/items", "POST", {
+      vendor: "Fixture",
+      sku: `OUTSIDER-${randomUUID()}`,
+      description: "Unauthorized item",
+      unitLength: 10,
+      liftSizes: [],
+      images: [],
+    }, workspaceA)).status, 404);
+    assert.equal((await request(outsider, `/yard/sessions/${sharedSessionId}`, "GET", undefined, workspaceA)).status, 404);
+    assert.equal((await request(
+      outsider,
+      `/yard/sessions/${sharedSessionId}/items/${sharedItemId}`,
+      "PUT",
+      countBody(99),
+      workspaceA,
+      sharedRevision,
+    )).status, 404);
+    assert.equal((await request(outsider, "/storage/uploads/request-url", "POST", {
+      name: "unauthorized.png",
+      size: 3,
+      contentType: "image/png",
+    }, workspaceA)).status, 404);
+    assert.equal(await readImage(outsider, workspaceA), 404);
+    assert.equal(await readImage(outsider, undefined, `?workspaceId=${workspaceA}`), 404);
+    assert.equal(await readImage(outsider, undefined, `?workspaceId=${forgedWorkspace}`), 404);
+    assert.deepEqual(servedImages, [], "denied image reads never reach object storage");
+
+    const privateRows = (await pool.query(
+      `SELECT i.description AS item_description, cl.primary_singles
+       FROM yard_items i JOIN yard_count_lines cl ON cl.item_id = i.id
+       WHERE i.id = $1 AND cl.session_id = $2`,
+      [sharedItemId, sharedSessionId],
+    )).rows[0];
+    assert.equal(privateRows.item_description, "Shared item");
+    assert.equal(privateRows.primary_singles, 7, "denied API writes leave shared count values unchanged");
+
+    assert.equal(await readImage(member, workspaceA), 200);
+    assert.deepEqual(servedImages, [protectedImage]);
+    await pool.query(
+      "DELETE FROM yard_workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [workspaceA, member],
+    );
+    assert.equal((await request(member, "/yard/items", "GET", undefined, workspaceA)).status, 404);
+    assert.equal((await request(member, "/yard/items", "POST", {
+      vendor: "Fixture",
+      sku: `REMOVED-${randomUUID()}`,
+      description: "Removed member item",
+      unitLength: 10,
+      liftSizes: [],
+      images: [],
+    }, workspaceA)).status, 404);
+    assert.equal((await request(member, `/yard/sessions/${sharedSessionId}`, "GET", undefined, workspaceA)).status, 404);
+    assert.equal((await request(
+      member,
+      `/yard/sessions/${sharedSessionId}/items/${sharedItemId}`,
+      "PUT",
+      countBody(123),
+      workspaceA,
+      savedByMember.body.revision,
+    )).status, 404);
+    assert.equal((await request(member, "/storage/uploads/request-url", "POST", {
+      name: "removed-member.png",
+      size: 3,
+      contentType: "image/png",
+    }, workspaceA)).status, 404);
+    assert.equal(await readImage(member, workspaceA), 404);
+    assert.deepEqual(servedImages, [protectedImage], "revoked members cannot reach protected image storage");
+
+    assert.equal((await request(owner, "/yard/items", "GET", undefined, workspaceA)).status, 200);
+    assert.equal((await request(owner, `/yard/sessions/${sharedSessionId}`, "GET", undefined, workspaceA)).status, 200);
+    assert.equal(await readImage(owner, workspaceA), 200);
+  } finally {
+    try {
+      await pool.query("DELETE FROM yard_workspaces WHERE id IN ($1, $2)", [workspaceA, workspaceB]);
+      await pool.query("DELETE FROM yard_count_sessions WHERE id IN ($1, $2, $3)", [
+        sharedSessionId, privateSessionId, otherSessionId,
+      ]);
+      await pool.query("DELETE FROM yard_items WHERE id IN ($1, $2, $3)", [
+        sharedItemId, privateItemId, otherItemId,
+      ]);
+      await pool.query("DELETE FROM yard_image_uploads WHERE object_path = $1", [protectedImage]);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  }
+});
