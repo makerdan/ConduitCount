@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { once } from "node:events";
@@ -50,6 +51,36 @@ const suppliedChooser = app.slice(suppliedChooserStart, suppliedChooserEnd);
 const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
+
+test("date-only count dates stay fixed while saved timestamps use the local date", () => {
+  const moduleUrl = new URL("../src/lib/date-label.ts", import.meta.url).href;
+  const script = `
+    import { dateLabel } from ${JSON.stringify(moduleUrl)};
+    const options = { month: "short", day: "numeric", year: "numeric" };
+    const dateOnly = "2026-11-21";
+    const timestamp = "2026-11-21T01:30:00.000Z";
+    console.log(JSON.stringify({
+      dateOnly: dateLabel(dateOnly),
+      expectedDateOnly: new Date(dateOnly + "T00:00:00").toLocaleDateString(undefined, options),
+      timestamp: dateLabel(timestamp),
+      expectedTimestamp: new Date(timestamp).toLocaleDateString(undefined, options),
+    }));
+  `;
+  const inTimezone = timezone => JSON.parse(execFileSync(
+    process.execPath,
+    ["--experimental-strip-types", "--input-type=module", "-e", script],
+    { encoding: "utf8", env: { ...process.env, TZ: timezone } },
+  ));
+  const west = inTimezone("America/Los_Angeles");
+  const east = inTimezone("Pacific/Auckland");
+
+  assert.equal(west.dateOnly, west.expectedDateOnly);
+  assert.equal(east.dateOnly, east.expectedDateOnly);
+  assert.equal(west.dateOnly, east.dateOnly, "the chosen calendar day is stable across UTC offsets");
+  assert.equal(west.timestamp, west.expectedTimestamp);
+  assert.equal(east.timestamp, east.expectedTimestamp);
+  assert.notEqual(west.timestamp, east.timestamp, "timestamps retain their local-date presentation");
+});
 
 test("a copied private photo link opens only its exact saved set for a teammate in the correct Yard", { timeout: 120_000 }, async () => {
   await yardSyncFixture(async ({ first, context, origin, newDevice, photoSets, configureSession, requests, errors }) => {

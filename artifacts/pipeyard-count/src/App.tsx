@@ -61,6 +61,7 @@ import { CountPhotoCapture } from '@/components/CountPhotoCapture';
 import { SessionYardMap } from '@/components/session-yard-map';
 import { YardMapSettings } from '@/components/yard-map-settings';
 import { buildCountReport } from '@/lib/count-report-data';
+import { dateLabel } from '@/lib/date-label';
 
 import { countConflict, countRefreshSignal, deniedCountAccess, matchCountRevision, revisionOf, sessionCountKey, sessionYardHeaders, sharedRefresh } from '@/lib/shared-count';
 
@@ -105,7 +106,6 @@ function capitalizeSessionHeading(title: string) {
   return title.replace(/(?<![\p{L}\p{M}\p{N}])(?<![\p{L}\p{M}]['’])\p{Ll}/gu, letter => letter.toUpperCase());
 }
 function fmt(n: number) { return new Intl.NumberFormat('en-US').format(n || 0); }
-function dateLabel(value?: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'; }
 function statusLabel(status: string) { return status === 'completed' ? 'Complete' : 'In progress'; }
 
 function imageUrl(path: string) {
