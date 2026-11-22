@@ -13,6 +13,7 @@ import { createServer as createViteServer } from "vite";
 import { yardSyncFixture, yardA, yardB, itemId as syncItem, sessionId as syncSession } from './fixtures/yard-sync.mjs';
 import { installBarcodeCamera } from './fixtures/barcode-camera.mjs';
 import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
+import { readGalleryLocation } from "../src/lib/photo-pin-location.ts";
 import {
   canMoveToCountLocation,
   countDraftKey,
@@ -896,6 +897,138 @@ test("photo pile uploads, manual pins, reviewed totals, and saved coordinates su
     assert.ok(requests.some(request => request.method === "POST" && request.pathname.endsWith("/photo-sets")));
     assert.ok(requests.some(request => request.method === "PUT" && request.pathname === `/api/yard/photo-sets/photo-set-1`));
     assert.ok(requests.some(request => request.method === "POST" && request.pathname.endsWith("/apply")));
+    assert.deepEqual(errors, []);
+  });
+});
+
+const photoGpsTiff = () => {
+  const tiff = Buffer.alloc(128);
+  tiff.write('II'); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+  const tag = (offset, id, type, count, value) => {
+    tiff.writeUInt16LE(id, offset); tiff.writeUInt16LE(type, offset + 2);
+    tiff.writeUInt32LE(count, offset + 4); tiff.writeUInt32LE(value, offset + 8);
+  };
+  tiff.writeUInt16LE(1, 8); tag(10, 0x8825, 4, 1, 26);
+  tiff.writeUInt16LE(4, 26);
+  tag(28, 1, 2, 2, 'N'.charCodeAt(0)); tag(40, 2, 5, 3, 80);
+  tag(52, 3, 2, 2, 'W'.charCodeAt(0)); tag(64, 4, 5, 3, 104);
+  for (const [index, n] of [41, 30, 0, 87, 15, 0].entries()) {
+    tiff.writeUInt32LE(n, 80 + index * 8); tiff.writeUInt32LE(1, 84 + index * 8);
+  }
+  return tiff;
+};
+const jpegGps = tiff => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0, tiff.length + 8]), Buffer.from('Exif\0\0'), tiff, Buffer.from([0xff, 0xd9])]);
+
+test('gallery photo GPS reads supported EXIF containers and ignores invalid or discarded metadata', async () => {
+  const tiff = photoGpsTiff();
+  const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const pngExif = Buffer.alloc(8); pngExif.writeUInt32BE(tiff.length); pngExif.write('eXIf', 4);
+  const webp = Buffer.alloc(20); webp.write('RIFF'); webp.writeUInt32LE(tiff.length + 12, 4);
+  webp.write('WEBPEXIF', 8); webp.writeUInt32LE(tiff.length, 16);
+  const signal = new AbortController().signal;
+  for (const [type, bytes] of [['image/jpeg', jpegGps(tiff)], ['image/png', Buffer.concat([pngHeader, pngExif, tiff, Buffer.alloc(4)])],
+    ['image/webp', Buffer.concat([webp, tiff])]]) {
+    assert.deepEqual(await readGalleryLocation(new File([bytes], 'fixture', { type }), signal), { lat: 41.5, lng: -87.25 });
+  }
+  assert.equal(await readGalleryLocation(new File([jpegGps(tiff)], 'fixture', { type: 'image/jpeg' }), AbortSignal.abort()), undefined);
+  for (const [offset, value] of [[18, 0xffffffff], [84, 0], [80, 86], [88, 60], [104, 181]]) {
+    const invalid = Buffer.from(tiff); invalid.writeUInt32LE(value, offset);
+    assert.equal(await readGalleryLocation(new File([jpegGps(invalid)], 'fixture', { type: 'image/jpeg' }), signal), undefined);
+  }
+});
+
+test("phone photo location is optional and only verified selections reach the map", { timeout: 120000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, requests, errors, photoSets, configureSession }) => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0ZsAAAAASUVORK5CYII=", "base64");
+    const sessionUrl = `${origin}/sessions/${syncSession}`;
+    const pins = [];
+    let imagePins = [];
+    configureSession({ locations: [
+      { id: 'primary', name: 'Primary location', kind: 'primary', position: 0 },
+      { id: 'north', name: 'North', kind: 'area', position: 1 },
+    ] });
+    await first.addInitScript(() => {
+      window.captureLocationCalls = [];
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+        getCurrentPosition(success, failure, options) { window.captureLocationCalls.push({ success, failure, options }); },
+      } });
+    });
+    await first.route('**/api/yard/**/maps/satellite', route => route.fulfill({ json: { source: null, pins: [], readOnly: false } }));
+    await first.route('**/api/yard/**/maps/image', route => route.fulfill({ json: { source: { id: 'image-id', kind: 'image', viewport: null }, pins: imagePins, readOnly: false } }));
+    await first.route('**/api/yard/maps/image-id/image', route => route.fulfill({ contentType: 'image/png', body: png }));
+    await first.route('**/api/yard/**/map-sources/*/pins', route => {
+      const input = route.request().postDataJSON();
+      pins.push({ scope: route.request().headers()['x-workspace-id'], input, url: route.request().url() });
+      const pin = { ...input, sessionId: syncSession, sourceId: 'image-id', id: 'image-pin' };
+      imagePins = [pin];
+      return route.fulfill({ status: 201, json: pin });
+    });
+    await first.setViewportSize({ width: 390, height: 844 });
+    await first.goto(sessionUrl);
+    const id = value => first.getByTestId(value);
+    const open = () => id('button-open-photo-capture').click();
+    const save = async () => {
+      await id('button-save-capture').click();
+      await id('status-capture-ready').waitFor();
+    };
+    const addCamera = kind => id(`input-capture-${kind}`).setInputFiles({ name: `${kind}.png`, mimeType: 'image/png', buffer: png });
+    const geoCount = () => first.evaluate(() => window.captureLocationCalls.length);
+    const gallery = files => id('input-capture-gallery').setInputFiles(files);
+    const consent = () => id('input-allow-capture-location').check();
+    await open();
+    await addCamera('wide');
+    assert.equal(await geoCount(), 0);
+    await consent();
+    await addCamera('detail');
+    assert.equal(await geoCount(), 1);
+    assert.equal(await id('input-allow-capture-location').isChecked(), false);
+    await id('button-remove-capture-photo-1').click();
+    await first.evaluate(() => window.captureLocationCalls[0].success({ coords: { latitude: 30, longitude: -92 } }));
+    const invalid = photoGpsTiff(); invalid.writeUInt32LE(0, 84);
+    await gallery([{ name: 'invalid.jpg', mimeType: 'image/jpeg', buffer: jpegGps(invalid) },
+      { name: 'no-gps.png', mimeType: 'image/png', buffer: png }]);
+    assert.equal(await geoCount(), 1, 'gallery never requests device location');
+    await consent();
+    await addCamera('detail');
+    await first.evaluate(() => window.captureLocationCalls[1].failure({ code: 1 }));
+    await save();
+    await id('status-capture-ready').getByText(/No usable photo location/).waitFor();
+    assert.equal(photoSets[0].photos.length, 4);
+    assert.equal(await id('button-open-photo-pin-draft').count(), 0);
+    assert.equal(pins.length, 0);
+
+    await id('button-start-another-capture').click();
+    await id('select-capture-location').selectOption('north');
+    await consent();
+    await addCamera('wide');
+    await first.evaluate(() => window.captureLocationCalls[2].success({ coords: { latitude: 40, longitude: -90 } }));
+    await gallery([{ name: 'location.jpg', mimeType: 'image/jpeg', buffer: jpegGps(photoGpsTiff()) }]);
+    assert.equal(await id('select-photo-pin-source').count(), 0, 'no handoff before verified save');
+    await save();
+    const choices = id('select-photo-pin-source');
+    await choices.getByRole('option', { name: /location.jpg/ }).waitFor({ state: 'attached' });
+    assert.equal(await choices.getByRole('option').count(), 3);
+    await choices.selectOption({ label: 'Photo 1: wide.png' });
+    await id('status-capture-ready').getByText(/Approximate current device location after the camera picker returned/).waitFor();
+    await choices.selectOption({ label: 'Photo 2: location.jpg' });
+    await id('status-capture-ready').getByText(/GPS embedded in the selected photo/).waitFor();
+    await id('button-open-photo-pin-draft').click();
+    await id('panel-photo-pin-draft').getByText(/location.jpg/).waitFor();
+    await first.getByText(/No google satellite is set up/).waitFor();
+    assert.equal(pins.length, 0);
+    await first.getByRole('button', { name: 'Uploaded site map', exact: true }).click();
+    await id('yard-image-map').waitFor();
+    assert.equal(await id('panel-photo-pin-draft').count(), 0);
+    await first.getByLabel('Material for new pin').selectOption(syncItem);
+    await first.getByLabel('Count location for new pin').selectOption('north');
+    await first.getByRole('button', { name: 'Add pin', exact: true }).click();
+    await first.getByRole('button', { name: 'Use crosshair position' }).click();
+    await first.getByText('Pin saved.', { exact: true }).waitFor();
+    assert.deepEqual(pins, [{ scope: yardA, url: `${origin}/api/yard/sessions/${syncSession}/map-sources/image-id/pins`,
+      input: { itemId: syncItem, locationId: 'north', coordinates: { kind: 'image', x: 0.5, y: 0.5 } } }]);
+    assert.ok(requests.filter(request => ['PUT', 'POST'].includes(request.method)).every(request =>
+      !/(\"lat\"|\"lng\"|\"coordinates\"|\"source\":\"(device|embedded)\")/.test(JSON.stringify(request.data))),
+    'photo API bodies contain no separate GPS fields');
     assert.deepEqual(errors, []);
   });
 });
@@ -1962,8 +2095,11 @@ test("first-item no-match offers the existing custom-item form without saving fr
 test("custom item is saved explicitly and returns selected in the count session", () => {
   assert.match(app, /const \[adding, setAdding\] = useState\(\(\) => Boolean\(returnSessionId\)\)/);
   assert.match(app, /<Button onClick=\{save\}[^>]*data-testid="button-save-item"/);
-  assert.match(app, /create\.mutate\(\{ data: payload \}, \{ onSuccess: created => onCreated\(created\.id\)/);
-  assert.match(app, /setLocation\(`\/sessions\/\$\{encodeURIComponent\(returnSessionId\)\}\$\{itemQuery\}`\)/);
+  const createSuccess = app.match(/const success = async \(createdItemId: string\) => \{[\s\S]*?\n    \};/)?.[0];
+  assert.ok(createSuccess, "the custom-item create success path exists");
+  assert.match(app, /create\.mutate\(\{ data: payload \}, \{ onSuccess: created => success\(created\.id\)/);
+  assert.match(createSuccess, /const itemQuery = `\?selectItem=\$\{encodeURIComponent\(createdItemId\)\}`/);
+  assert.match(createSuccess, /setLocation\(`\/sessions\/\$\{encodeURIComponent\(returnSessionId\)\}\$\{itemQuery\}`\)/);
   assert.match(sessionPage, /const requestedSelectItemId = new URLSearchParams\(window\.location\.search\)\.get\('selectItem'\)/);
   assert.match(sessionPage, /const requestedItem = itemsQuery\.data\.find\(item => item\.id === requestedSelectItemId\)/);
   assert.match(sessionPage, /selectCatalogItem\(requestedItem\)/);

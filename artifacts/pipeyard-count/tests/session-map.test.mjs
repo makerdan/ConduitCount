@@ -53,6 +53,7 @@ test('phone and desktop use independent session maps and one-shot opt-in locatio
       const allPins = { A: { image: [], satellite: [] }, B: { image: [], satellite: [] } };
       const writes = [];
       let next = 0;
+      let denyPin = false;
       await context.addInitScript(() => {
         window.__geoCalls = 0;
         Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition(resolve, reject) {
@@ -74,6 +75,7 @@ test('phone and desktop use independent session maps and one-shot opt-in locatio
         const group = allPins[sessionId][kind];
         const input = verb === 'DELETE' ? null : route.request().postDataJSON();
         writes.push({ verb, sessionId, kind, input });
+        if (denyPin) return route.fulfill({ status: 404, json: { error: 'Yard access changed' } });
         if (verb === 'POST') {
           const pin = { ...input, id: `p${++next}`, sessionId, sourceId: sources[kind].id };
           group.push(pin); return route.fulfill({ status: 201, json: pin });
@@ -153,6 +155,51 @@ test('phone and desktop use independent session maps and one-shot opt-in locatio
         await hit(button('Toggle completed'));
         assert.equal(await button('Add pin').count(), 0);
         assert.equal(await button('Center on my location').isEnabled(), true);
+
+        await hit(button('Toggle completed'));
+        const draftMarker = page.getByTestId('satellite-marker').filter({ hasText: 'Unsaved photo pin draft' });
+        const confirm = page.getByTestId('button-confirm-photo-pin');
+        const beforeDraft = writes.length;
+        await hit(button('Open photo suggestion'));
+        await draftMarker.waitFor();
+        assert.deepEqual(JSON.parse(await draftMarker.getAttribute('data-position')), { lat: 40, lng: -86 });
+        assert.match(await page.getByTestId('text-photo-pin-count-location').innerText(), /Area A/);
+        assert.equal(await confirm.isDisabled(), true, 'material must be explicitly selected');
+        assert.equal(await savedList.getByText(/Unsaved photo pin/).count(), 0);
+        await hit(satellite);
+        await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=satellite-marker]')]
+          .some(marker => marker.textContent === 'Unsaved photo pin draft' && JSON.parse(marker.dataset.position).lat === 42));
+        await page.getByLabel('Material for new pin').selectOption('material-2');
+        assert.equal(writes.length, beforeDraft, 'viewing, choosing material and adjusting are not writes');
+        await hit(confirm);
+        await page.getByText('Pin saved.', { exact: true }).waitFor();
+        await draftMarker.waitFor({ state: 'hidden' });
+        assert.deepEqual(writes.slice(beforeDraft), [{ verb: 'POST', sessionId: 'A', kind: 'satellite',
+          input: { itemId: 'material-2', locationId: 'area-A', coordinates: { kind: 'satellite', lat: 42, lng: -88 } } }]);
+
+        await hit(button('Open photo suggestion'));
+        await draftMarker.waitFor();
+        await hit(button('Discard draft'));
+        await draftMarker.waitFor({ state: 'hidden' });
+        await hit(button('Open photo suggestion'));
+        await draftMarker.waitFor();
+        await hit(button('Toggle completed'));
+        await draftMarker.waitFor({ state: 'hidden' });
+        assert.equal(await confirm.count(), 0);
+        await hit(button('Toggle completed'));
+        await hit(button('Open photo suggestion'));
+        await draftMarker.waitFor();
+        await hit(button('Open session B'));
+        assert.equal(await confirm.count(), 0);
+        assert.equal(writes.length, beforeDraft + 1);
+        await hit(button('Open photo suggestion'));
+        await draftMarker.waitFor();
+        await page.getByLabel('Material for new pin').selectOption('material-2');
+        denyPin = true;
+        await hit(confirm);
+        await page.getByRole('alert').filter({ hasText: 'Yard access changed' }).waitFor();
+        await draftMarker.waitFor({ state: 'hidden' });
+        assert.deepEqual(allPins.B.satellite, satelliteBoundary);
         assert.deepEqual(pageErrors, []);
       } finally { await context.close(); }
     }

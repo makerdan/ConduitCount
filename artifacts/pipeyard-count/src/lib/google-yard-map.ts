@@ -12,7 +12,7 @@ export type GoogleYardMap = {
 type Marker = { addListener(event: 'click', listener: () => void): Listener; setMap(map: null): void };
 export type YardMapsSdk = {
   Map: new (element: HTMLElement, options: { center: GeographicPoint; zoom: number; mapTypeId: 'satellite'; mapTypeControl: boolean; streetViewControl: boolean; fullscreenControl: boolean; zoomControl: boolean; gestureHandling: 'cooperative'; clickableIcons: boolean }) => GoogleYardMap;
-  Marker: new (options: { map: GoogleYardMap; position: GeographicPoint; title: string; label: string; zIndex: number }) => Marker;
+  Marker: new (options: { map: GoogleYardMap; position: GeographicPoint; title: string; label: string; zIndex: number; clickable?: boolean }) => Marker;
 };
 type GoogleWindow = Window & { google?: { maps?: YardMapsSdk }; gm_authFailure?: () => void; conduitCountMapsReady?: () => void };
 let pending: Promise<YardMapsSdk> | undefined;

@@ -171,6 +171,11 @@ test("protected map versions and pin coordinates stay within the selected Yard, 
     assert.equal((await request(paths[0][0], "POST", { ...data(0,0), coordinates: coordinates[1] })).status, 400);
     assert.equal((await request(paths[0][0], "POST", { ...data(0,0), coordinates: { ...coordinates[0], lat: 1 } })).status, 400);
     assert.equal((await request(paths[0][0], "POST", data(0,0), owner, otherYard)).status, 404);
+    assert.equal((await request(paths[0][1], "POST", data(0,1), owner, otherYard)).status, 404);
+    assert.equal((await request(paths[0][1], "POST", { ...data(0,1), itemId: otherItem })).status, 404);
+    assert.equal((await request(paths[0][1], "POST", { ...data(0,1), locationId: sessions[1].body.currentLocationId })).status, 404);
+    assert.equal((await request(paths[0][1], "POST", { ...data(0,1), coordinates: { ...coordinates[1], lat: 86 } })).status, 400);
+    assert.equal((await request(paths[0][1], "POST", { ...data(0,1), coordinates: { ...coordinates[1], photoId: "local-draft" } })).status, 400);
     assert.equal((await request(`${sessionPaths[0]}/maps/image`, "GET", undefined, owner, otherYard)).status, 404);
     assert.deepEqual((await request(sessionPaths[0], "GET", undefined, owner, otherYard)).body.mapPins, []);
     assert.equal((await request(`${paths[1][0]}/${savedPins[0][0]}`, "PATCH", coordinates[0])).status, 404);
@@ -182,6 +187,7 @@ test("protected map versions and pin coordinates stay within the selected Yard, 
     assert.equal((await request(`/yard/items/${item}`, "DELETE")).status, 409);
     assert.equal((await request(sessionPaths[0], "PATCH", { title: "Map A", status: "completed" })).status, 200);
     assert.equal((await request(paths[0][0], "POST", data(0,0))).status, 409);
+    assert.equal((await request(paths[0][1], "POST", data(0,1))).status, 409);
     assert.equal((await request(`${paths[0][0]}/${savedPins[0][0]}`, "PATCH", moved)).status, 409);
     assert.equal((await request(`${paths[0][0]}/${savedPins[0][0]}`, "DELETE")).status, 409);
     const second = await reserve(); assert.equal(second.status, 200);
@@ -226,6 +232,7 @@ test("protected map versions and pin coordinates stay within the selected Yard, 
     assert.equal(history.source.id, image.body.id); assert.equal(history.readOnly, true); assert.deepEqual(history.pins[0].coordinates, moved);
     assert.equal((await request(imagePath, "GET", undefined, member)).status, 200);
     await pool.query("DELETE FROM yard_workspace_members WHERE workspace_id=$1 AND user_id=$2", [yard, member]);
+    assert.equal((await request(paths[1][1], "POST", data(1,1), member)).status, 404);
     assert.equal((await request(imagePath, "GET", undefined, member)).status, 404);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

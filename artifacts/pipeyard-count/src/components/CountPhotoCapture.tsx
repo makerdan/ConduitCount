@@ -9,6 +9,7 @@ import {
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { acceptedPhotoTypes, maxSetPhotos, photoContentType, putPhoto } from '@/lib/physical-photo-upload';
+import { photoLocationSource, readCaptureLocation, readGalleryLocation, type PhotoPinDraft, type PhotoPinLocation } from '@/lib/photo-pin-location';
 import { countConflict, deniedCountAccess, matchCountRevision, revisionOf, sessionPhotoKey, sessionYardHeaders } from '@/lib/shared-count';
 
 type CaptureFile = { id: string; file: File; label: string; progress?: number; path?: string; failed?: boolean };
@@ -26,7 +27,7 @@ function CaptureThumbnail({ file }: { file: File }) {
 }
 
 export function CountPhotoCapture({ sessionId, title, locations, initialLocationId, readOnly, accessLost, onReloadAccess,
-  onDirtyChange, onClose, onReview }: {
+  onDirtyChange, onClose, onReview, onOpenMap }: {
   sessionId: string;
   title: string;
   locations: CountLocation[];
@@ -37,6 +38,7 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
   onDirtyChange: (dirty: boolean) => void;
   onClose: () => void;
   onReview: (target: Destination) => void;
+  onOpenMap: (draft?: PhotoPinDraft) => void;
 }) {
   const client = useQueryClient();
   const [scope] = useState(() => ({ yard: getSelectedYard(), headers: sessionYardHeaders(), listKey: sessionPhotoKey(sessionId) }));
@@ -45,6 +47,11 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
   const [name, setName] = useState('');
   const [files, setFiles] = useState<CaptureFile[]>([]);
   const [ready, setReady] = useState<CountPhotoSet | null>(null);
+  const [savedPhotos, setSavedPhotos] = useState<Array<{ id: string; label: string }>>([]);
+  const [photoLocations, setPhotoLocations] = useState<Record<string, PhotoPinLocation | null>>({});
+  const [photoChoice, setPhotoChoice] = useState('');
+  const [useDeviceLocation, setUseDeviceLocation] = useState(false);
+  const locationReads = useRef(new Map<string, AbortController>());
   const [message, setMessage] = useState('');
   const [blocked, setBlocked] = useState(false);
   const [checkingSave, setCheckingSave] = useState(false);
@@ -60,14 +67,27 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
   const validLocation = !!location || (locationId === null && locations.length === 0);
   const dirty = !!(files.length || name || checkingSave || creatingReservation) && !ready;
   const unavailable = accessLost || readOnly || !validLocation;
-  const current = useRef({ unavailable });
-  current.current = { unavailable };
+  const current = useRef({ unavailable, initialLocationId });
+  current.current = { unavailable, initialLocationId };
+  const clearPhotoLocations = () => {
+    locationReads.current.forEach(controller => controller.abort());
+    locationReads.current.clear();
+    setPhotoLocations({});
+    setPhotoChoice('');
+    setUseDeviceLocation(false);
+  };
+
+  useEffect(() => {
+    clearPhotoLocations();
+  }, [unavailable, initialLocationId]);
 
   useEffect(() => {
     entry.current?.focus({ preventScroll: true });
     entry.current?.scrollIntoView({ block: 'start' });
     return () => {
       run.current?.abort();
+      locationReads.current.forEach(controller => controller.abort());
+      locationReads.current.clear();
       onDirtyChange(false);
     };
   }, [onDirtyChange]);
@@ -210,6 +230,10 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
     },
     onSuccess: saved => {
       if (controllerClosed()) return;
+      const verified = attempted.current?.photos ?? [];
+      setSavedPhotos(files.flatMap((photo, index) =>
+        saved.photos.some(savedPhoto => savedPhoto.objectPath === verified[index]?.objectPath)
+          ? [{ id: photo.id, label: `Photo ${index + 1}: ${photo.file.name}` }] : []));
       setFiles([]);
       setName('');
       setReady(saved);
@@ -219,6 +243,7 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
     onError: error => {
       if (controllerClosed()) return;
       if (deniedCountAccess(error)) {
+        clearPhotoLocations();
         setMessage('Access to this Yard or capture changed. No new save has been confirmed; your photos are still here.');
         onReloadAccess();
       } else if (countConflict(error)) {
@@ -236,6 +261,8 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
   const busy = save.isPending;
   const confirmDiscard = () => !dirty || window.confirm('Discard unsaved capture changes? Any photo set already saved on the server will remain.');
   const reset = () => {
+    clearPhotoLocations();
+    setSavedPhotos([]);
     reservation.current = null;
     attempted.current = null;
     setCheckingSave(false);
@@ -246,7 +273,9 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
     setBlocked(false);
     setMessage('');
   };
-  const add = (incoming: FileList | null, label: string) => {
+  const add = (incoming: FileList | null, label: string, gallery: boolean) => {
+    const useDevice = !gallery && useDeviceLocation;
+    if (!gallery) setUseDeviceLocation(false);
     if (!incoming || run.current || unavailable || ready || checkingSave || blocked) return;
     const next: CaptureFile[] = [];
     const rejected: string[] = [];
@@ -257,8 +286,25 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
     }
     setFiles(previous => [...previous, ...next]);
     setMessage(rejected.join(' '));
+    for (const photo of gallery ? next : useDevice ? next.slice(0, 1) : []) {
+      const controller = new AbortController();
+      locationReads.current.set(photo.id, controller);
+      setPhotoLocations(previous => ({ ...previous, [photo.id]: null }));
+      const read = gallery ? readGalleryLocation(photo.file, controller.signal) : readCaptureLocation(navigator.geolocation, controller.signal);
+      void read.then(point => {
+        if (locationReads.current.get(photo.id) !== controller || controller.signal.aborted) return;
+        locationReads.current.delete(photo.id);
+        if (current.current.unavailable || current.current.initialLocationId !== initialLocationId || getSelectedYard() !== scope.yard) return;
+        setPhotoLocations(previous => {
+          if (point) return { ...previous, [photo.id]: { point, source: gallery ? 'embedded' : 'device' } };
+          const remaining = { ...previous }; delete remaining[photo.id]; return remaining;
+        });
+      });
+    }
   };
   const fileActionsDisabled = busy || unavailable || !!ready || checkingSave || blocked;
+  const suggestedPhotos = savedPhotos.filter(photo => photoLocations[photo.id]);
+  const chosenPhoto = suggestedPhotos.find(photo => photo.id === photoChoice);
 
   return <section ref={entry} tabIndex={-1} aria-labelledby="capture-heading" className="mb-5 scroll-mt-36 space-y-4 rounded-xl border border-[#d8d5ca] bg-[#fbfaf6] p-4 sm:p-5" data-testid="panel-count-photo-capture">
     <header className="flex flex-wrap items-start justify-between gap-2">
@@ -283,18 +329,44 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
       {ready ? <div role="status" className="rounded-lg border border-[#c9d8c8] bg-[#edf4ea] p-4" data-testid="status-capture-ready">
         <p className="font-bold">Ready for review</p><p className="mb-3 text-sm">{ready.title} · {ready.photos.length} saved {ready.photos.length === 1 ? 'photo' : 'photos'}. Counts are unchanged.</p>
         <div className="flex flex-wrap gap-2"><Button type="button" onClick={() => onReview(ready)} data-testid="button-open-captured-set">Open saved set</Button>
-          <Button type="button" variant="outline" disabled={readOnly} onClick={reset} data-testid="button-start-another-capture">Capture another set</Button></div>
+          <Button type="button" variant="outline" disabled={readOnly} onClick={reset} data-testid="button-start-another-capture">Capture another set</Button>
+          {!unavailable && <Button type="button" variant="outline" onClick={() => onOpenMap()} data-testid="button-open-manual-photo-map">Place a pin manually</Button>}</div>
+        {!unavailable && <div className="mt-3 space-y-2">
+          {!!suggestedPhotos.length && <>
+            <label className="block text-sm font-semibold">Photo for a suggested map pin
+              <select className="form-field min-h-11" value={photoChoice} onChange={event => setPhotoChoice(event.target.value)} data-testid="select-photo-pin-source">
+                <option value="">Choose a photo</option>
+                {suggestedPhotos.map(photo => <option key={photo.id} value={photo.id}>{photo.label}</option>)}
+              </select>
+            </label>
+            {chosenPhoto && <p className="text-xs">{photoLocationSource(photoLocations[chosenPhoto.id]!.source)}. The photo may show a pile away from the phone.</p>}
+            <p className="text-xs">Google receives viewport information when the satellite map opens. No pin is shared until you confirm it.</p>
+            <Button type="button" variant="outline" disabled={!chosenPhoto} data-testid="button-open-photo-pin-draft" onClick={() => {
+              const suggestion = chosenPhoto && photoLocations[chosenPhoto.id];
+              if (!chosenPhoto || !suggestion || getSelectedYard() !== scope.yard || ready.locationId !== locationId) return;
+              onOpenMap({ ...suggestion, photoId: chosenPhoto.id, photoLabel: chosenPhoto.label, yard: scope.yard, sessionId, locationId: ready.locationId });
+            }}>Review suggested satellite pin</Button>
+          </>}
+          {savedPhotos.some(photo => photoLocations[photo.id] === null) && <p className="text-sm">Checking photo location. You can place a pin manually without waiting.</p>}
+          {!suggestedPhotos.length && !savedPhotos.some(photo => photoLocations[photo.id] === null) && <p className="text-sm">No usable photo location. You can still place a pin manually.</p>}
+        </div>}
       </div> : <>
         <label className="block text-sm font-semibold">Photo set name <span className="font-normal text-[#69736d]">(optional)</span>
           <input value={name} maxLength={120} placeholder={`${locationName} photos`} disabled={fileActionsDisabled || !!reservation.current} onChange={event => setName(event.target.value)} className="form-field min-h-11" data-testid="input-capture-set-name"/>
         </label>
         <p className="text-sm text-[#59655e]">Start with a wide shot, then get close enough to read labels and see individual pieces. Save the set for a teammate to review.</p>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={useDeviceLocation} disabled={fileActionsDisabled || files.length >= maxSetPhotos}
+            onChange={event => setUseDeviceLocation(event.target.checked)} data-testid="input-allow-capture-location"/>
+          Use approximate device location for the next camera photo
+        </label>
+        <p className="text-xs text-[#59655e]">If you opt in, one reading is requested after the camera picker returns, not at the shutter. “Choose photos” checks for embedded GPS on this device; original uploads may retain that metadata.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           {[['wide', 'Take wide shot'], ['detail', 'Take close-up'], ['gallery', 'Choose photos']].map(([kind, label]) =>
             <label key={kind} className="relative flex min-h-12 items-center justify-center gap-2 rounded-md border border-[#cdd5c9] px-3 text-sm font-bold text-[#315e45] focus-within:ring-2 focus-within:ring-[#315e45] has-[:disabled]:opacity-50">
               {kind === 'gallery' ? <ImagePlus size={17}/> : <Camera size={17}/>} {label}
               <input type="file" accept={acceptedPhotoTypes.join(',')} capture={kind === 'gallery' ? undefined : 'environment'} multiple={kind === 'gallery'}
-                disabled={fileActionsDisabled || files.length >= maxSetPhotos} onChange={event => { add(event.target.files, kind === 'wide' ? 'Wide shot' : kind === 'detail' ? 'Close-up' : 'Gallery'); event.target.value = ''; }}
+                 disabled={fileActionsDisabled || files.length >= maxSetPhotos} onChange={event => { add(event.target.files, kind === 'wide' ? 'Wide shot' : kind === 'detail' ? 'Close-up' : 'Gallery', kind === 'gallery'); event.target.value = ''; }}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" data-testid={`input-capture-${kind}`}/>
             </label>)}
         </div>
@@ -305,7 +377,12 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
             <div className="min-w-0 flex-1 break-all text-sm"><p className="font-semibold">{photo.label}: {photo.file.name}</p>
               <p className="text-xs" role="status">{photo.failed ? 'Failed — retry or remove' : photo.path ? 'Uploaded — not yet saved' : photo.progress !== undefined ? `Uploading ${photo.progress}%` : 'Waiting to upload'}</p>
             </div>
-            <Button type="button" variant="outline" disabled={fileActionsDisabled} onClick={() => setFiles(previous => previous.filter(value => value.id !== photo.id))} aria-label={`Remove ${photo.file.name}`} data-testid={`button-remove-capture-photo-${index}`}>Remove</Button>
+            <Button type="button" variant="outline" disabled={fileActionsDisabled} onClick={() => {
+              locationReads.current.get(photo.id)?.abort();
+              locationReads.current.delete(photo.id);
+              setPhotoLocations(previous => { const remaining = { ...previous }; delete remaining[photo.id]; return remaining; });
+              setFiles(previous => previous.filter(value => value.id !== photo.id));
+            }} aria-label={`Remove ${photo.file.name}`} data-testid={`button-remove-capture-photo-${index}`}>Remove</Button>
           </li>)}
         </ol>}
         {message && <p role="alert" className="rounded-md bg-[#fbf1ed] p-3 text-sm text-[#753d32]" data-testid="text-capture-error">{message}</p>}

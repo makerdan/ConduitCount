@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ClerkProvider, SignIn, SignUp, UserProfile, useClerk, useUser } from '@clerk/react';
@@ -59,6 +59,7 @@ import { PhotoPileCounter } from '@/components/PhotoPileCounter';
 import { PhotoReviewPage } from '@/pages/photo-review';
 import { CountPhotoCapture } from '@/components/CountPhotoCapture';
 import { SessionYardMap } from '@/components/session-yard-map';
+import type { PhotoPinDraft } from '@/lib/photo-pin-location';
 import { YardMapSettings } from '@/components/yard-map-settings';
 import { buildCountReport } from '@/lib/count-report-data';
 import { dateLabel } from '@/lib/date-label';
@@ -201,8 +202,9 @@ function Protect({ children }: { children: ReactNode }) {
 function ProtectedCatalog() { return <Protect><CatalogPage/></Protect>; }
 function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
 function ProtectedSession() {
+  const { user } = useUser();
   const [, params] = useRoute('/sessions/:sessionId');
-  return <Protect><SessionPage key={`${getSelectedYard() ?? 'private'}:${params?.sessionId}`}/></Protect>;
+  return <Protect><SessionPage key={`${user?.id ?? ''}:${getSelectedYard() ?? 'private'}:${params?.sessionId}`}/></Protect>;
 }
 function ProtectedPhotoReview({ params }: { params: { yard: string; sessionId: string; setId: string } }) {
   const { isLoaded, isSignedIn, user } = useUser();
@@ -1320,6 +1322,7 @@ function SessionPage() {
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureDirty, setCaptureDirty] = useState(false);
   const [photoReviewTarget, setPhotoReviewTarget] = useState<Pick<CountPhotoSet, 'id' | 'locationId'> | null>(null);
+  const [photoMap, setPhotoMap] = useState<{ key: string; draft?: PhotoPinDraft; activeLocationId: string | null }>();
   useYardDraftProtection(photoDraftDirty || captureDirty || photoApplyPending);
   const [showStats, setShowStats] = useState(false);
   const [itemSearch, setItemSearch] = useState('');
@@ -1396,6 +1399,21 @@ function SessionPage() {
       : primaryLocation?.id ?? locations[0]?.id ?? null
     : selectedLocationId;
   const activeLocation = countingLocations.find(location => location.id === activeLocationId) ?? countingLocations[0];
+  const mapAccessLost = accessLost || deniedCountAccess(itemsQuery.error);
+  const activeMapLocationId = activeLocation?.id ?? null;
+  const photoMapKey = photoMap?.key;
+  const discardPhotoPin = useCallback(() =>
+    setPhotoMap(current => current?.draft && current.key === photoMapKey ? { ...current, draft: undefined } : current), [photoMapKey]);
+  const photoPinIsCurrent = !mapAccessLost && detail.data?.status === 'in_progress' && photoMap?.activeLocationId === activeMapLocationId;
+  useEffect(() => {
+    if (!photoPinIsCurrent) discardPhotoPin();
+  }, [photoPinIsCurrent, discardPhotoPin]);
+  const openPhotoMap = (draft?: PhotoPinDraft) => {
+    if (mapAccessLost || detail.data?.status !== 'in_progress' || getSelectedYard() !== yard ||
+        (draft && (draft.yard !== yard || draft.sessionId !== id))) return;
+    setCaptureOpen(false);
+    setPhotoMap({ key: crypto.randomUUID(), draft, activeLocationId: activeMapLocationId });
+  };
   const photoLocationId = photoReviewTarget ? photoReviewTarget.locationId : activeLocation?.id ?? null;
   const photoLocation = countingLocations.find(location => location.id === photoLocationId);
   const lineKey = countLocationItemKey;
@@ -1701,8 +1719,8 @@ function SessionPage() {
   </div>}>
     {captureOpen && detail.data && <div id="session-photo-capture" className="scroll-mt-36"><CountPhotoCapture
       sessionId={id} title={detail.data.title} locations={countingLocations} initialLocationId={activeLocation?.id ?? null}
-      readOnly={detail.data.status === 'completed'} accessLost={accessLost} onReloadAccess={() => void detail.refetch()}
-      onDirtyChange={setCaptureDirty} onClose={() => setCaptureOpen(false)} onReview={openSavedPhotoSet}/></div>}
+      readOnly={detail.data.status === 'completed'} accessLost={mapAccessLost} onReloadAccess={() => { void detail.refetch(); if (deniedCountAccess(itemsQuery.error)) void itemsQuery.refetch(); }}
+      onDirtyChange={setCaptureDirty} onClose={() => setCaptureOpen(false)} onReview={openSavedPhotoSet} onOpenMap={openPhotoMap}/></div>}
     {accessLost ? <div role="alert" data-testid="session-access-lost"><p>This count is no longer available in this Yard.</p>{!captureOpen && <Button type="button" variant="outline" onClick={() => void detail.refetch()} data-testid="button-reload-session-access">Check access</Button>}</div> : detail.isLoading || itemsQuery.isLoading ? <SessionSkeleton/> : !detail.data ? <ErrorState message="This count session could not be opened." retry={() => detail.refetch()}/> : <>
       {detail.isError && <p role="status">Could not refresh saved counts. Your draft is still here. Reconnect to see the latest values.</p>}
       {detail.data.status === 'completed' && <p role="status" className="mb-4 text-sm font-semibold">This count is complete and read-only. Any unsaved inputs will not be included in the totals.</p>}
@@ -1753,7 +1771,9 @@ function SessionPage() {
         })}</div> : <p className="rounded-xl border border-dashed border-[#c9c6bb] bg-[#fbfaf6] px-4 py-6 text-sm text-[#69736d]">Select a catalog item above to enter or review its count.</p>}
       </>}
       {scanOpen && detail.data.status === 'in_progress' && <Modal title="Scan SKU, then shelf" close={() => setScanOpen(false)}><BarcodeScanner key={id} sessionId={id} items={items} hasUnsavedDrafts={() => hasUnsavedCountDrafts(id)} onSelected={applyScanSelection} onClose={() => setScanOpen(false)}/></Modal>}
-      <SessionYardMap key={`${getSelectedYard() ?? 'private'}:${id}`} yard={getSelectedYard()} sessionId={id} title={detail.data.title} readOnly={detail.data.status === 'completed'} items={items} locations={locations} activeLocationId={activeLocation?.id ?? null} activeItemId={selectedItemId}/>
+      <SessionYardMap key={`${yard ?? 'private'}:${id}:${photoMap?.key ?? ''}`} yard={yard} sessionId={id} title={detail.data.title}
+        readOnly={mapAccessLost || detail.data.status === 'completed'} items={items} locations={locations} activeLocationId={activeMapLocationId} activeItemId={selectedItemId}
+        openedFromCapture={!!photoMap} draft={photoPinIsCurrent ? photoMap?.draft : undefined} onDiscardDraft={discardPhotoPin}/>
     </>}
       {detail.data && itemsQuery.data && <div id="session-photo-review" tabIndex={-1} className="scroll-mt-36"><PhotoPileCounter
         key={`${id}:${photoLocationId ?? 'legacy'}:${photoReviewTarget?.id ?? ''}`}

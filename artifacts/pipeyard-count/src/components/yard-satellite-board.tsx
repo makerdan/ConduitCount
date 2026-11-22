@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { YardMapCoordinates, YardMapViewport } from '@workspace/api-client-react';
 import { beginProcess } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
-import { createGoogleYardMap, loadGoogleYardMaps, locateOnce, watchGoogleMapsAuth, type GoogleYardMap, type YardMapsSdk } from '@/lib/google-yard-map';
+import { createGoogleYardMap, loadGoogleYardMaps, locateOnce, watchGoogleMapsAuth, type GeographicPoint, type GoogleYardMap, type YardMapsSdk } from '@/lib/google-yard-map';
 
 export type MapMarker = { id: string; title: string; number: number; coordinates: YardMapCoordinates };
 
-export function YardSatelliteBoard({ apiKey, viewport, markers, selected, placing, onPlace, onSelect, onReady }: {
+export function YardSatelliteBoard({ apiKey, viewport, markers, selected, placing, onPlace, onSelect, onReady, draftPoint, draftOrigin }: {
   apiKey: string; viewport: YardMapViewport; markers: MapMarker[]; selected: string | null; placing: boolean;
   onPlace: (coordinates: YardMapCoordinates) => void; onSelect: (id: string) => void; onReady: (value: boolean) => void;
+  draftPoint?: GeographicPoint; draftOrigin?: GeographicPoint;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const cancelLocation = useRef<(() => void) | null>(null);
@@ -57,6 +58,15 @@ export function YardSatelliteBoard({ apiKey, viewport, markers, selected, placin
     });
     return () => displayed.forEach(({ marker, click }) => { click.remove(); marker.setMap(null); });
   }, [loaded, markers, selected]);
+  useEffect(() => {
+    if (loaded && !error && draftOrigin) loaded.map.panTo(draftOrigin);
+  }, [loaded, error, draftOrigin]);
+  useEffect(() => {
+    if (!loaded || error || !draftPoint) return;
+    const marker = new loaded.sdk.Marker({ map: loaded.map, position: draftPoint, title: 'Unsaved photo pin draft',
+      label: 'Draft', zIndex: 2000, clickable: false });
+    return () => marker.setMap(null);
+  }, [loaded, error, draftPoint]);
 
   return <div className="min-w-0 space-y-2">
     {error && <div role="alert" className="space-y-2 text-sm text-[#9b3d33]"><p>{error}</p><Button type="button" variant="outline" onClick={() => { setLoaded(null); setError(''); setRetry(v => v + 1); }}>Retry satellite map</Button></div>}
