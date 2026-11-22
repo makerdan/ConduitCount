@@ -12,15 +12,17 @@ _Replace the heading above with the project's name, and this line with one sente
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes only after
-  setting `DATABASE_SCHEMA_PUSH_TARGET=development` and confirming
-  `DATABASE_SCHEMA_PUSH_URL` is the separate development-only database
-  credential. The push command does not pass `DATABASE_URL` to Drizzle;
-  missing, identical, production-marked, and unclassified targets are refused
-  before Drizzle starts.
+- `pnpm --filter @workspace/db run push` — push DB schema changes only in an
+  opted-in development environment. With no `DATABASE_SCHEMA_PUSH_URL`, the
+  guard accepts `DATABASE_URL` only for Replit's workspace-local `helium`
+  endpoint and `heliumdb` database, with matching managed PostgreSQL settings
+  and a development preview domain. Published and production runtimes,
+  ambiguous targets, connection overrides, and forced pushes on this managed
+  path are refused. Drizzle receives only the selected schema URL.
 - Required runtime env: `DATABASE_URL` — Postgres connection string
-- Required schema-push env: `DATABASE_SCHEMA_PUSH_URL` — separate development-only
-  Postgres connection string, used only for guarded schema pushes
+- `DATABASE_SCHEMA_PUSH_URL` is optional for the managed development database.
+  If configured, it must be a separate development-only PostgreSQL connection
+  string; an invalid or identical explicit value does not fall back to Helium.
 
 ## Unified Light — selected project guidance
 

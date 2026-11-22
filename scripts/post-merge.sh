@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-# Require an explicit development-only credential before dependency reconciliation
-# or schema tooling; the guard rejects missing, ambiguous, and production targets.
+# Confirm the managed Replit development endpoint or a separately configured
+# development credential before dependency reconciliation or schema tooling.
 node lib/db/scripts/check-schema-push-target.mjs
 
 # Task merges can update pnpm-workspace.yaml catalogs before the lockfile.

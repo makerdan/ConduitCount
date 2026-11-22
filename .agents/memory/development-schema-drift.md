@@ -14,3 +14,9 @@ For an application task that does not authorize shared schema changes, use a dis
 **Why:** A clean local cluster exercises real PostgreSQL behavior and prevents stale shared schema from blocking unrelated work without changing anyone's development data.
 
 **How to apply:** Set the validation process's database target to the private socket, verify the connection, run the same bound tier, and record the isolated target and results. Do not treat the result as proof that a shared database is up to date.
+
+The owner chose to keep the existing Replit-managed development database rather than move to an external PostgreSQL service just to obtain a separate schema-push credential.
+
+**Why:** The managed development database provides one connection credential. Requiring a second one blocked even non-schema merges at setup. In the verified development editor, `REPLIT_ENVIRONMENT` was `production`; it describes the platform and is not the deployment marker.
+
+**How to apply:** Keep schema pushes non-forced on the managed path. Verify the workspace-local managed endpoint and development context together; do not trust a development flag alone or ask the user to duplicate the managed credential.
