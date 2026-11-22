@@ -790,6 +790,97 @@ test("a second tab cannot retarget a dirty count; keep, review and discard are r
   }, { withSecondTab: true });
 });
 
+test("dirty-session navigation stays in both areas or discards without writing counts", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, configureSession, requests, errors }) => {
+    const north = 'area-north', south = 'area-south';
+    const savedLine = (locationId, quantity) => ({
+      id: `saved-${locationId}`, itemId: syncItem, locationId, locationKind: 'area',
+      revision: '1', primarySingles: quantity, primaryBundleCount: 0, primaryBundleSize: 5,
+      overstockSingles: 0, overstockLifts: [], damagedSingles: 0, entryNote: '', entryPhotos: [],
+      totalPieces: quantity, totalLinearFeet: quantity * 20,
+    });
+    configureSession({
+      countMethod: 'areas_first', currentLocationId: north,
+      locations: [
+        { id: north, name: 'North Rack', kind: 'area', position: 0 },
+        { id: south, name: 'South Rack', kind: 'area', position: 1 },
+      ],
+      lines: [savedLine(north, 4), savedLine(south, 9)],
+    });
+    const list = `${origin}/sessions`, session = `${list}/${syncSession}`;
+    const open = () => first.getByRole('link', { name: /A saved count/ }).click();
+    const allSessions = first.getByRole('link', { name: 'All sessions', exact: true });
+    const warning = first.getByRole('alertdialog', { name: 'Leave this count?' });
+    const quantity = first.getByTestId(`input-primary-singles-${syncItem}`);
+    const area = first.getByTestId('select-count-area');
+    const writes = () => requests.filter(request => request.method !== 'GET');
+    const assertContext = async (location, expected) => {
+      assert.equal(first.url(), session);
+      assert.equal(await area.inputValue(), location);
+      assert.equal(await quantity.inputValue(), expected);
+      assert.equal(await first.getByTestId('button-yard-menu').innerText(), 'A workspace exact');
+      assert.equal(await first.evaluate(() => localStorage.getItem('pipeyard.activeWorkspaceId')), yardA);
+    };
+    const switchArea = async (id, name) => {
+      await area.selectOption(id);
+      await first.getByRole('heading', { name, exact: true }).waitFor();
+      await first.waitForFunction(() => !document.querySelector('[data-testid="select-count-area"]').disabled);
+    };
+    const chooseItem = async () => {
+      await first.getByTestId('input-session-item-search').fill('SYNC-1');
+      await first.getByTestId(`option-session-item-${syncItem}`).click();
+    };
+
+    await open();
+    await first.getByTestId('button-count-mode-area').click();
+    await chooseItem();
+    await quantity.fill('17');
+    await switchArea(south, 'South Rack');
+    await quantity.fill('29');
+    const beforeLeaving = writes().length;
+
+    await allSessions.click();
+    await warning.waitFor();
+    assert.equal(first.url(), session, 'the route must not change before a decision');
+    await first.getByTestId('button-stay-in-count').click();
+    await warning.waitFor({ state: 'hidden' });
+    await assertContext(south, '29');
+
+    await first.evaluate(() => history.back());
+    await warning.waitFor();
+    await first.keyboard.press('Escape');
+    await warning.waitFor({ state: 'hidden' });
+    await assertContext(south, '29');
+    assert.equal(writes().length, beforeLeaving, 'neither navigation attempt makes any writes');
+    await switchArea(north, 'North Rack');
+    await assertContext(north, '17');
+    await switchArea(south, 'South Rack');
+    await assertContext(south, '29');
+
+    const beforeDiscard = writes().length;
+    await first.evaluate(() => history.back());
+    await warning.waitFor();
+    await first.getByTestId('button-discard-count-and-leave').click();
+    await first.waitForURL(list);
+    assert.equal(writes().length, beforeDiscard);
+
+    // Forward must still lead to the same history entry after confirming Back.
+    await first.evaluate(() => history.forward());
+    await first.waitForURL(session);
+    await first.getByTestId('button-count-mode-area').click();
+    await chooseItem();
+    await assertContext(south, '9');
+    await switchArea(north, 'North Rack');
+    await assertContext(north, '4');
+    assert.ok(writes().every(request => request.method === 'PATCH' && request.pathname === `/api/yard/sessions/${syncSession}` && request.scope === yardA),
+      'only deliberate area-selection writes are allowed, never count writes');
+    await allSessions.click();
+    await first.waitForURL(list);
+    assert.equal(await warning.count(), 0);
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("photo pile uploads, manual pins, reviewed totals, and saved coordinates survive reopening", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, origin, errors, requests }) => {
     let failFirstUpload = true;

@@ -5,6 +5,7 @@ import { ClerkProvider, SignIn, SignUp, UserProfile, useClerk, useUser } from '@
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Link, Redirect, Route, Router as WouterRouter, Switch, useLocation, useRoute } from 'wouter';
+import { SessionExitGuard, useGuardedBrowserLocation, useSessionExitProtection } from '@/components/SessionExitGuard';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Camera, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
@@ -1300,6 +1301,7 @@ function SessionPage() {
   const [, setLocation] = useLocation();
   const [, params] = useRoute('/sessions/:sessionId');
   const id = params?.sessionId ?? '';
+  useSessionExitProtection(useCallback(() => hasUnsavedCountDrafts(id), [id]));
   const yard = getSelectedYard();
   const yardHeaders = sessionYardHeaders();
   const detail = useGetCountSessionForAccount(id, { query: {
@@ -2435,7 +2437,9 @@ function zipFiles(files: Array<{ name: string; data: string }>) {
 
 function App() {
   return <QueryClientProvider client={queryClient}>
-    <WouterRouter base={basePath}><ClerkRoutes/></WouterRouter>
+    <SessionExitGuard>
+      <WouterRouter base={basePath} hook={useGuardedBrowserLocation}><ClerkRoutes/></WouterRouter>
+    </SessionExitGuard>
   </QueryClientProvider>;
 }
 export default App;
