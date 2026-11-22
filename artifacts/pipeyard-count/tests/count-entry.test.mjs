@@ -1398,7 +1398,7 @@ test("Clerk account and security controls stay reachable in personal settings on
   });
 });
 
-test("custom-item create failure keeps the form recoverable until a successful retry", { timeout: 180_000 }, async () => {
+test("explicit custom-item save returns to the count with the created item selected after a retry", { timeout: 180_000 }, async () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const clerkFixture = fileURLToPath(new URL("./fixtures/mobile-clerk.tsx", import.meta.url));
   const entry = `${root}tests/fixtures/mobile-entry.tsx`;
@@ -1529,9 +1529,8 @@ test("custom-item create failure keeps the form recoverable until a successful r
     try {
       await page.goto(`${origin}/sessions/${sessionId}`);
       await page.getByRole("heading", { name: "Custom Item Retry Count", exact: true }).waitFor();
-      // This is the returnTo destination used by the count's "Add a custom
-      // item" action; start from the real session and keep its ID in the flow.
-      await page.goto(`${origin}/catalog?returnTo=${encodeURIComponent(sessionId)}`);
+      await page.getByTestId("button-count-first-item").click();
+      await page.getByTestId("button-add-custom-first-item").click();
 
       const form = page.getByRole("dialog", { name: "Add catalog item", exact: true });
       await form.waitFor({ state: "visible" });
@@ -1553,6 +1552,7 @@ test("custom-item create failure keeps the form recoverable until a successful r
       await page.getByTestId("select-item-length").selectOption("20");
       await page.getByTestId("input-item-lift-sizes").fill(values.liftSizes);
       await page.getByTestId("input-item-id-notes").fill(values.idNotes);
+      assert.equal(createAttempts, 0, "opening and filling the form does not create an item");
 
       const save = page.getByTestId("button-save-item");
       await save.click();
@@ -1592,7 +1592,7 @@ test("custom-item create failure keeps the form recoverable until a successful r
         new URL(url).pathname === `/sessions/${sessionId}` &&
         new URL(url).searchParams.get("selectItem") === createdItem.id,
       );
-      await page.getByTestId(`card-count-item-${createdItem.id}`).waitFor({ state: "visible" });
+      await page.getByTestId(`input-primary-singles-${createdItem.id}`).waitFor({ state: "visible" });
       assert.equal(await page.getByTestId("input-session-item-search").count(), 1);
       assert.equal(createAttempts, 2, "one explicit retry produced the successful create");
       assert.deepEqual(submittedPayloads, [
@@ -2181,19 +2181,6 @@ test("first-item no-match offers the existing custom-item form without saving fr
   const searchInput = suppliedChooser.match(/<input id="supplied-item-search"[\s\S]*?\/>/)?.[0];
   assert.ok(searchInput);
   assert.doesNotMatch(searchInput, /createItem\.mutate|countSuppliedItem|suppliedEntryToCatalogInput/);
-});
-
-test("custom item is saved explicitly and returns selected in the count session", () => {
-  assert.match(app, /const \[adding, setAdding\] = useState\(\(\) => Boolean\(returnSessionId\)\)/);
-  assert.match(app, /<Button onClick=\{save\}[^>]*data-testid="button-save-item"/);
-  const createSuccess = app.match(/const success = async \(createdItemId: string\) => \{[\s\S]*?\n    \};/)?.[0];
-  assert.ok(createSuccess, "the custom-item create success path exists");
-  assert.match(app, /create\.mutate\(\{ data: payload \}, \{ onSuccess: created => success\(created\.id\)/);
-  assert.match(createSuccess, /const itemQuery = `\?selectItem=\$\{encodeURIComponent\(createdItemId\)\}`/);
-  assert.match(createSuccess, /setLocation\(`\/sessions\/\$\{encodeURIComponent\(returnSessionId\)\}\$\{itemQuery\}`\)/);
-  assert.match(sessionPage, /const requestedSelectItemId = new URLSearchParams\(window\.location\.search\)\.get\('selectItem'\)/);
-  assert.match(sessionPage, /const requestedItem = itemsQuery\.data\.find\(item => item\.id === requestedSelectItemId\)/);
-  assert.match(sessionPage, /selectCatalogItem\(requestedItem\)/);
 });
 
 test("supplied chooser selections are explicit and batch addition continues after item failures", async () => {

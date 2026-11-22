@@ -1719,7 +1719,9 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
     import("./pipeyard"),
     import("@workspace/db"),
   ]);
-  const actorId = `area-count-test-${randomUUID()}`;
+  const ownerId = `area-count-test-${randomUUID()}`;
+  const outsiderId = `area-count-outsider-${randomUUID()}`;
+  let actorId = ownerId;
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -1813,13 +1815,28 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       {
         title: "Numbered area round trip",
         status: "in_progress",
-        areaNames: ["Overstock #1", "Overstock #2", "Damaged #1", "Damaged #2"],
-        areaOrder: [null, null, null, null],
-        areaKinds: ["overstock", "overstock", "damaged", "damaged"],
+        areaNames: ["Storage A", "Overstock #1", "Overstock #2", "Damaged #1", "Damaged #2"],
+        areaOrder: [null, null, null, null, null],
+        areaKinds: ["area", "overstock", "overstock", "damaged", "damaged"],
       },
     );
 
     const areaCounts = [
+      {
+        name: "Storage A",
+        kind: "area",
+        unitLength: 16,
+        count: {
+          primarySingles: 4,
+          primaryBundleCount: 0,
+          primaryBundleSize: 5,
+          overstockSingles: 0,
+          overstockLifts: [],
+          damagedSingles: 0,
+          entryNote: "Storage count",
+          entryPhotos: [],
+        },
+      },
       {
         name: "Primary location",
         kind: "primary",
@@ -1911,6 +1928,7 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       lines: Array<{ locationId: string; itemId: string; revision: string }>;
     }>(`/yard/sessions/${session.id}`);
     const locationByName = new Map(primary.locations.map((location) => [location.name, location]));
+    let currentCatalogUnitLength = item.unitLength;
 
     for (const area of areaCounts) {
       const location = locationByName.get(area.name);
@@ -1921,6 +1939,7 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
         { ...catalogItemBody, unitLength: area.unitLength },
       );
       assert.equal(updatedItem.unitLength, area.unitLength);
+      currentCatalogUnitLength = updatedItem.unitLength;
       const saved = await requestJson<{
         locationId: string;
         locationName: string;
@@ -1936,6 +1955,37 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       assert.equal(saved.locationKind, area.kind);
       assert.equal(saved.unitLengthSnapshot, area.unitLength);
     }
+
+    const originalLocationIds = new Map(
+      primary.locations.map(({ name, id }) => [name, id]),
+    );
+    const originalLocationId = (name: string) => {
+      const id = originalLocationIds.get(name);
+      assert.ok(id, `missing persisted location identity for ${name}`);
+      return id;
+    };
+    const editedRoute = {
+      title: "Numbered area round trip",
+      status: "in_progress",
+      areaNames: [
+        "Damaged #2",
+        "Storage B",
+        "Overstock #1",
+        "New staging",
+        "Damaged #1",
+        "Overstock #2",
+      ],
+      areaOrder: [
+        originalLocationId("Damaged #2"),
+        originalLocationId("Storage A"),
+        originalLocationId("Overstock #1"),
+        null,
+        originalLocationId("Damaged #1"),
+        originalLocationId("Overstock #2"),
+      ],
+      areaKinds: ["damaged", "area", "overstock", "area", "damaged", "overstock"],
+    };
+    await requestJson(`/yard/sessions/${session.id}`, "PATCH", editedRoute);
 
     const reloaded = await requestJson<{
       id: string;
@@ -1958,33 +2008,57 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       }>;
     }>(`/yard/sessions/${session.id}`);
     assert.deepEqual(
-      reloaded.locations.map(({ name, kind }) => [name, kind]),
+      reloaded.locations.map(({ name, kind, position }) => [name, kind, position]),
       [
-        ["Overstock #1", "overstock"],
-        ["Overstock #2", "overstock"],
-        ["Damaged #1", "damaged"],
-        ["Damaged #2", "damaged"],
-        ["Primary location", "primary"],
+        ["Damaged #2", "damaged", 0],
+        ["Storage B", "area", 1],
+        ["Overstock #1", "overstock", 2],
+        ["New staging", "area", 3],
+        ["Damaged #1", "damaged", 4],
+        ["Overstock #2", "overstock", 5],
+        ["Primary location", "primary", 6],
       ],
     );
+    assert.equal(
+      reloaded.locations.find(({ name }) => name === "Storage B")?.id,
+      originalLocationIds.get("Storage A"),
+      "renaming preserves the existing manual area's identity",
+    );
+    for (const name of ["Overstock #1", "Overstock #2", "Damaged #1", "Damaged #2"]) {
+      assert.equal(
+        reloaded.locations.find((location) => location.name === name)?.id,
+        originalLocationIds.get(name),
+        `reordering preserves ${name}'s location identity`,
+      );
+    }
+    assert.equal(
+      reloaded.locations.find(({ name }) => name === "Primary location")?.id,
+      originalLocationIds.get("Primary location"),
+      "reordering keeps Primary's identity while placing it last",
+    );
+    const insertedLocation = reloaded.locations.find(({ name }) => name === "New staging");
+    assert.ok(insertedLocation?.id, "the inserted area receives its own persisted location identity");
     assert.equal(reloaded.lines.length, areaCounts.length);
     const lineByName = new Map(reloaded.lines.map((line) => [line.locationName, line]));
     const expectedLines = [
-      ["Primary location", 7, 70, 10],
-      ["Overstock #1", 28, 448, 16],
-      ["Overstock #2", 54, 1080, 20],
-      ["Damaged #1", 6, 60, 10],
-      ["Damaged #2", 8, 128, 16],
+      ["Primary location", "Primary location", 7, 70, 10],
+      ["Storage B", "Storage A", 4, 64, 16],
+      ["Overstock #1", "Overstock #1", 28, 448, 16],
+      ["Overstock #2", "Overstock #2", 54, 1080, 20],
+      ["Damaged #1", "Damaged #1", 6, 60, 10],
+      ["Damaged #2", "Damaged #2", 8, 128, 16],
     ] as const;
-    for (const [name, totalPieces, totalLinearFeet, unitLength] of expectedLines) {
+    for (const [name, originalName, totalPieces, totalLinearFeet, unitLength] of expectedLines) {
       const line = lineByName.get(name);
       assert.ok(line, `missing reloaded count for ${name}`);
       assert.equal(line.unitLengthSnapshot, unitLength);
       assert.equal(line.totalPieces, totalPieces);
       assert.equal(line.totalLinearFeet, totalLinearFeet);
-      assert.equal(line.locationId, locationByName.get(name)?.id);
-      assert.equal(line.locationKind, locationByName.get(name)?.kind);
-      const savedInput = areaCounts.find((area) => area.name === name);
+      const location = reloaded.locations.find((entry) => entry.name === name);
+      assert.ok(location);
+      assert.equal(line.locationId, location.id);
+      assert.equal(line.locationKind, location.kind);
+      const savedInput = areaCounts.find((area) => area.name === originalName);
       assert.ok(savedInput);
       assert.equal(line.primarySingles, savedInput.count.primarySingles);
       assert.equal(line.primaryBundleCount, savedInput.count.primaryBundleCount);
@@ -1996,11 +2070,11 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
     }
     assert.equal(
       reloaded.lines.reduce((sum, line) => sum + line.totalPieces, 0),
-      103,
+      107,
     );
     assert.equal(
       reloaded.lines.reduce((sum, line) => sum + line.totalLinearFeet, 0),
-      1786,
+      1850,
     );
 
     const sessions = await requestJson<Array<{
@@ -2010,16 +2084,16 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
     }>>("/yard/sessions");
     const listedSession = sessions.find(({ id }) => id === session.id);
     assert.ok(listedSession);
-    assert.equal(listedSession.totalPieces, 103);
-    assert.equal(listedSession.totalLinearFeet, 1786);
+    assert.equal(listedSession.totalPieces, 107);
+    assert.equal(listedSession.totalLinearFeet, 1850);
 
     const summary = await requestJson<{
       latestSession: { totalPieces: number; totalLinearFeet: number } | null;
       totalPieces: number;
     }>("/yard/summary");
-    assert.equal(summary.latestSession?.totalPieces, 103);
-    assert.equal(summary.latestSession?.totalLinearFeet, 1786);
-    assert.equal(summary.totalPieces, 103);
+    assert.equal(summary.latestSession?.totalPieces, 107);
+    assert.equal(summary.latestSession?.totalLinearFeet, 1850);
+    assert.equal(summary.totalPieces, 107);
 
     const exportRows = reloaded.locations.map((location) => {
       const line = lineByName.get(location.name);
@@ -2028,7 +2102,7 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
         item.vendor,
         item.sku,
         item.description,
-        line?.unitLengthSnapshot ?? item.unitLength,
+        line?.unitLengthSnapshot ?? currentCatalogUnitLength,
         line?.primarySingles ?? 0,
         line?.primaryBundleCount ?? 0,
         line?.primaryBundleSize ?? "",
@@ -2040,16 +2114,6 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
         line?.totalLinearFeet ?? 0,
       ];
     });
-    assert.deepEqual(
-      exportRows.map((row) => [row[0], row[4], row[12], row[13]]),
-      [
-        ["Overstock #1", 16, 28, 448],
-        ["Overstock #2", 20, 54, 1080],
-        ["Damaged #1", 10, 6, 60],
-        ["Damaged #2", 16, 8, 128],
-        ["Primary location", 10, 7, 70],
-      ],
-    );
     const combinedExportRow = [
       "COMBINED SESSION TOTAL",
       "",
@@ -2063,12 +2127,70 @@ test("authenticated workspace area counts persist, reload, aggregate, and retain
       "",
       "",
       "",
-      `${new Intl.NumberFormat("en-US").format(103)} pieces`,
-      `${new Intl.NumberFormat("en-US").format(1786)} ft`,
+      `${new Intl.NumberFormat("en-US").format(107)} pieces`,
+      `${new Intl.NumberFormat("en-US").format(1850)} ft`,
     ];
     const allExportRows = [...exportRows, combinedExportRow];
-    assert.equal(allExportRows.length, areaCounts.length + 1);
+    assert.equal(allExportRows.length, reloaded.locations.length + 1);
+    assert.deepEqual(
+      exportRows.map((row) => [row[0], row[4], row[12], row[13]]),
+      [
+        ["Damaged #2", 16, 8, 128],
+        ["Storage B", 16, 4, 64],
+        ["Overstock #1", 16, 28, 448],
+        ["New staging", currentCatalogUnitLength, 0, 0],
+        ["Damaged #1", 10, 6, 60],
+        ["Overstock #2", 20, 54, 1080],
+        ["Primary location", 10, 7, 70],
+      ],
+    );
     assert.deepEqual(allExportRows.at(-1), combinedExportRow);
+
+    const savedBeforeDeniedUpdates = {
+      locations: reloaded.locations,
+      lines: reloaded.lines,
+    };
+    const deniedRoute = {
+      ...editedRoute,
+      areaNames: ["Attempted rename", ...editedRoute.areaNames.slice(1)],
+    };
+    actorId = outsiderId;
+    await requestJson(
+      `/yard/sessions/${session.id}`,
+      "PATCH",
+      deniedRoute,
+      404,
+    );
+    actorId = ownerId;
+    let afterDeniedUpdate = await requestJson<typeof reloaded>(`/yard/sessions/${session.id}`);
+    assert.deepEqual(
+      { locations: afterDeniedUpdate.locations, lines: afterDeniedUpdate.lines },
+      savedBeforeDeniedUpdates,
+      "a nonmember's rejected area update leaves saved metadata and counts unchanged",
+    );
+
+    await requestJson(`/yard/sessions/${session.id}`, "PATCH", {
+      title: "Numbered area round trip",
+      status: "completed",
+    });
+    const completedBeforeDeniedUpdate = await requestJson<typeof reloaded>(
+      `/yard/sessions/${session.id}`,
+    );
+    await requestJson(
+      `/yard/sessions/${session.id}`,
+      "PATCH",
+      { ...deniedRoute, status: "completed" },
+      409,
+    );
+    afterDeniedUpdate = await requestJson<typeof reloaded>(`/yard/sessions/${session.id}`);
+    assert.deepEqual(
+      { locations: afterDeniedUpdate.locations, lines: afterDeniedUpdate.lines },
+      {
+        locations: completedBeforeDeniedUpdate.locations,
+        lines: completedBeforeDeniedUpdate.lines,
+      },
+      "a completed-session area update leaves saved metadata and counts unchanged",
+    );
   } finally {
     if (workspaceId) {
       await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);

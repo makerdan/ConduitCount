@@ -36,7 +36,7 @@ const reviewedScripts = {
     dev: ["export NODE_ENV=development && pnpm run build && pnpm run start", "api:build"],
     build: ["node ./build.mjs", "api:build"],
     start: ["node --enable-source-maps ./dist/index.mjs", null],
-    test: ["node --experimental-strip-types --test test/*.test.mjs && tsx --test src/routes/pipeyard.test.ts src/routes/pipeyardCountTotals.test.ts src/routes/__tests__/pipeyard-admin-defaults.test.ts ../../artifacts/pipeyard-count/src/lib/catalog-import.test.ts", null],
+    test: ["node --experimental-strip-types --test test/*.test.mjs && tsx --test src/routes/pipeyard.test.ts src/routes/pipeyardInvitations.test.ts src/routes/pipeyardCountTotals.test.ts src/routes/__tests__/pipeyard-admin-defaults.test.ts src/routes/__tests__/workspace-authorization.test.ts ../../artifacts/pipeyard-count/src/lib/catalog-import.test.ts", null],
     typecheck: ["tsc -p tsconfig.json --noEmit", "api:typecheck"],
   },
   "artifacts/pipeyard-count/package.json": {
