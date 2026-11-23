@@ -13,6 +13,7 @@ import {
   Trash2, X,
 } from 'lucide-react';
 import {
+  ApiError,
   getSelectedYard, yardSelectionKey, blockYardWrites, keepSelectedYard, commitYardSelection, resetYardSelection,
   listYardWorkspaces, getPersonalYardName,
   getGetCountSessionForAccountQueryKey, getGetYardSummaryQueryKey, getGetYardWorkspacePrivateCopyQueryKey,
@@ -1104,6 +1105,8 @@ function CatalogPage() {
   const [busyUpload, setBusyUpload] = useState(false);
   useYardDraftProtection(adding || !!editing || busyUpload);
   const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null);
+  const [deleteError, setDeleteError] = useState<{ itemId: string; message: string } | null>(null);
+  const deleteAttempt = useRef(0);
   const [importOpen, setImportOpen] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   useYardDraftProtection(importOpen || bulkImportOpen);
@@ -1205,12 +1208,38 @@ function CatalogPage() {
       onError: error => { processFailure(trace, error); setBusyUpload(false); setError('Could not prepare this image for upload. Please try again.'); }
     });
   };
+  const openDelete = (item: CatalogItem) => {
+    deleteAttempt.current += 1;
+    setDeleteError(null);
+    setNotice('');
+    setDeleteTarget(item);
+  };
+  const closeDelete = () => {
+    if (remove.isPending) return;
+    deleteAttempt.current += 1;
+    setDeleteError(null);
+    setDeleteTarget(null);
+  };
   const removeItem = () => {
     if (!deleteTarget) return;
-     remove.mutate({ itemId: deleteTarget.id }, { onSuccess: async () => {
+    const target = deleteTarget;
+    const attempt = ++deleteAttempt.current;
+    setDeleteError(null);
+    remove.mutate({ itemId: target.id }, { onSuccess: async () => {
       await Promise.all([client.invalidateQueries({ queryKey: getListYardItemsQueryKey() }), client.invalidateQueries({ queryKey: getGetYardSummaryQueryKey() })]);
-      setDeleteTarget(null); setNotice('Item removed from the catalog.');
-     }, onError: () => setNotice('This item is part of a saved count session. Edit it instead of removing it so its count history stays intact.') });
+      if (deleteAttempt.current !== attempt) return;
+      setDeleteTarget(null);
+      setDeleteError(null);
+      setNotice('Item removed from the catalog.');
+    }, onError: failure => {
+      if (deleteAttempt.current !== attempt) return;
+      setDeleteError({
+        itemId: target.id,
+        message: failure instanceof ApiError && failure.status === 409
+          ? 'This item is still referenced by saved counts, photo sets, or Yard map pins. Remove those references before deleting it.'
+          : 'The item could not be removed. Check your connection and try again. If the problem continues, refresh the catalog and contact an administrator.',
+      });
+    } });
   };
   const importCatalog = () => {
     const trace = beginProcess('catalog-import'); trace('start');
@@ -1251,7 +1280,7 @@ function CatalogPage() {
       catalogUnavailable ? <ErrorState message="The catalog could not be loaded." retry={() => items.refetch()}/> :
       items.data?.length === 0 ? <CatalogEmpty onAdd={openNew}/> :
       filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
-      <CatalogItemGroups items={filtered} imageUrl={imageUrl} onEdit={openEdit} onDelete={setDeleteTarget}/>}
+      <CatalogItemGroups items={filtered} imageUrl={imageUrl} onEdit={openEdit} onDelete={openDelete}/>}
     {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. Preset pieces per lift are based on supplier lift-sheet footage divided by each item's stock length; rigid conduit notes also ask staff to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
     {shelvesOpen && <Modal title="Shelves & internal labels" close={() => setShelvesOpen(false)} wide><BarcodeTools items={items.data ?? []} onDirtyChange={setShelfDraftDirty}/></Modal>}
     {bulkImportOpen && <Modal title="Import catalog file" close={() => setBulkImportOpen(false)} wide><CatalogImportDialog existingItems={items.data ?? []} close={() => setBulkImportOpen(false)} onImported={finishBulkImport}/></Modal>}
@@ -1273,7 +1302,7 @@ function CatalogPage() {
       {error && <p className="sm:col-span-2 text-sm text-[#a13e34]" role="alert">{error}</p>}
       <div className="mt-3 flex justify-end gap-2 sm:col-span-2"><Button variant="outline" onClick={closeForm} disabled={saving}>Cancel</Button><Button onClick={save} disabled={saving || create.isPending || update.isPending} className="bg-[#315e45] text-white" data-testid="button-save-item">{saving ? 'Saving…' : editing ? 'Save changes' : 'Add to catalog'}</Button></div>
     </div></Modal>}
-     {deleteTarget && <Modal title="Remove this catalog item?" close={() => setDeleteTarget(null)}><p className="text-sm leading-6 text-[#69736d]">Remove <strong>{deleteTarget.vendor} · {deleteTarget.sku}</strong> from the catalog? Items used in a saved count cannot be removed, so their count history stays intact.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setDeleteTarget(null)}>Keep item</Button><Button onClick={removeItem} disabled={remove.isPending} className="bg-[#9b4035] text-white" data-testid="button-confirm-delete">{remove.isPending ? 'Removing…' : 'Remove item'}</Button></div></Modal>}
+     {deleteTarget && <Modal title="Remove this catalog item?" close={closeDelete}><p className="text-sm leading-6 text-[#69736d]">Remove <strong>{deleteTarget.vendor} · {deleteTarget.sku}</strong> from the catalog? Items referenced by saved counts, photo sets, or Yard map pins cannot be removed.</p>{deleteError?.itemId === deleteTarget.id && <p className="mt-3 text-sm leading-6 text-[#a13e34]" role="alert" data-testid="text-delete-error">{deleteError.message}</p>}<div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={closeDelete} disabled={remove.isPending}>Keep item</Button><Button onClick={removeItem} disabled={remove.isPending} className="bg-[#9b4035] text-white" data-testid="button-confirm-delete">{remove.isPending ? 'Removing…' : deleteError?.itemId === deleteTarget.id ? 'Try again' : 'Remove item'}</Button></div></Modal>}
   </Shell>;
 }
 function CatalogEmpty({ onAdd }: { onAdd: () => void }) {

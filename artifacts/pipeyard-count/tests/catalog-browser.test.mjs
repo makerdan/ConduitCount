@@ -322,3 +322,164 @@ test('signed-in catalog renders and filters product groups without writes or ove
     if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
   }
 });
+
+test('catalog deletion keeps failures in the dialog and removes only the confirmed item', { timeout: 180_000 }, async () => {
+  const oldPort = process.env.PORT;
+  const oldBase = process.env.BASE_PATH;
+  const cacheDir = await mkdtemp(path.join(tmpdir(), 'pipeyard-catalog-delete-vite-'));
+  process.env.PORT = '5001';
+  process.env.BASE_PATH = '/';
+  let vite;
+  let browser;
+  let releaseServiceFailure;
+  let notifyServiceFailure;
+  const serviceFailureStarted = new Promise(resolve => { notifyServiceFailure = resolve; });
+  const pageErrors = [];
+  const fixtureErrors = [];
+  const requests = [];
+  const deleteRequests = [];
+  const deleteResponses = [
+    { status: 409, body: { error: 'Protected reference conflict' } },
+    { status: 503, body: { error: 'Service unavailable' }, hold: true },
+    { status: 204 },
+  ];
+  const firstItem = item('DELETE_A', 'Fixture catalog item A');
+  const secondItem = item('DELETE_B', 'Fixture catalog item B');
+  let catalogItems = [firstItem, secondItem];
+  const server = createHttpServer(async (req, res) => {
+    if (req.url?.startsWith('/api/')) {
+      res.writeHead(500);
+      res.end('API requests must be intercepted by the isolated catalog deletion browser fixture');
+    } else if (req.headers.accept?.includes('text/html')) {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(await vite.transformIndexHtml(req.url,
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/tests/fixtures/mobile-entry.tsx"></script></body></html>'));
+    } else vite.middlewares(req, res);
+  });
+
+  try {
+    vite = await createServer({
+      root, cacheDir, configFile: `${root}vite.config.ts`, logLevel: 'error',
+      resolve: { alias: [
+        { find: /^@clerk\/react(?:\/internal)?$/, replacement: clerkFixture },
+        { find: '@', replacement: `${root}src` },
+      ] },
+      server: { middlewareMode: { server }, hmr: { server } },
+      optimizeDeps: { entries: [entry] },
+      appType: 'custom',
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
+    browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await context.addInitScript(() => localStorage.setItem('layout.signedIn', 'yes'));
+    await context.route('**/api/**', async route => {
+      const request = route.request();
+      const method = request.method();
+      const pathname = new URL(request.url()).pathname;
+      requests.push(`${method} ${pathname}`);
+      try {
+        if (method === 'DELETE') {
+          deleteRequests.push(pathname);
+          const itemId = pathname.split('/').at(-1);
+          const response = deleteResponses.shift();
+          assert.ok(response, `Unexpected deletion request for ${itemId}`);
+          if (response.hold) {
+            notifyServiceFailure();
+            await new Promise(resolve => { releaseServiceFailure = resolve; });
+            releaseServiceFailure = undefined;
+          }
+          if (response.status === 204) {
+            catalogItems = catalogItems.filter(row => row.id !== itemId);
+            await route.fulfill({ status: 204 });
+          } else {
+            await route.fulfill({ status: response.status, json: response.body });
+          }
+          return;
+        }
+        const value = pathname === '/api/yard/items'
+          ? catalogItems
+          : responseFor(request);
+        await route.fulfill({ json: value });
+      } catch (error) {
+        fixtureErrors.push(error.message);
+        await route.fulfill({ status: 500, json: { error: error.message } });
+      }
+    });
+
+    await page.goto(`${origin}/catalog`);
+    await page.getByTestId('card-item-DELETE_A').waitFor();
+    const confirm = page.getByRole('dialog', { name: 'Remove this catalog item?' });
+    const openDeleteA = () => page.getByRole('button', { name: 'Delete Fixture supplier DELETE_A' }).click();
+    const openDeleteB = () => page.getByRole('button', { name: 'Delete Fixture supplier DELETE_B' }).click();
+
+    await openDeleteA();
+    await confirm.getByText('Fixture supplier · DELETE_A', { exact: true }).waitFor();
+    await confirm.getByRole('button', { name: 'Keep item', exact: true }).click();
+    await confirm.waitFor({ state: 'detached' });
+    assert.deepEqual(deleteRequests, [], 'Cancel does not send a DELETE request');
+    assert.equal(await page.getByTestId('card-item-DELETE_A').isVisible(), true, 'Cancelled item remains');
+
+    await openDeleteA();
+    await confirm.getByRole('button', { name: 'Remove item', exact: true }).click();
+    const conflictAlert = confirm.getByRole('alert');
+    await conflictAlert.waitFor();
+    const conflictText = await conflictAlert.textContent();
+    assert.match(conflictText, /saved counts/i);
+    assert.match(conflictText, /photo sets/i);
+    assert.match(conflictText, /Yard map pins/i);
+    assert.equal(await confirm.isVisible(), true, 'In-use conflict leaves the dialog open');
+    assert.equal(await page.getByTestId('card-item-DELETE_A').isVisible(), true, 'In-use conflict keeps the catalog row');
+    assert.equal(await page.getByText('Item removed from the catalog.', { exact: true }).count(), 0, 'Conflict is not presented as success');
+
+    await confirm.getByRole('button', { name: 'Try again', exact: true }).click();
+    await confirm.getByRole('button', { name: 'Removing…', exact: true }).waitFor();
+    await serviceFailureStarted;
+    assert.equal(await conflictAlert.count(), 0, 'Retry clears the old error while the request is pending');
+    releaseServiceFailure?.();
+    const serviceAlert = confirm.getByRole('alert');
+    await serviceAlert.waitFor();
+    assert.match(await serviceAlert.textContent(), /try again/i);
+    assert.equal(await confirm.isVisible(), true, 'Other request failures leave the dialog open');
+    assert.equal(await page.getByTestId('card-item-DELETE_A').isVisible(), true, 'Other failures keep the catalog row');
+    assert.equal(await page.getByText('Item removed from the catalog.', { exact: true }).count(), 0, 'Other failures are not presented as success');
+
+    await confirm.getByRole('button', { name: 'Keep item', exact: true }).click();
+    await confirm.waitFor({ state: 'detached' });
+    await openDeleteB();
+    assert.equal(await page.getByRole('dialog', { name: 'Remove this catalog item?' }).getByRole('alert').count(), 0, 'A different target has no stale error');
+    await page.getByRole('dialog', { name: 'Remove this catalog item?' }).getByRole('button', { name: 'Remove item', exact: true }).click();
+    await page.getByTestId('card-item-DELETE_B').waitFor({ state: 'detached' });
+    assert.equal(await page.getByTestId('card-item-DELETE_A').isVisible(), true, 'Successful deletion preserves the other catalog row');
+    assert.equal(await page.getByText('Item removed from the catalog.', { exact: true }).isVisible(), true, 'Accepted deletion shows success');
+    assert.equal(await page.getByRole('dialog', { name: 'Remove this catalog item?' }).count(), 0, 'Accepted deletion closes its confirmation');
+    assert.deepEqual(deleteRequests, [
+      '/api/yard/items/DELETE_A',
+      '/api/yard/items/DELETE_A',
+      '/api/yard/items/DELETE_B',
+    ], 'Each confirmed request targets only the selected item');
+    assert.deepEqual(catalogItems.map(row => row.id), ['DELETE_A'], 'Refresh removes only the accepted item');
+
+    await context.close();
+    assert.deepEqual(pageErrors, [], 'No uncaught browser errors');
+    assert.deepEqual(fixtureErrors, [], 'No unexpected requests or fixture failures');
+    assert.ok(requests.includes('GET /api/yard/items'), 'Catalog reads use the isolated fixture');
+    assert.ok(requests.includes('GET /api/yard/items') && requests.filter(value => value === 'GET /api/yard/items').length >= 2,
+      'Successful deletion refreshes the catalog through the isolated fixture');
+  } finally {
+    releaseServiceFailure?.();
+    await browser?.close();
+    await vite?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await rm(cacheDir, { recursive: true, force: true });
+    if (oldPort === undefined) delete process.env.PORT; else process.env.PORT = oldPort;
+    if (oldBase === undefined) delete process.env.BASE_PATH; else process.env.BASE_PATH = oldBase;
+  }
+});
