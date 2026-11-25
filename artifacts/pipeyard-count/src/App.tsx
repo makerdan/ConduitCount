@@ -5,7 +5,7 @@ import { ClerkProvider, SignIn, SignUp, UserProfile, useClerk, useUser } from '@
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { shadcn } from '@clerk/themes';
 import { Link, Redirect, Route, Router as WouterRouter, Switch, useLocation, useRoute } from 'wouter';
-import { SessionExitGuard, useGuardedBrowserLocation, useSessionExitProtection } from '@/components/SessionExitGuard';
+import { SessionExitGuard, useConfirmedYardExit, useGuardedBrowserLocation, useSessionExitProtection } from '@/components/SessionExitGuard';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, Calculator, Camera, Check, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, Clock3, Download, FileSpreadsheet, HardHat, ImagePlus,
@@ -507,6 +507,7 @@ function useYardDraftProtection(dirty: boolean) {
 }
 function YardSelectionBoundary() {
   const client = useQueryClient();
+  const leaveAfterYardSelection = useConfirmedYardExit();
   const [location] = useLocation();
   const deferred = useRef<{ id: string | null; publish: boolean } | null>(null);
   const isSaving = () => client.isMutating({ predicate: mutation =>
@@ -521,7 +522,9 @@ function YardSelectionBoundary() {
     blockYardWrites(true);
     void client.cancelQueries();
     client.clear();
-    commitYardSelection(next, publish);
+    const commit = () => commitYardSelection(next, publish);
+    if (leaveAfterYardSelection) leaveAfterYardSelection(commit);
+    else commit();
   };
   useEffect(() => {
     const hasDrafts = () => [...countDrafts.values()].some(draft =>
@@ -561,7 +564,7 @@ function YardSelectionBoundary() {
       requestYardSelection = () => {};
       window.removeEventListener('storage', changed);
     };
-  }, [client, location]);
+  }, [client, leaveAfterYardSelection, location]);
   const keep = () => { keepSelectedYard(); setPending(null); setReview(false); };
   if (!pending) return null;
   if (review) return <div role="status" className="fixed top-3 left-3 right-3 z-[70] rounded-xl border border-[#d8c8a6] bg-[#fbfaf6] p-4 shadow-xl">

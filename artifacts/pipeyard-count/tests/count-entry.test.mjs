@@ -790,6 +790,74 @@ test("a second tab cannot retarget a dirty count; keep, review and discard are r
   }, { withSecondTab: true });
 });
 
+test("dirty count reload warns without adding a second prompt to a Yard switch", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, select, requests, errors }) => {
+    const session = `${origin}/sessions/${syncSession}`;
+    const yard = first.getByTestId('button-yard-menu');
+    const quantity = first.getByTestId(`input-primary-singles-${syncItem}`);
+    const selectItem = async () => {
+      await first.getByTestId('input-session-item-search').fill('SYNC-1');
+      await first.getByTestId(`option-session-item-${syncItem}`).click();
+      await quantity.waitFor();
+    };
+    const writes = () => requests.filter(request => request.method !== 'GET');
+    const assertYard = async () => {
+      assert.equal(await yard.innerText(), 'A workspace exact');
+      assert.equal(await first.evaluate(() => localStorage.getItem('pipeyard.activeWorkspaceId')), yardA);
+    };
+    const dialogs = [];
+    let stay = true;
+    first.on('dialog', async dialog => {
+      dialogs.push(dialog.type());
+      if (stay) await dialog.dismiss();
+      else await dialog.accept();
+    });
+
+    await first.getByRole('link', { name: /A saved count/ }).click();
+    await selectItem();
+    await quantity.fill('4');
+    await first.getByTestId(`button-save-line-${syncItem}`).click();
+    await first.getByText('Saved · 80 ft', { exact: true }).waitFor();
+    assert.equal(writes().length, 1);
+    assert.equal(writes()[0].data.primarySingles, 4);
+
+    await quantity.fill('17');
+    // Wait for the real dialog, not a load event: staying cancels navigation.
+    await Promise.all([
+      first.waitForEvent('dialog', { timeout: 10000 }),
+      first.evaluate(() => { setTimeout(() => window.location.reload(), 0); }),
+    ]);
+    assert.deepEqual(dialogs, ['beforeunload']);
+    assert.equal(first.url(), session);
+    assert.equal(await quantity.inputValue(), '17');
+    await assertYard();
+
+    stay = false;
+    await first.reload({ waitUntil: 'domcontentloaded' });
+    assert.deepEqual(dialogs, ['beforeunload', 'beforeunload']);
+    assert.equal(first.url(), session);
+    await selectItem();
+    assert.equal(await quantity.inputValue(), '4');
+    await assertYard();
+
+    await first.reload({ waitUntil: 'domcontentloaded' });
+    assert.deepEqual(dialogs, ['beforeunload', 'beforeunload'], 'a clean count reload never shows a dialog');
+    await selectItem();
+    assert.equal(await quantity.inputValue(), '4');
+
+    await quantity.fill('29');
+    await select(first, yardB);
+    await first.getByRole('dialog', { name: 'Yard selection changed', exact: true }).waitFor();
+    await first.getByTestId('button-discard-yard').click();
+    await first.waitForURL(`${origin}/sessions`, { waitUntil: 'domcontentloaded' });
+    await yard.filter({ hasText: 'B workspace exact' }).waitFor();
+    await first.getByText('B saved count', { exact: true }).waitFor();
+    assert.deepEqual(dialogs, ['beforeunload', 'beforeunload', 'confirm'], 'a confirmed Yard switch adds no browser unload prompt');
+    assert.equal(writes().length, 1, 'reload and discard never write unsaved counts');
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("dirty-session navigation stays in both areas or discards without writing counts", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, origin, configureSession, requests, errors }) => {
     const north = 'area-north', south = 'area-south';

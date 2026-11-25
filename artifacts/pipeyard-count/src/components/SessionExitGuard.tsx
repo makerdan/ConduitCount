@@ -11,6 +11,7 @@ type ContinueNavigation = () => void;
 type ExitGuard = {
   register: (dirty: SessionExitCheck) => () => void;
   block: (destination: URL, proceed: ContinueNavigation) => boolean;
+  leaveAfterYardSelection: (proceed: ContinueNavigation) => void;
 };
 
 // The workspace's DOM types predate the Navigation API. Only use the subset
@@ -31,6 +32,11 @@ export function useSessionExitProtection(dirty: SessionExitCheck) {
   useLayoutEffect(() => guard?.register(dirty), [guard, dirty]);
 }
 
+export function useConfirmedYardExit() {
+  const guard = useContext(ExitGuardContext);
+  return guard?.leaveAfterYardSelection;
+}
+
 export const useGuardedBrowserLocation: BrowserLocationHook = options => {
   const [path, navigate] = useBrowserLocation(options);
   const guard = useContext(ExitGuardContext);
@@ -43,13 +49,34 @@ export const useGuardedBrowserLocation: BrowserLocationHook = options => {
 
 export function SessionExitGuard({ children }: { children: ReactNode }) {
   const check = useRef<SessionExitCheck | null>(null);
+  const leavingForYard = useRef(false);
   const [pending, setPending] = useState<ContinueNavigation | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const { toast } = useToast();
   const [guard] = useState<ExitGuard>(() => ({
     register(dirty) {
       check.current = dirty;
-      return () => { if (check.current === dirty) check.current = null; };
+      const onBeforeUnload = (event: BeforeUnloadEvent) => {
+        if (leavingForYard.current || !dirty()) return;
+        event.preventDefault();
+        // Older browsers also require returnValue to show their native prompt.
+        event.returnValue = true;
+      };
+      window.addEventListener('beforeunload', onBeforeUnload);
+      return () => {
+        window.removeEventListener('beforeunload', onBeforeUnload);
+        if (check.current === dirty) check.current = null;
+      };
+    },
+    leaveAfterYardSelection(proceed) {
+      // Yard selection already checked for drafts and confirmed any discard.
+      leavingForYard.current = true;
+      try {
+        proceed();
+      } catch (error) {
+        leavingForYard.current = false;
+        throw error;
+      }
     },
     block(destination, proceed) {
       // Search/hash changes (including the count item's URL cleanup) keep the
