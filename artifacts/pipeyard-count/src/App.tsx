@@ -1338,7 +1338,6 @@ function SessionPage() {
   const [, setLocation] = useLocation();
   const [, params] = useRoute('/sessions/:sessionId');
   const id = params?.sessionId ?? '';
-  useSessionExitProtection(useCallback(() => hasUnsavedCountDrafts(id), [id]));
   const yard = getSelectedYard();
   const yardHeaders = sessionYardHeaders();
   const detail = useGetCountSessionForAccount(id, { query: {
@@ -1360,6 +1359,10 @@ function SessionPage() {
   const [photoDraftDirty, setPhotoDraftDirty] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureDirty, setCaptureDirty] = useState(false);
+  useSessionExitProtection(useCallback(
+    () => hasUnsavedCountDrafts(id) || photoDraftDirty || captureDirty,
+    [id, photoDraftDirty, captureDirty],
+  ));
   const [photoReviewTarget, setPhotoReviewTarget] = useState<Pick<CountPhotoSet, 'id' | 'locationId'> | null>(null);
   const [photoMap, setPhotoMap] = useState<{ key: string; draft?: PhotoPinDraft; activeLocationId: string | null }>();
   useYardDraftProtection(photoDraftDirty || captureDirty || photoApplyPending);

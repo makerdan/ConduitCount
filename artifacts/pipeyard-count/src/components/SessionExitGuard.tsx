@@ -126,7 +126,7 @@ export function SessionExitGuard({ children }: { children: ReactNode }) {
       >
         <AlertDialogHeader>
           <AlertDialogTitle>Leave this count?</AlertDialogTitle>
-          <AlertDialogDescription>Unsaved count changes will be discarded. Counts you already saved will stay in this Yard.</AlertDialogDescription>
+          <AlertDialogDescription>Unsaved count, capture, and photo-review changes will be discarded. Counts you already saved will stay in this Yard.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel data-testid="button-stay-in-count">Stay in count</AlertDialogCancel>

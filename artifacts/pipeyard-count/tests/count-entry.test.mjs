@@ -949,6 +949,137 @@ test("dirty-session navigation stays in both areas or discards without writing c
   });
 });
 
+test("photo-only session exits warn and keep capture and pin edits without adding photo writes", { timeout: 180000 }, async () => {
+  await yardSyncFixture(async ({ first, origin, requests, errors, photoSets, select }) => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0ZsAAAAASUVORK5CYII=", "base64");
+    const sessionUrl = `${origin}/sessions/${syncSession}`;
+    const sessionListUrl = `${origin}/sessions`;
+    const stagedSet = {
+      id: "photo-only-exit-review",
+      sessionId: syncSession,
+      title: "Exit review",
+      locationId: "primary",
+      compositionMode: "horizontal",
+      photos: [],
+      pins: [{ id: "exit-pin", itemId: syncItem, label: "Saved pin", quantity: 3, x: 50, y: 50 }],
+      appliedTotals: [],
+      appliedCountKind: null,
+      revision: "1",
+      updatedAt: "2026-10-27T00:00:00.000Z",
+    };
+    photoSets.push(stagedSet);
+    const writes = () => requests.filter(request => request.method !== "GET");
+    const nativeDialogs = [];
+    first.on("dialog", async dialog => {
+      nativeDialogs.push(dialog.type());
+      if (dialog.type() === "beforeunload") await dialog.dismiss();
+      else await dialog.accept();
+    });
+
+    await first.goto(sessionUrl);
+    await first.getByTestId("button-open-photo-capture").click();
+    await first.getByTestId("input-capture-detail").setInputFiles({
+      name: "unsubmitted.png", mimeType: "image/png", buffer: png,
+    });
+    const captureRow = first.getByTestId("row-capture-photo-0").filter({ hasText: "unsubmitted.png" });
+    await captureRow.waitFor();
+    const beforeCaptureExit = writes().length;
+
+    const beforeUnload = first.waitForEvent("dialog", { timeout: 10000 });
+    await first.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+    await beforeUnload;
+    assert.deepEqual(nativeDialogs, ["beforeunload"]);
+    await captureRow.waitFor();
+    assert.equal(writes().length, beforeCaptureExit, "canceling actual unload does not write staged photos");
+
+    const warning = first.getByRole("alertdialog", { name: "Leave this count?" });
+    await first.getByTestId("link-back-sessions").click();
+    await warning.waitFor();
+    await first.getByTestId("button-stay-in-count").click();
+    await warning.waitFor({ state: "hidden" });
+    assert.equal(first.url(), sessionUrl);
+    await captureRow.waitFor();
+    assert.equal(writes().length, beforeCaptureExit, "staying keeps the staged file without a photo write");
+
+    await first.getByTestId("link-back-sessions").click();
+    await warning.waitFor();
+    await first.getByTestId("button-discard-count-and-leave").click();
+    await first.waitForURL(sessionListUrl);
+    assert.equal(writes().length, beforeCaptureExit, "confirmed discard never uploads or saves the staged photo");
+    assert.deepEqual(nativeDialogs, ["beforeunload"]);
+
+    await first.getByRole("link", { name: /A saved count/ }).click();
+    await first.waitForURL(sessionUrl);
+    await first.getByTestId("photo-pile-counter").waitFor();
+    const label = first.getByTestId("input-pin-label-exit-pin");
+    const quantity = first.getByTestId("input-pin-quantity-exit-pin");
+    await label.fill("Exact unsaved pin label");
+    await quantity.fill("17");
+    const beforePinExit = writes().length;
+    const beforePinUnload = first.waitForEvent("dialog", { timeout: 10000 });
+    await first.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+    await beforePinUnload;
+    assert.deepEqual(nativeDialogs, ["beforeunload", "beforeunload"]);
+    assert.equal(await label.inputValue(), "Exact unsaved pin label");
+    assert.equal(await quantity.inputValue(), "17");
+    await first.getByTestId("link-back-sessions").click();
+    await warning.waitFor();
+    assert.equal(first.url(), sessionUrl, "photo review edits use the shared count-session guard");
+    await first.getByTestId("button-stay-in-count").click();
+    await warning.waitFor({ state: "hidden" });
+    assert.equal(await label.inputValue(), "Exact unsaved pin label");
+    assert.equal(await quantity.inputValue(), "17");
+    assert.equal(writes().length, beforePinExit, "staying after a pin edit does not save the photo set");
+
+    await first.getByTestId("link-back-sessions").click();
+    await warning.waitFor();
+    await first.getByTestId("button-discard-count-and-leave").click();
+    await first.waitForURL(sessionListUrl);
+    assert.equal(writes().length, beforePinExit, "confirmed discard never writes the edited pin values");
+
+    await first.getByRole("link", { name: /A saved count/ }).click();
+    await first.waitForURL(sessionUrl);
+    await first.getByTestId("photo-pile-counter").waitFor();
+    await first.getByTestId("link-back-sessions").click();
+    await first.waitForURL(sessionListUrl);
+    assert.deepEqual(nativeDialogs, ["beforeunload", "beforeunload"], "clean in-app exits do not add browser prompts");
+
+    await first.getByRole("link", { name: /A saved count/ }).click();
+    await first.waitForURL(sessionUrl);
+    await first.getByTestId("button-open-photo-capture").click();
+    await first.getByTestId("input-capture-detail").setInputFiles({
+      name: "yard-switch.png", mimeType: "image/png", buffer: png,
+    });
+    const beforeYardSwitch = nativeDialogs.length;
+    await select(first, yardB);
+    await first.getByRole("dialog", { name: "Yard selection changed", exact: true }).waitFor();
+    await first.getByTestId("button-discard-yard").click();
+    await first.waitForURL(sessionListUrl);
+    assert.deepEqual(nativeDialogs.slice(beforeYardSwitch), ["confirm"], "the Yard switch keeps its one existing discard confirmation");
+    assert.equal(writes().length, beforePinExit, "Yard discard does not upload or save staged photos");
+
+    await first.getByRole("link", { name: /B saved count/ }).click();
+    await first.waitForURL(sessionUrl);
+    await first.getByTestId("button-open-photo-capture").click();
+    await first.getByTestId("input-capture-detail").setInputFiles({
+      name: "completed-capture.png", mimeType: "image/png", buffer: png,
+    });
+    await first.getByTestId("button-save-capture").click();
+    await first.getByTestId("status-capture-ready").waitFor();
+    const writesAfterCompletedCapture = writes().length;
+    const dialogsBeforeCompletedExit = nativeDialogs.length;
+    await first.getByTestId("link-back-sessions").click();
+    await first.waitForURL(sessionListUrl);
+    assert.equal(await first.getByRole("alertdialog", { name: "Leave this count?" }).count(), 0,
+      "a successfully saved capture does not trigger the unsaved-work warning");
+    assert.equal(nativeDialogs.length, dialogsBeforeCompletedExit,
+      "a successfully saved capture does not add a browser-unload prompt");
+    assert.equal(writes().length, writesAfterCompletedCapture,
+      "leaving after a successful capture does not repeat its photo writes");
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("photo pile uploads, manual pins, reviewed totals, and saved coordinates survive reopening", { timeout: 180000 }, async () => {
   await yardSyncFixture(async ({ first, origin, errors, requests }) => {
     let failFirstUpload = true;

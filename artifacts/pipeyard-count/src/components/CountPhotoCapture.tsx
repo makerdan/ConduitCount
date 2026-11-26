@@ -92,32 +92,6 @@ export function CountPhotoCapture({ sessionId, title, locations, initialLocation
     };
   }, [onDirtyChange]);
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
-  useEffect(() => {
-    if (!dirty) return;
-    const confirmLeave = () => !run.current && window.confirm('Leave and discard unsaved capture changes? A save already received by the server will remain there.');
-    const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    const path = window.location.href;
-    const back = (event: PopStateEvent) => {
-      if (window.location.href === path || confirmLeave()) return;
-      event.stopImmediatePropagation();
-      window.history.pushState(null, '', path);
-    };
-    const leave = (event: MouseEvent) => {
-      const link = (event.target as Element | null)?.closest('a[href]') as HTMLAnchorElement | null;
-      if (!link || link.target === '_blank' || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-          link.href === window.location.href || confirmLeave()) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener('beforeunload', unload);
-    window.addEventListener('popstate', back, true);
-    document.addEventListener('click', leave, true);
-    return () => {
-      window.removeEventListener('beforeunload', unload);
-      window.removeEventListener('popstate', back, true);
-      document.removeEventListener('click', leave, true);
-    };
-  }, [dirty]);
 
   const patchFile = (id: string, patch: Partial<CaptureFile>) =>
     setFiles(currentFiles => currentFiles.map(photo => photo.id === id ? { ...photo, ...patch } : photo));
