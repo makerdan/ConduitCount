@@ -336,6 +336,10 @@ silently move historical seals to the current policy.
   serializing independent checks or requiring another skill by default.
 - **Honest reporting:** A command that was skipped, interrupted, timed out, or
   could not be observed to completion is not a passing check.
+- **Resumable runs (optional):** Before adopting, maintaining or using resumable
+  validation, or resuming or reattaching to an interrupted run, read
+  [Resumable validation](references/resumable-validation.md) in full. Without that
+  capability, an interrupted run is INCOMPLETE and its tier reruns in full.
 
 Retries, filtered checks and diagnostics must preserve task context and use a
 supported route that enforces the binding and permits the requested operation.
@@ -395,7 +399,9 @@ Conclude every task in exactly one of these states:
 - **INCOMPLETE:** Work is unfinished or the results are untrustworthy.
 
 Report the state with the validation command and its observed result. Do not
-report `PASS` when required checks were skipped, unverified, or failed. Distinguish
+report `PASS` when required checks were skipped, unverified, or failed. A resumed
+run counts toward `PASS` only under the complete-file-list rule in
+[Resumable validation](references/resumable-validation.md). Distinguish
 plan-guard validity, observed workload results, task acceptance and external
 activation. A merged native task or passing package test alone proves none of
 the other outcomes.

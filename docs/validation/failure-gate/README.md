@@ -3,14 +3,28 @@
 The canonical contract is `.agents/skills/failure-gate-unified/SKILL.md`.
 Its full-package SHA-256 revision is independently pinned by
 `docs/validation/failure-gate/contract-pin.json`; the local gate checks the core,
-both normative references, and their manifest metadata against that project pin.
+all three normative references, and their manifest metadata against that project pin.
 Editing the supplied manifest cannot authorize a different contract.
 Each newly admitted task retains the exact skill revision it was sealed under in
 `.local/failure-gate/contracts/`. Historical snapshots remain at their original
 `docs/validation/failure-gate/contracts/` paths.
 
 The current contract revision is
-`5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b`.
+`245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f`
+(package revision `resumable-validation`).
+The prior full-package revision
+`5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b`
+retains its snapshot and runner compatibility mapping. Its complete original
+package, project pin and mapping source are preserved under
+`package-history/5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b/`.
+
+**Resumable validation is not adopted or implemented.** The additional normative
+reference is pinned, but no checkpoint, per-file reuse, resume or run-reattach
+command is provided by this runner. An interrupted run is INCOMPLETE and requires
+a complete bound-tier rerun. Use tracked background execution for long runs.
+Existing in-flight tasks keep their original seals and governing revisions.
+See [installation and run-history assessment](resumable-validation-install.md).
+
 Modular snapshots serialize every normative relative path and its exact UTF-8
 content; the revision hashes sorted path + NUL + file SHA-256 + LF, as specified
 by the package. New admissions also snapshot the full Regression Guard package

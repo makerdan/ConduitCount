@@ -18,6 +18,7 @@ async function fixture(t) {
     ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
     ".agents/skills/failure-gate-unified/references/gate-maintenance.md",
     ".agents/skills/failure-gate-unified/references/planning-and-publication.md",
+    ".agents/skills/failure-gate-unified/references/resumable-validation.md",
     "docs/validation/failure-gate/contract-pin.json",
     ".agents/skills/regression-guard/SKILL.md",
     ".agents/skills/regression-guard/PACKAGE-MANIFEST.json",

@@ -121,9 +121,14 @@ disposable fixtures, not bulk migration of real ledgers. No remote
 synchronization is provided. See the Failure Gate README's storage boundary.
 
 The current canonical full-package contract pin is
-`5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b`,
+`245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f`,
 independently selected in `docs/validation/failure-gate/contract-pin.json`.
-It covers the core and both normative references. The supplied package manifest
+It covers the core and all three normative references, including the optional
+resumable-validation contract. Resumable validation is **not adopted or implemented**:
+an interrupted run remains INCOMPLETE and its bound tier reruns in full.
+Tracked background execution does not imply resumable checkpoints.
+In-flight tasks retain their original governing revisions and mappings.
+The supplied package manifest
 is content metadata, not the project adoption authority. Preserve
 the previous exact snapshot at
 `docs/validation/failure-gate/contracts/1a2662cf30285873f21b8e994dad4a7559e989bc924bdb3665c8d2ac844b7b52.md`

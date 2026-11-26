@@ -1,0 +1,13 @@
+{
+  "status": "historical snapshot, not current instructions",
+  "pin": "5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b",
+  "package": {
+    "PACKAGE-MANIFEST.json": "2ae187d6503773da4360c7f2d776d62b8c04b04495f5cae5d3956c759e43acdb",
+    "README.md": "f63d9da4b4a57b0b2af84f60b31aa6c8bbcc249419d5b3d381ceccfe9eb6e5b3",
+    "REVISION-NOTES.md": "0fd231ceb7c12b5a0534778b33f2175edfdde43d6c717e5d176b479b0076c023",
+    "SKILL.md": "5a6f9d37b404108c19768969f7607e188a9b17c9cc80a595020f2b4eed2c6681",
+    "references/gate-maintenance.md": "2a4bbeabf8405739d4102fcb916da1b9e5f2b3af7a748fdc6005087f703a840e",
+    "references/planning-and-publication.md": "4fcc07ee9d8ace731bd0ef095fde5475fe24c52093c684a43c014cbbc5fa43e5"
+  },
+  "archiveSha256": "5d5d8b4d0bab19e164157a2c97a600d221fda80e26a33e20bcf0c506c3368c05"
+}

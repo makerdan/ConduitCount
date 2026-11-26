@@ -1,21 +1,21 @@
-# Bounded recovery and maintenance acceptance revision
+# Resumable validation revision
 
-This revision builds on the host-portable execution package with normative fingerprint
-1c473ac807c45b104d7ca36fd94163ae3d0d4d4e97dbb5dd71bc8a81b98a6736.
-The core and planning/publication reference are unchanged.
+This revision builds on the bounded recovery and maintenance acceptance package with
+normative fingerprint
+5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b.
 
-The maintenance reference now makes environment comparison the first diagnostic
-step, distinguishes task-executor idleness from unrelated running services, and
-provides a bounded decision path when complete authoritative state is inaccessible.
-It permits owner-directed maintenance closure with acceptance explicitly deferred,
-without relabeling failed checks or enabling unsupported capabilities.
+Adds the optional reference `references/resumable-validation.md`. When a project
+adopts it, a long bound-tier run is launched through the host's managed background
+mechanism and can be reattached by run ID. After an interruption with unchanged inputs,
+the new attempt reuses passed test files and reruns the rest. Any input change means a
+full rerun. A resumed run may count as PASS only when reused and rerun files exactly
+equal the tier's normal file list under one fingerprint.
 
-No particular database, ID format, central allocator or transfer architecture is
-required. Future operation after acknowledged loss is not restoration and needs
-separate authorization. Existing identity, preservation, admission and workload
-guarantees remain binding, as do historical contracts and explicit owner requirements.
+The core gains two pointers: one under Bounded execution, one under Completion.
+Projects that do not adopt the capability behave as before: an interrupted run is
+INCOMPLETE and reruns in full. The planning/publication and gate-maintenance
+references are unchanged.
 
-No task-specific waiver is shipped. No per-test retry filter is added.
 No project, runner, ledger, policy or library was modified by this delivery.
-Package checks establish text structure, preservation, links and archive integrity,
-not runtime enforcement or successful adoption.
+Package checks establish text structure, links and archive integrity, not runtime
+enforcement or successful adoption.

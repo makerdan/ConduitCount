@@ -123,6 +123,7 @@ async function fixture(t, { productionOnly = false } = {}) {
     ".agents/skills/failure-gate-unified/PACKAGE-MANIFEST.json",
     ".agents/skills/failure-gate-unified/references/gate-maintenance.md",
     ".agents/skills/failure-gate-unified/references/planning-and-publication.md",
+    ".agents/skills/failure-gate-unified/references/resumable-validation.md",
     "docs/validation/failure-gate/contract-pin.json",
     "docs/validation/tiers.json",
     "docs/validation/failure-baseline.json",
@@ -718,7 +719,7 @@ test("canonical pin and baseline catalog load as project-owned inputs", async (t
   const contract = await readContract(root);
   assert.equal(
     contract.skillHash,
-    "5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b",
+    "245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f",
   );
   assert.deepEqual(contract.baseline.entries, []);
   assert.equal(contract.tiers.tiers["test-heavy"].status, "unavailable");
@@ -748,7 +749,8 @@ test("modular admission preserves exact core and references for both contracts",
     assert.equal(snapshotRevision(snapshot), revision);
     assert.equal(snapshot, expected);
     const parsed = JSON.parse(snapshot);
-    assert.equal(parsed.files.length, 3);
+    const expectedFiles = folder === "contracts" ? 4 : 3;
+    assert.equal(parsed.files.length, expectedFiles);
     const skillDir = `.agents/skills/${parsed.skill}`;
     for (const file of parsed.files) {
       assert.equal(file.content, await readFile(path.join(root, skillDir, file.path), "utf8"));
@@ -758,10 +760,42 @@ test("modular admission preserves exact core and references for both contracts",
   assert.equal(admitted.record.regressionGuardRevision, contract.regressionGuardHash);
 });
 
+test("resumable definition install preserves an in-flight prior modular seal and mappings", async (t) => {
+  const root = await fixture(t);
+  const oldRevision = "5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b";
+  const history = path.join(projectRoot, "docs/validation/failure-gate/package-history", oldRevision);
+  const base = ".agents/skills/failure-gate-unified";
+  const pin = "docs/validation/failure-gate/contract-pin.json";
+  const currentManifest = JSON.parse(await readFile(path.join(root, base, "PACKAGE-MANIFEST.json"), "utf8"));
+  const files = [...currentManifest.normativeFiles.map((file) => `${base}/${file}`),
+    `${base}/PACKAGE-MANIFEST.json`, pin];
+  const current = new Map(await Promise.all(files.map(async (file) =>
+    [file, await readFile(path.join(root, file))])));
+  const oldPin = await readFile(path.join(history, "contract-pin.json"));
+  const oldManifest = JSON.parse(await readFile(path.join(history, "package/PACKAGE-MANIFEST.json"), "utf8"));
+  for (const file of [...oldManifest.files.map((entry) => entry.path), "PACKAGE-MANIFEST.json"]) {
+    await copyFile(path.join(history, "package", file), path.join(root, base, file));
+  }
+  await writeFile(path.join(root, pin), oldPin);
+  const created = await provisionTask(root, provisionInput());
+  const original = await readSealedTask(root, created.id);
+  const before = await fileSnapshot(root, stateRoot);
+  for (const [file, content] of current) await writeFile(path.join(root, file), content);
+  const preserved = await readSealedTask(root, created.id);
+  assert.equal(preserved.record.skillRevision, oldRevision);
+  assert.equal(preserved.record.sealSha256, original.record.sealSha256);
+  assert.equal(preserved.plan, original.plan);
+  assert.deepEqual(await fileSnapshot(root, stateRoot), before);
+  assert.ok(localExecutionRevisions.includes(oldRevision));
+  assert.ok(localExecutionRevisions.includes(currentManifest.normativeContractSha256));
+  assert.deepEqual(await readFile(path.join(history, "contract-pin.json")), oldPin);
+});
+
 test("reference-only drift and self-updated package manifests cannot replace project adoption", async (t) => {
   for (const [skill, reference] of [
     ["failure-gate-unified", "references/gate-maintenance.md"],
     ["failure-gate-unified", "references/planning-and-publication.md"],
+    ["failure-gate-unified", "references/resumable-validation.md"],
     ["regression-guard", "reference/enforcement-contract.md"],
     ["regression-guard", "reference/delivery-handoff.md"],
   ]) {
