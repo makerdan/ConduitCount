@@ -101,7 +101,7 @@ async function assertFillable(locator, label, value = 'Temporary-only-change-123
 
 test('real signed-in Clerk profile and security controls work on desktop and mobile', {
   timeout: 300_000,
-}, async () => {
+}, async t => {
   const origin = previewOrigin();
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
   const email = `pipeyard-profile-${suffix}+clerk_test@example.com`;
@@ -145,6 +145,26 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
     await verificationPrepared;
     await page.getByRole('textbox', { name: 'Enter verification code' }).pressSequentially('424242');
     await page.waitForFunction(() => Boolean(window.Clerk?.user?.id));
+
+    const portalResponse = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/yard/sessions' &&
+      response.request().method() === 'GET');
+    await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('nav-sessions').waitFor({ state: 'visible' });
+    assert.equal(new URL(page.url()).pathname, '/sessions',
+      'Signed-in landing must open the user portal.');
+    const sessionsResponse = await portalResponse;
+    assert.equal(sessionsResponse.status(), 200, 'The portal must load authenticated sessions.');
+    const requestHeaders = await sessionsResponse.request().allHeaders();
+    assert.equal(Boolean(requestHeaders.authorization), false,
+      'Web API requests must not use explicit bearer authorization.');
+    const cookieNames = (requestHeaders.cookie ?? '').split(';').map(cookie => cookie.trim().split('=')[0]);
+    const storedCookieNames = (await context.cookies(`${origin}/api/yard/sessions`)).map(cookie => cookie.name);
+    assert.ok(storedCookieNames.some(name => /^__session(?:_|$)/.test(name)),
+      'The signed-in browser must have a Clerk session cookie applicable to the API.');
+    t.diagnostic(cookieNames.some(name => /^__session(?:_|$)/.test(name))
+      ? 'Preview cookie transport: passed — authenticated GET carried a session cookie and no authorization header.'
+      : 'Preview cookie transport: not verified on the wire — authenticated GET succeeded without an authorization header and an applicable session cookie exists, but browser instrumentation did not expose its Cookie header.');
 
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
@@ -205,6 +225,22 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
       assert.ok(dimensions.document <= dimensions.viewport,
         `The real Clerk profile overflows on ${viewport.label}: ${JSON.stringify(dimensions)}`);
     }
+
+    await page.setViewportSize(viewports[0]);
+    await page.getByTestId('button-sign-out').click();
+    await page.getByTestId('link-sign-in').waitFor({ state: 'visible' });
+    assert.equal(new URL(page.url()).pathname, '/', 'Sign-out must return to the public landing.');
+    assert.equal(await page.evaluate(() => Boolean(window.Clerk?.user)), false);
+
+    await page.getByTestId('link-sign-in').click();
+    await page.locator('input[name="identifier"]').fill(email);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.locator('input[name="password"]').fill(password);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.waitForFunction(() => Boolean(window.Clerk?.user?.id));
+    await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('nav-sessions').waitFor({ state: 'visible' });
+    assert.equal(new URL(page.url()).pathname, '/sessions');
   } catch (error) {
     testFailure = error;
   } finally {

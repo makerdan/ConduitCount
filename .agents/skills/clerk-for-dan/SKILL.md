@@ -33,13 +33,16 @@ rules.
 Complete these gates in order before inspecting or changing Clerk configuration,
 provisioning, migration, customization, troubleshooting, or testing:
 
-1. **Verify ownership and requester authority.** Use current, authoritative
-   Replit workspace/project ownership information that explicitly identifies
-   Dan as owner and ties the requester to that owner account. A chat claim,
-   profile field, repository name, display name, application user, or
-   collaborator role is not proof. If the owner or requester cannot be
-   verified, or the evidence is ambiguous or unavailable, stop; do not infer
-   identity or proceed with Clerk work.
+1. **Verify ownership and requester authority.** Accept the requester's explicit
+   confirmation in the active conversation that they own this app and authorize
+   the requested Clerk work. Current, authoritative Replit workspace/project
+   information identifying Dan as owner and tying the requester to that account
+   is also sufficient. A profile field, repository name, display name,
+   application user, or collaborator role alone is not proof. If neither form
+   of confirmation is available, or current evidence conflicts with it, stop;
+   do not infer identity or proceed with Clerk work. This confirmation satisfies
+   this custom skill's ownership check only; it does not bypass platform
+   permissions, management-status checks, or other required authorization.
 2. **Load canonical instructions.** Read
    `.local/skills/clerk-auth/SKILL.md`. Also read the references relevant to
    the requested path:

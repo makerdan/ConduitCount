@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { assertClerkTextContrast } from './clerk-rendered-contrast.mjs';
 
 const widths = [320, 360, 390];
 const heights = [320, 480];
+const viewports = [
+  ...widths.flatMap(width => heights.map(height => ({ width, height, isMobile: true }))),
+  { width: 1280, height: 900, isMobile: false },
+];
 const authRoutes = [
   { path: '/sign-in', oppositePath: '/sign-up', oppositeLabel: 'Sign up' },
   { path: '/sign-up', oppositePath: '/sign-in', oppositeLabel: 'Sign in' },
@@ -77,7 +82,7 @@ async function assertReachable(page, locator, label) {
   await assertNoHorizontalOverflow(page);
 }
 
-test('real public Clerk sign-in and sign-up controls fit narrow, short phones', {
+test('real public Clerk sign-in and sign-up controls are reachable and readable on phones and desktop', {
   timeout: 300_000,
 }, async t => {
   const origin = previewOrigin();
@@ -96,14 +101,13 @@ test('real public Clerk sign-in and sign-up controls fit narrow, short phones', 
   }
 
   try {
-    for (const width of widths) {
-      for (const height of heights) {
+    for (const { width, height, isMobile } of viewports) {
         for (const route of authRoutes) {
           await t.test(`${route.path} at ${width}×${height}`, { timeout: 45_000 }, async () => {
             const context = await browser.newContext({
               viewport: { width, height },
-              isMobile: true,
-              hasTouch: true,
+               isMobile,
+               hasTouch: isMobile,
             });
             const page = await context.newPage();
             page.setDefaultTimeout(25_000);
@@ -122,6 +126,7 @@ test('real public Clerk sign-in and sign-up controls fit narrow, short phones', 
               await page.locator('.cl-socialButtonsBlockButton').first().waitFor({ state: 'visible' });
               await page.locator('.cl-formButtonPrimary').first().waitFor({ state: 'visible' });
               await page.locator('.cl-footerActionLink').first().waitFor({ state: 'visible' });
+               await assertClerkTextContrast(widget, `${route.path} ${width}×${height} initial text`);
 
               const providers = widget.locator('.cl-socialButtonsBlockButton');
               assert.ok(await providers.count() > 0,
@@ -167,12 +172,19 @@ test('real public Clerk sign-in and sign-up controls fit narrow, short phones', 
               assert.ok(href && new URL(href, origin).pathname.endsWith(route.oppositePath),
                 `The "${route.oppositeLabel}" link does not target ${route.oppositePath}: ${href}`);
               await assertReachable(page, routeLink, `${route.oppositeLabel} route link`);
+               // Real helper/validation text, without changing provider settings
+               // or submitting a new account. Password guidance is interactive.
+               const password = widget.locator('input[name="password"]');
+               if (await password.isVisible()) {
+                 await password.fill('x');
+                 await password.blur();
+                 await assertClerkTextContrast(widget, `${route.path} ${width}×${height} password guidance`);
+               }
             } finally {
               await context.close();
             }
           });
         }
-      }
     }
   } finally {
     await browser?.close();
@@ -212,6 +224,9 @@ test('real Clerk keeps personal settings behind the signed-out flow', {
         'A signed-out visitor must be returned to the public sign-in entry point.');
       assert.equal(await page.getByTestId('clerk-user-profile').count(), 0,
         'Signed-out visitors must not see account or security controls.');
+       const protectedResponse = await context.request.get(`${origin}/api/yard/sessions`);
+       assert.equal(protectedResponse.status(), 401,
+         'The protected API must reject signed-out requests.');
     } finally {
       await context.close();
     }

@@ -87,7 +87,7 @@ const clerkAppearance = {
   variables: {
     colorPrimary: '#286446', colorForeground: '#27333b', colorMutedForeground: '#66736f',
     colorDanger: '#a84438', colorBackground: '#fbfaf6', colorInput: '#fffefa',
-    colorInputForeground: '#27333b', colorNeutral: '#d8d5cb', fontFamily: 'DM Sans, sans-serif', borderRadius: '0.65rem'
+    colorInputForeground: '#27333b', colorNeutral: '#27333b', fontFamily: 'DM Sans, sans-serif', borderRadius: '0.65rem'
   },
   elements: {
     rootBox: 'w-full flex justify-center',
@@ -97,6 +97,8 @@ const clerkAppearance = {
     headerTitle: 'text-[#27333b] font-semibold', headerSubtitle: 'text-[#66736f]',
     socialButtonsBlockButtonText: 'text-[#27333b]', formFieldLabel: 'text-[#34433e]',
     footerActionLink: 'text-[#286446]', footerActionText: 'text-[#66736f]', dividerText: 'text-[#66736f]',
+    identityPreviewEditButton: 'text-[#286446]', formFieldSuccessText: 'text-[#286446]',
+    formFieldHintText: 'text-[#66736f]', formFieldErrorText: 'text-[#a84438]',
     formFieldInput: 'bg-[#fffefa] text-[#27333b]', formButtonPrimary: 'bg-[#286446] text-white',
     socialButtonsBlockButton: 'border-[#d8d5cb] bg-[#fffefa]', dividerLine: 'bg-[#d8d5cb]',
     alertText: 'text-[#27333b]', main: 'text-[#27333b]'

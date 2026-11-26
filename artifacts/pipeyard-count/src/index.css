@@ -6,6 +6,12 @@
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is(.dark *));
 
+/* Clerk pseudo-elements need unlayered CSS rather than appearance objects. */
+.cl-formFieldInput::placeholder {
+  color: #66736f;
+  opacity: 1;
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
