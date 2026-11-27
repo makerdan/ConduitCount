@@ -205,6 +205,66 @@ async function assertDescriptionFirst(page) {
   }
 }
 
+async function assertCatalogFormOrder(page, width) {
+  const editCard = page.getByTestId('card-item-MISC');
+  await editCard.getByRole('button', { name: 'Edit', exact: true }).click();
+  const editDialog = page.getByRole('dialog', { name: 'Edit catalog item', exact: true });
+  await editDialog.waitFor({ state: 'visible' });
+  const editSku = editDialog.getByTestId('input-item-sku');
+  const editVendor = editDialog.getByTestId('input-item-vendor');
+  assert.equal(await editSku.inputValue(), longSku, 'Edit SKU retains the fixture SKU');
+  assert.equal(await editVendor.inputValue(), longVendor, 'Edit Vendor retains the fixture vendor');
+  assert.equal(await editSku.getAttribute('maxlength'), '100', 'Edit SKU retains its 100-character limit');
+  assert.equal(await editVendor.getAttribute('maxlength'), '20', 'Edit Vendor retains its 20-character limit');
+
+  async function assertPlacement(dialog, first, second, formName) {
+    const placement = await dialog.evaluate((element, { firstTestId, secondTestId, isWide }) => {
+      const firstInput = element.querySelector(`[data-testid="${firstTestId}"]`);
+      const secondInput = element.querySelector(`[data-testid="${secondTestId}"]`);
+      const firstLabel = firstInput.closest('label');
+      const secondLabel = secondInput.closest('label');
+      const firstRect = firstLabel.getBoundingClientRect();
+      const secondRect = secondLabel.getBoundingClientRect();
+      const followsInDom = !!(firstInput.compareDocumentPosition(secondInput) &
+        Node.DOCUMENT_POSITION_FOLLOWING);
+      return {
+        followsInDom,
+        followsVisually: isWide
+          ? firstRect.left < secondRect.left && Math.abs(firstRect.top - secondRect.top) < 1
+          : firstRect.top < secondRect.top,
+      };
+    }, { firstTestId: first, secondTestId: second, isWide: width >= 640 });
+    assert.deepEqual(placement, { followsInDom: true, followsVisually: true },
+      `${formName}: fields follow DOM/reading order and visual placement at ${width}px`);
+  }
+
+  await assertPlacement(editDialog, 'input-item-sku', 'input-item-vendor', 'Edit');
+  assert.equal(await editSku.evaluate(element => element === document.activeElement), true,
+    'Edit initially focuses SKU');
+  await page.keyboard.press('Tab');
+  assert.equal(await editVendor.evaluate(element => element === document.activeElement), true,
+    'Edit tabs from SKU to Vendor');
+  await editDialog.getByRole('button', { name: 'Close dialog' }).click();
+
+  await page.getByTestId('button-add-item').click();
+  const addDialog = page.getByRole('dialog', { name: 'Add catalog item', exact: true });
+  await addDialog.waitFor({ state: 'visible' });
+  const addSku = addDialog.getByTestId('input-item-sku');
+  const addVendor = addDialog.getByTestId('input-item-vendor');
+  assert.equal(await addVendor.inputValue(), '', 'Add Vendor starts empty');
+  assert.equal(await addSku.inputValue(), '', 'Add SKU starts empty');
+  assert.equal(await addVendor.getAttribute('maxlength'), '20', 'Add Vendor retains its 20-character limit');
+  assert.equal(await addSku.getAttribute('maxlength'), '100', 'Add SKU retains its 100-character limit');
+
+  await assertPlacement(addDialog, 'input-item-vendor', 'input-item-sku', 'Add');
+  assert.equal(await addVendor.evaluate(element => element === document.activeElement), true,
+    'Add initially focuses Vendor');
+  await page.keyboard.press('Tab');
+  assert.equal(await addSku.evaluate(element => element === document.activeElement), true,
+    'Add tabs from Vendor to SKU');
+  await addDialog.getByRole('button', { name: 'Close dialog' }).click();
+}
+
 test('signed-in catalog renders and filters product groups without writes or overflow', { timeout: 180_000 }, async t => {
   const oldPort = process.env.PORT;
   const oldBase = process.env.BASE_PATH;
@@ -304,10 +364,13 @@ test('signed-in catalog renders and filters product groups without writes or ove
           await assertGroups(page, expectedGroups);
           assert.equal(await page.getByText('No catalog items match that search.', { exact: true }).count(), 0);
           await noHorizontalOverflow(page, 'Cleared search');
+          await assertCatalogFormOrder(page, width);
         } finally {
           await context.close();
           assert.deepEqual(pageErrors, [], 'No uncaught browser page errors');
           assert.deepEqual(fixtureErrors, [], 'No API writes or unexpected fixture requests');
+          assert.ok(requests.every(request => request.startsWith('GET ')),
+            'Catalog form checks issued only GET requests to the isolated fixture');
           assert.ok(requests.includes('GET /api/yard/items'), 'Rendered catalog used the read-only API fixture');
         }
       });
