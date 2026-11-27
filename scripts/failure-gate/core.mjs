@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { gateLockOwnerIdentity } from "./owner-identity.mjs";
+import { acquireGateTaskLock } from "./task-lock.mjs";
 import { loadPinnedPackage, snapshotRevision, verifyRegressionSnapshot } from "./contracts.mjs";
 import {
   RegressionGuardError,
@@ -1258,24 +1258,10 @@ export async function readSealedTask(
 export async function migrateLegacyTask(root, id) {
   const initial = await resolveTaskLocation(root, id);
   if (initial.storageRoot === stateRoot) return { ...initial, migrated: false };
-  const lockDir = path.join(root, stateRoot, "locks");
-  const lockPath = path.join(lockDir, `${id}.lock`);
-  await mkdir(lockDir, { recursive: true });
-  let lock;
+  let release;
   try {
-    lock = await open(lockPath, "wx", 0o600);
-    await lock.writeFile(JSON.stringify({
-      ...await gateLockOwnerIdentity(),
-      taskId: id,
-      mode: "legacy-local-migration",
-      startedAt: new Date().toISOString(),
-    }));
-    await lock.sync();
+    release = await acquireGateTaskLock(root, id, "legacy-local-migration");
   } catch (error) {
-    if (lock) {
-      await lock.close();
-      await unlink(lockPath).catch(() => {});
-    }
     throw new GateError(
       `Cannot migrate legacy task ${id} while its lifecycle is active or its lock needs owner repair: ${error.message}.`,
     );
@@ -1420,8 +1406,7 @@ export async function migrateLegacyTask(root, id) {
     await resolveTaskLocation(root, id);
     return { storageRoot: stateRoot, recordPath: localRecordPath, migrated: true };
   } finally {
-    await lock?.close();
-    await unlink(lockPath).catch(() => {});
+    await release();
   }
 }
 
@@ -1430,24 +1415,13 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
     throw new GateError("An amendment requires a concrete rationale.");
   }
   await requireLocalTaskLocation(root, id);
-  const lockDir = path.join(root, ".local/failure-gate/locks");
-  await mkdir(lockDir, { recursive: true });
-  const lockPath = path.join(lockDir, `${id}.lock`);
-  let lock;
+  const lockPath = path.join(root, ".local/failure-gate/locks", `${id}.lock`);
+  let release;
   try {
-    lock = await open(lockPath, "wx", 0o600);
-    await lock.writeFile(
-      JSON.stringify({
-        ...await gateLockOwnerIdentity(),
-        taskId: id,
-        mode: "amendment",
-        startedAt: new Date().toISOString(),
-      }),
-    );
-    await lock.sync();
+    release = await acquireGateTaskLock(root, id, "amendment");
   } catch (error) {
     throw new GateError(
-      `Cannot amend task ${id} while a validation run is active or its lock needs owner repair at ${path.relative(root, lockPath)}: ${error.message}. Wait for the run to finish. This checkout has no supported gate lock recovery command; do not delete or edit the lock.`,
+      `Cannot amend task ${id} while a validation run is active or its lock needs owner repair at ${path.relative(root, lockPath)}: ${error.message}. Wait for the run to finish. Only recognized previous-boot locks support recovery; do not delete or edit the lock.`,
     );
   }
 
@@ -1650,7 +1624,6 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
       amendment: amended.amendmentHistory.at(-1),
     };
   } finally {
-    await lock?.close();
-    await unlink(lockPath).catch(() => {});
+    await release();
   }
 }

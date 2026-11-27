@@ -18,8 +18,7 @@ export async function gateLockOwnerIdentity() {
   };
 }
 
-// This checkout has no stopped-lock recovery command. Expose only the narrow
-// read-only proof; acquisition still rejects ALL existing locks. Legacy,
+// Narrow read-only proof; acquisition still rejects ALL existing locks. Legacy,
 // same-boot, malformed and unavailable identities provide no new death proof.
 export async function gateLockOwnerFromPreviousBoot(owner) {
   if (typeof owner?.bootId !== "string" || !bootPattern.test(owner.bootId)) return false;

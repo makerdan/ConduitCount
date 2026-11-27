@@ -1,8 +1,8 @@
 // Local coordination and evidence only, not native authorization authentication.
 import { randomUUID } from "node:crypto";
-import { mkdir, open, unlink } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { gateLockOwnerIdentity } from "./owner-identity.mjs";
+import { acquireGateTaskLock } from "./task-lock.mjs";
 import { atomicWrite, GateError, readSealedTask, requireLocalTaskLocation } from "./core.mjs";
 
 export function blockedResult(outcome, message) {
@@ -34,28 +34,13 @@ export async function acquireTaskLock(root, id) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
     throw new GateError("A task lock requires a provisioned UUID.");
   }
-  const lockDir = path.join(root, ".local/failure-gate/locks");
-  await mkdir(lockDir, { recursive: true });
-  const lockPath = path.join(lockDir, `${id}.lock`);
-  let lock;
   try {
-    lock = await open(lockPath, "wx", 0o600);
-    await lock.writeFile(JSON.stringify({
-      ...await gateLockOwnerIdentity(), taskId: id, startedAt: new Date().toISOString(),
-    }));
-    await lock.sync();
+    return await acquireGateTaskLock(root, id);
   } catch (error) {
-    await lock?.close();
-    // If creation succeeded but initialization failed, this is our lock.
-    if (lock) await unlink(lockPath).catch(() => {});
     throw new GateError(
       `A validation run is already active or its lock needs owner repair: ${error.message}`,
     );
   }
-  return async () => {
-    await lock.close();
-    await unlink(lockPath);
-  };
 }
 
 export function checkTaskContext(root, id, tier, record) {

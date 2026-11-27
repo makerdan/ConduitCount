@@ -199,11 +199,41 @@ current host boot proves that owner is gone, even if its PID has been reused.
 Missing, malformed or unavailable boot identity supplies no new proof. Historical
 records remain unchanged. These fields identify processes, not task authority.
 
-**Checkout limitation:** there is no stopped-lock recovery command or active-token
-store here. The new read-only `gateLockOwnerFromPreviousBoot()` predicate does not
-remove, reclaim or bypass a lock. All existing-lock acquisitions still block.
-Do not interpret standing authorization or this death proof as a recovery route;
-unsupported gate recovery remains blocked. No new recovery subsystem was added.
+**Previous-boot recovery only:** use the existing gate CLI's explicit command:
+
+```sh
+pnpm run failure-gate:recover --lock .local/failure-gate/locks/<task-id>.lock \
+  --reason "Failure Gate standing recovery: <observed block>"
+# Equivalent:
+node scripts/failure-gate/run-tier.mjs recover \
+  --lock .local/failure-gate/locks/<task-id>.lock --reason "<standing reason>"
+```
+
+This command is covered by the standing authorization. It accepts only a recognized
+local task-lock record whose valid boot ID differs from the current Linux boot ID.
+Same-boot locks remain owner-directed and are blocked by this command, even if the
+PID appears dead. Missing boot ID, corrupt/unknown records, symlinks, non-task paths,
+unavailable host boot identity and uncertain transition guards also block.
+Normal acquisition never automatically recovers a lock.
+
+Recovery coordinates with validation, amendment and migration writers through the
+same exclusive-file transition guard. It moves the exact bytes, never deletes or
+edits the lock, into
+`.local/failure-gate/lock-recovery/<UTC-timestamp>-<lock-name>/`.
+`recovery.json` records the reason, original lock SHA-256 and both boot IDs.
+It reports recovery, **not PASS**, and never changes task records or status.
+Rerun the bound tier in full after recovery.
+
+Transition guards serialize only brief create/release/recovery operations, not
+whole workloads, with a bounded one-second coordination wait inside existing
+supervision. A stranded `.transition` file is not a task lock and is not recovered
+by this command: it fails closed for owner-directed maintenance. No ages, limits
+or guessed owner state permit deleting it.
+
+Audit intent is durably written before the move. A complete quarantine has both
+`recovery.json` and the unchanged lock. A partial directory or filesystem failure
+is not successful recovery; preserve it and report the error without manual replay.
+There is no active-token store or same-boot recovery capability in this checkout.
 
 Port Authority leases use that tool's own route (not gate recovery):
 

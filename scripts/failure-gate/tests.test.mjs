@@ -146,6 +146,8 @@ async function fixture(t, { productionOnly = false } = {}) {
   const gateScripts = [
     "core.mjs",
     "owner-identity.mjs",
+    "task-lock.mjs",
+    "recover-lock.mjs",
     "contracts.mjs",
     "new-plan.mjs",
     "native-draft.mjs",

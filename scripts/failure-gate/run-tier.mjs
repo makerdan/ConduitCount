@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GateError, readSealedTask, requireLocalTaskLocation } from "./core.mjs";
 import { runBoundWorkload } from "./workload.mjs";
+import { recoverGateLock } from "./recover-lock.mjs";
 import {
   acquireTaskLock,
   assertSameRevision,
@@ -68,12 +69,25 @@ export async function runTaskTier(root, id, tier) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  if (args[0] === "recover") {
+    const options = {};
+    for (let i = 1; i < args.length; i += 2) {
+      const key = args[i] === "--lock" ? "lock" : args[i] === "--reason" ? "reason" : null;
+      if (!key || options[key] !== undefined || !args[i + 1] || args[i + 1].startsWith("--")) {
+        throw new GateError("Usage: run-tier.mjs recover --lock <exact task lock> --reason <text>");
+      }
+      options[key] = args[i + 1];
+    }
+    const recovered = await recoverGateLock(root, options);
+    console.log(`Gate lock recovered to ${recovered.directory}. No task result changed; rerun the bound tier in full.`);
+    return;
+  }
   if (args.length !== 3 || args[1] !== "--tier") {
     throw new GateError(
       "Usage: node scripts/failure-gate/run-tier.mjs <task-id> --tier <registered-tier>",
     );
   }
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const { result } = await runTaskTier(root, args[0], args[2]);
   console.log(`Failure Gate execution ${result.completionState}: ${result.message}`);
   if (result.completionState !== "PASS") process.exitCode = 1;
