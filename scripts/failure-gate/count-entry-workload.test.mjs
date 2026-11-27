@@ -28,7 +28,7 @@ async function fixture(t) {
     "docs/validation/failure-baseline.json",
     "docs/validation/tiers.json",
     ...["core", "contracts", "new-plan", "amend-plan", "guard-plan", "run-tier",
-      "runner-state", "workload", "regression-guard", "count-entry-workload"]
+      "runner-state", "owner-identity", "workload", "regression-guard", "count-entry-workload"]
       .map((name) => `scripts/failure-gate/${name}.mjs`),
   ];
   for (const file of files) {

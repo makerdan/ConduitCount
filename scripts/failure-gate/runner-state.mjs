@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
+import { gateLockOwnerIdentity } from "./owner-identity.mjs";
 import { atomicWrite, GateError, readSealedTask, requireLocalTaskLocation } from "./core.mjs";
 
 export function blockedResult(outcome, message) {
@@ -40,7 +41,7 @@ export async function acquireTaskLock(root, id) {
   try {
     lock = await open(lockPath, "wx", 0o600);
     await lock.writeFile(JSON.stringify({
-      pid: process.pid, taskId: id, startedAt: new Date().toISOString(),
+      ...await gateLockOwnerIdentity(), taskId: id, startedAt: new Date().toISOString(),
     }));
     await lock.sync();
   } catch (error) {

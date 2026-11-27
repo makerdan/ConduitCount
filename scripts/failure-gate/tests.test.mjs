@@ -145,6 +145,7 @@ async function fixture(t, { productionOnly = false } = {}) {
   }
   const gateScripts = [
     "core.mjs",
+    "owner-identity.mjs",
     "contracts.mjs",
     "new-plan.mjs",
     "native-draft.mjs",
@@ -719,7 +720,7 @@ test("canonical pin and baseline catalog load as project-owned inputs", async (t
   const contract = await readContract(root);
   assert.equal(
     contract.skillHash,
-    "245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f",
+    "93b7acdb815b3a486751ee9999db60e0b50204982ba2ebcee0af24f793b9f525",
   );
   assert.deepEqual(contract.baseline.entries, []);
   assert.equal(contract.tiers.tiers["test-heavy"].status, "unavailable");

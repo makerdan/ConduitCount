@@ -10,8 +10,12 @@ Each newly admitted task retains the exact skill revision it was sealed under in
 `docs/validation/failure-gate/contracts/` paths.
 
 The current contract revision is
-`245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f`
-(package revision `resumable-validation`).
+`93b7acdb815b3a486751ee9999db60e0b50204982ba2ebcee0af24f793b9f525`
+(package revision `standing-lock-recovery`).
+The previous `resumable-validation` package, exact pin and runner mapping are
+archived under
+`package-history/245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f/`.
+All earlier revision mappings remain intact.
 The prior full-package revision
 `5ea3dd706f5b8ab94ab7d9a2ce95365ed678d8acccb7f64cc7b78e178bd0323b`
 retains its snapshot and runner compatibility mapping. Its complete original
@@ -179,10 +183,40 @@ both unmodified production routes in disposable projects, without fixture hooks.
 Those observations are maintenance evidence, not a live application-tier PASS.
 There is no filtered or diagnostic production dispatch route.
 
-If a run reports an existing lock, inspect the task ID and PID in
-`.local/failure-gate/locks/<task-id>.lock`. Do not remove it while that process
-is active. If its owner process has exited, remove only that task's stale lock
-and retry the bound tier; leave other runs untouched.
+### Recovery
+
+The owner gives standing authorization for the owning tool's supported recovery
+command to recover the exact stranded item named in a block **only after proving
+its owner and owned processes are gone**. Include a reason naming that standing
+authorization. Live, remote, unknown or unprovable ownership still blocks.
+Never delete by age, signal processes or edit lock/ledger files by hand.
+Recovery does not certify the interrupted attempt: it remains INCOMPLETE and
+requires a full bound-tier rerun.
+
+New validation, amendment and migration lock owner records contain `bootId` and
+process `startTime` when available. A valid recorded boot ID different from the
+current host boot proves that owner is gone, even if its PID has been reused.
+Missing, malformed or unavailable boot identity supplies no new proof. Historical
+records remain unchanged. These fields identify processes, not task authority.
+
+**Checkout limitation:** there is no stopped-lock recovery command or active-token
+store here. The new read-only `gateLockOwnerFromPreviousBoot()` predicate does not
+remove, reclaim or bypass a lock. All existing-lock acquisitions still block.
+Do not interpret standing authorization or this death proof as a recovery route;
+unsupported gate recovery remains blocked. No new recovery subsystem was added.
+
+Port Authority leases use that tool's own route (not gate recovery):
+
+```sh
+node .agents/skills/port-authority/scripts/recover-lock.mjs \
+  --lock <exact-lock-path-named-in-the-block> \
+  --reason "Port Authority standing recovery: <observed block>"
+```
+
+Use `--dry-run` if the block is unclear. The command must prove quiescence and
+quarantines state with a recovery record; it does not delete or signal. Stop on
+BLOCKED and report the reason. Leave other leases, waiters and task records alone.
+This maintenance did not invoke it against any live state.
 
 ## Storage and legacy compatibility
 

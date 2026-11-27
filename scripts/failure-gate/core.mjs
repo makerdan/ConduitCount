@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { gateLockOwnerIdentity } from "./owner-identity.mjs";
 import { loadPinnedPackage, snapshotRevision, verifyRegressionSnapshot } from "./contracts.mjs";
 import {
   RegressionGuardError,
@@ -1264,7 +1265,7 @@ export async function migrateLegacyTask(root, id) {
   try {
     lock = await open(lockPath, "wx", 0o600);
     await lock.writeFile(JSON.stringify({
-      pid: process.pid,
+      ...await gateLockOwnerIdentity(),
       taskId: id,
       mode: "legacy-local-migration",
       startedAt: new Date().toISOString(),
@@ -1437,7 +1438,7 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
     lock = await open(lockPath, "wx", 0o600);
     await lock.writeFile(
       JSON.stringify({
-        pid: process.pid,
+        ...await gateLockOwnerIdentity(),
         taskId: id,
         mode: "amendment",
         startedAt: new Date().toISOString(),
@@ -1446,7 +1447,7 @@ export async function amendTask(root, id, input, { beforePublish } = {}) {
     await lock.sync();
   } catch (error) {
     throw new GateError(
-      `Cannot amend task ${id} while a validation run is active or its lock needs owner repair at ${path.relative(root, lockPath)}: ${error.message}. Wait for the run to finish; if the owner process has exited, remove only this stale lock.`,
+      `Cannot amend task ${id} while a validation run is active or its lock needs owner repair at ${path.relative(root, lockPath)}: ${error.message}. Wait for the run to finish. This checkout has no supported gate lock recovery command; do not delete or edit the lock.`,
     );
   }
 

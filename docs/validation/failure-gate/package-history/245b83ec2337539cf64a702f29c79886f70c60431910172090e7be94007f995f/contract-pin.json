@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "skill": "failure-gate-unified",
+  "source": ".agents/skills/failure-gate-unified/SKILL.md",
+  "format": "normative-package-v1",
+  "revision": "245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f",
+  "normativeFiles": [
+    "SKILL.md",
+    "references/gate-maintenance.md",
+    "references/planning-and-publication.md",
+    "references/resumable-validation.md"
+  ]
+}

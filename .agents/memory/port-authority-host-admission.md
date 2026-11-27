@@ -4,14 +4,14 @@ description: Distinguish managed development app health from admission of canoni
 ---
 
 A healthy development workflow does not establish that the task host is admitted
-by Port Authority. In this environment, development workflows have run successfully
-while the task shell retained `REPLIT_ENVIRONMENT=production`.
+by Port Authority. Host-admission conclusions depend on the selected package's
+actual contract and must not be carried across package updates without checking.
 
-**Why:** The canonical core templates correctly denied that real marker even
-though the managed development API and web app were healthy. Treating app health
-or `NODE_ENV=development` as overriding evidence would bypass a required guard.
+**Why:** Earlier templates denied the platform's `REPLIT_ENVIRONMENT=production`
+marker even in a development workspace; later packages corrected that false
+positive. The old denial is historical evidence, not a permanent host limitation.
 
-**How to apply:** Check the actual context without stripping markers. Separate
-service-health observations, source staging and template activation. Report
-unsupported activation as blocked; do not infer a development exception or
-enable advanced authority to make it pass.
+**How to apply:** Check actual context and the selected contract without stripping
+markers. Preserve genuine deployment denials. Separate service-health observations,
+source staging and template activation; neither a historical denial nor a passing
+fixture establishes current host activation.

@@ -121,7 +121,7 @@ disposable fixtures, not bulk migration of real ledgers. No remote
 synchronization is provided. See the Failure Gate README's storage boundary.
 
 The current canonical full-package contract pin is
-`245b83ec2337539cf64a702f29c79886f70c60431910172090e7be94007f995f`,
+`93b7acdb815b3a486751ee9999db60e0b50204982ba2ebcee0af24f793b9f525`,
 independently selected in `docs/validation/failure-gate/contract-pin.json`.
 It covers the core and all three normative references, including the optional
 resumable-validation contract. Resumable validation is **not adopted or implemented**:
