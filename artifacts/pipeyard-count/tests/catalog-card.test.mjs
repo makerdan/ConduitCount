@@ -52,12 +52,25 @@ try {
     );
   }
 
+  function liftSummary(html, id = 'test-item') {
+    const match = html.match(
+      new RegExp(`data-testid="lift-sizes-summary-${id}">([^<]*)</`),
+    );
+    assert.ok(match, `expected rendered lift summary for ${id}`);
+    return match[1];
+  }
+
   test('catalog cards show exact bundle footage independently from vendor lifts', () => {
-    for (const [unitLength, footage] of [[10, 50], [16, 80], [20, 100]]) {
+    for (const [unitLength, bundleFootage, liftFootage] of [
+      [10, 50, '1,400 ft'],
+      [16, 80, '2,240 ft'],
+      [20, 100, '2,800 ft'],
+    ]) {
       const html = renderCard({ bundleSize: 5, unitLength });
       assert.match(html, /data-testid="bundle-size-test-item">5 sticks</);
-      assert.match(html, new RegExp(`data-testid="bundle-feet-test-item">${footage} ft<`));
-      assert.match(html, /Vendor lift sizes.*>140</);
+      assert.match(html, new RegExp(`data-testid="bundle-feet-test-item">${bundleFootage} ft<`));
+      assert.match(html, />Vendor lift sizes \(ft per lift\)<\/span>/);
+      assert.equal(liftSummary(html), liftFootage);
     }
     for (const bundleSize of [undefined, null]) {
       const html = renderCard({ bundleSize });
@@ -114,6 +127,7 @@ try {
     });
 
     assert.match(html, />GAL12 -CON<\/p>/);
+    assert.equal(liftSummary(html, 'rigid-10'), '2,500 ft');
     assert.match(html, /aria-expanded="false"/);
     assert.match(html, /aria-controls="catalog-item-details-/);
     assert.match(html, /<ul[^>]*hidden[^>]*data-testid="catalog-expanded-description-rigid-10"/);
@@ -177,13 +191,17 @@ try {
     });
 
     assert.match(html, />20 ft</);
+    assert.equal(liftSummary(html, 'pvc-20'), '2,800 ft');
     assert.match(html, />Schedule 40</);
     assert.match(html, /Listed footage ÷ 20 ft stock = pieces per lift\./);
     assert.match(html, /140 pcs × 20 ft = 2800 ft per lift/);
   });
 
   test('abbreviated PVC titles keep diameter while schedules and stock lengths appear in details', () => {
-    for (const [schedule, length] of [[40, 10], [80, 20]]) {
+    for (const [schedule, length, liftFootage] of [
+      [40, 10, '1,400 ft'],
+      [80, 20, '2,800 ft'],
+    ]) {
       const html = renderCard({
         description: `SCH ${schedule} 3/4" ${length}' PVC CONDUIT`,
         unitLength: length,
@@ -191,7 +209,7 @@ try {
       assert.match(html, /<h3\b[^>]*>3\/4&quot; PVC CONDUIT<\/h3>/);
       assert.match(html, new RegExp(`>Schedule ${schedule}</`));
       assert.match(html, new RegExp(`>${length} ft</`));
-      assert.match(html, />Vendor lift sizes<\/span><span[^>]*>140</);
+      assert.equal(liftSummary(html), liftFootage);
     }
   });
 
@@ -209,10 +227,19 @@ try {
       liftSizes: [100, 140, 225],
     });
 
-    assert.match(html, /100, 140, 225/);
+    assert.match(html, />Vendor lift sizes \(ft per lift\)<\/span>/);
+    assert.equal(liftSummary(html, 'pvc-multiple-lifts'), '2,000 ft, 2,800 ft, 4,500 ft');
     assert.match(html, /100 pcs × 20 ft = 2000 ft per lift/);
     assert.match(html, /140 pcs × 20 ft = 2800 ft per lift/);
     assert.match(html, /225 pcs × 20 ft = 4500 ft per lift/);
+  });
+
+  test('catalog cards keep the explicit unset value when no lift presets exist', () => {
+    const html = renderCard({ id: 'unset-lifts', liftSizes: [] });
+
+    assert.match(html, />Vendor lift sizes \(ft per lift\)<\/span>/);
+    assert.equal(liftSummary(html, 'unset-lifts'), 'Not set');
+    assert.doesNotMatch(html, /lift-basis-unset-lifts/);
   });
 
   test('search-filtered catalog renders sorted cards under only their matching type headings', () => {

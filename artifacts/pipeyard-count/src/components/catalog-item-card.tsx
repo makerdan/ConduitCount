@@ -47,6 +47,9 @@ export function CatalogItemCard({
     )
     .map((bullet) => bullet.trim())
     .filter(Boolean);
+  const liftSizeSummary = item.liftSizes
+    .map((size) => `${new Intl.NumberFormat('en-US').format(size * item.unitLength)} ft`)
+    .join(', ');
 
   return (
     <article
@@ -115,9 +118,12 @@ export function CatalogItemCard({
             </span>
           </div>
           <div>
-            <span className="block text-[#7d857e]">Vendor lift sizes</span>
-            <span className="mono mt-1 inline-block font-semibold">
-              {item.liftSizes.length ? item.liftSizes.join(', ') : 'Not set'}
+            <span className="block text-[#7d857e]">Vendor lift sizes (ft per lift)</span>
+            <span
+              className="mono mt-1 inline-block font-semibold"
+              data-testid={`lift-sizes-summary-${item.id}`}
+            >
+              {item.liftSizes.length ? liftSizeSummary : 'Not set'}
             </span>
           </div>
           {schedule && (
