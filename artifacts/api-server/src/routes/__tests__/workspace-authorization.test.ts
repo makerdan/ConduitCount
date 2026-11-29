@@ -120,6 +120,129 @@ test("a Yard A owner cannot delete an unreferenced Yard B item using Yard A scop
   }
 });
 
+test("a removed Yard owner cannot delete their own unreferenced catalog item", { timeout: 60000 }, async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for workspace authorization coverage");
+    return;
+  }
+
+  const [{ default: express }, { default: pipeyardRouter }, { pool }] = await Promise.all([
+    import("express"),
+    import("../pipeyard"),
+    import("@workspace/db"),
+  ]);
+  const workspaceId = randomUUID();
+  const itemId = randomUUID();
+  const ownerA = `removed-owner-a-${randomUUID()}`;
+  const ownerB = `remaining-owner-b-${randomUUID()}`;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: req.get("x-test-actor") ?? null, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    Object.assign(req, { auth, log: { error: () => {} } });
+    next();
+  });
+  app.use("/api", pipeyardRouter);
+
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`;
+    const request = async (actor: string, path: string, method = "GET") => {
+      const response = await fetch(`${origin}/api${path}`, {
+        method,
+        headers: { "x-test-actor": actor, "x-workspace-id": workspaceId },
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) as any : null };
+    };
+    const catalogRows = async () => (await pool.query(
+      "SELECT * FROM yard_items WHERE workspace_id = $1 ORDER BY id",
+      [workspaceId],
+    )).rows;
+    const itemIds = async (actor: string) => {
+      const result = await request(actor, "/yard/items");
+      assert.equal(result.status, 200);
+      return result.body.map((item: { id: string }) => item.id);
+    };
+
+    await pool.query(
+      "INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Removed owner delete fixture')",
+      [workspaceId],
+    );
+    await pool.query(
+      `INSERT INTO yard_workspace_members (workspace_id, user_id, role)
+       VALUES ($1, $2, 'owner'), ($1, $3, 'owner')`,
+      [workspaceId, ownerA, ownerB],
+    );
+    const memberships = async () => (await pool.query(
+      `SELECT user_id, role FROM yard_workspace_members
+       WHERE workspace_id = $1 ORDER BY user_id`,
+      [workspaceId],
+    )).rows;
+    assert.deepEqual(await memberships(), [
+      { user_id: ownerB, role: "owner" },
+      { user_id: ownerA, role: "owner" },
+    ]);
+    // A fresh item with no sessions, photo sets or map pins is eligible for deletion.
+    await pool.query(
+      `INSERT INTO yard_items
+         (id, user_id, workspace_id, vendor, sku, description, unit_length, images)
+       VALUES ($1, $2, $3, 'Fixture', 'REMOVED-OWNER', 'Unreferenced creator item', 10, '{}')`,
+      [itemId, ownerA, workspaceId],
+    );
+    assert.deepEqual(await itemIds(ownerA), [itemId]);
+    assert.deepEqual(await itemIds(ownerB), [itemId]);
+
+    const removed = await pool.query(
+      "DELETE FROM yard_workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [workspaceId, ownerA],
+    );
+    assert.equal(removed.rowCount, 1, "owner A membership must actually be revoked");
+    assert.deepEqual(await memberships(), [{ user_id: ownerB, role: "owner" }],
+      "owner B must remain an owner after owner A is removed");
+    const before = await catalogRows();
+    assert.equal(before.length, 1);
+    assert.equal(before[0].user_id, ownerA, "the removed owner must still be the item creator");
+    const denied = await request(ownerA, `/yard/items/${itemId}`, "DELETE");
+    assert.equal(denied.status, 404);
+    assert.deepEqual(await itemIds(ownerB), [itemId],
+      "the remaining owner must still see the item after the denied delete");
+    assert.deepEqual(await catalogRows(), before,
+      "a removed creator's delete must leave every Yard catalog row unchanged");
+  } finally {
+    try {
+      try {
+        await pool.query("DELETE FROM yard_items WHERE id = $1", [itemId]);
+      } finally {
+        await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+      }
+      assert.deepEqual((await pool.query(
+        "SELECT id FROM yard_items WHERE id = $1 OR workspace_id = $2",
+        [itemId, workspaceId],
+      )).rows, [], "cleanup must leave no fixture catalog rows");
+      assert.deepEqual((await pool.query(
+        "SELECT id FROM yard_workspaces WHERE id = $1", [workspaceId],
+      )).rows, [], "cleanup must leave no fixture Yard");
+      assert.deepEqual((await pool.query(
+        `SELECT workspace_id FROM yard_workspace_members
+         WHERE workspace_id = $1 OR user_id IN ($2, $3)`,
+        [workspaceId, ownerA, ownerB],
+      )).rows, [], "cleanup must leave no fixture memberships");
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  }
+});
+
 test("workspace data and protected images require current membership", { timeout: 60000 }, async (t) => {
   if (!process.env.DATABASE_URL) {
     t.skip("DATABASE_URL is required for workspace authorization coverage");
