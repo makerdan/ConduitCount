@@ -2386,6 +2386,16 @@ test("first-item no-match offers the existing custom-item form without saving fr
   assert.doesNotMatch(searchInput, /createItem\.mutate|countSuppliedItem|suppliedEntryToCatalogInput/);
 });
 
+test("custom item is saved explicitly and returns selected in the count session", () => {
+  assert.match(app, /const \[adding, setAdding\] = useState\(\(\) => Boolean\(returnSessionId\)\)/);
+  assert.match(app, /<Button onClick=\{save\}[^>]*data-testid="button-save-item"/);
+  assert.match(app, /create\.mutate\(\{ data: payload \}, \{ onSuccess: created => success\(created\.id\)/);
+  assert.match(app, /setLocation\(`\/sessions\/\$\{encodeURIComponent\(returnSessionId\)\}\$\{itemQuery\}`\)/);
+  assert.match(sessionPage, /const requestedSelectItemId = new URLSearchParams\(window\.location\.search\)\.get\('selectItem'\)/);
+  assert.match(sessionPage, /const requestedItem = itemsQuery\.data\.find\(item => item\.id === requestedSelectItemId\)/);
+  assert.match(sessionPage, /selectCatalogItem\(requestedItem\)/);
+});
+
 test("supplied chooser selections are explicit and batch addition continues after item failures", async () => {
   const first = { vendor: "Acme", sku: "R-10" };
   const second = { vendor: "North", sku: "EMT-20" };
@@ -3058,6 +3068,89 @@ test("sequential EMT edits preserve untouched ID Notes, reject invalid details, 
     assert.deepEqual(fixtureErrors, []);
     assert.deepEqual(errors, []);
     t.diagnostic(`First PATCH ${knownGood.id} preserved exact ID Notes through reload; ${target.id} rejected at fixture field validation (400 expandedDescription), then accepted and read back with notes cleared; ${neighbor.id} unchanged.`);
+  });
+});
+
+test("a stale shared-Yard catalog editor preserves a teammate's newer ID Notes when saving lift sizes", { timeout: 90_000 }, async () => {
+  await yardSyncFixture(async ({ first, context, origin, errors, newDevice }) => {
+    const itemId = "ee370000-0000-4000-8000-000000000001";
+    const originalNotes = "Original tag: verify the stamped size.";
+    const updatedNotes = "Updated tag: verify the stamped 3/4-inch size.\nCheck the red stripe.";
+    let stored = {
+      id: itemId, vendor: "CON", sku: "STALE-EMT34", description: '3/4" EMT conduit',
+      expandedDescription: null, unitLength: 10, liftSizes: [25], idNotes: originalNotes,
+      images: [], createdAt: "2026-11-19T12:00:00.000Z", updatedAt: "2026-11-19T12:00:00.000Z",
+    };
+    const reads = [];
+    const writes = [];
+    const handleCatalog = async route => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      const scope = request.headers()["x-workspace-id"];
+      if (pathname === "/api/yard/items" && request.method() === "GET") {
+        reads.push(scope);
+        return route.fulfill({ json: scope === yardA ? [{ ...stored }] : [] });
+      }
+      if (pathname === `/api/yard/items/${itemId}` && request.method() === "PATCH") {
+        const data = request.postDataJSON();
+        writes.push({ scope, data });
+        if (scope !== yardA) return route.fulfill({ status: 404, json: { error: "Catalog item not found" } });
+        stored = { ...stored, ...data };
+        return route.fulfill({ json: { ...stored } });
+      }
+      return route.fallback();
+    };
+    await context.route("**/api/yard/items**", handleCatalog);
+    const teammate = await newDevice({ userId: "catalog-notes-teammate" });
+    teammate.page.setDefaultTimeout(15_000);
+    teammate.page.setDefaultNavigationTimeout(45_000);
+    await teammate.device.route("**/api/yard/items**", handleCatalog);
+
+    await Promise.all([first.goto(`${origin}/catalog`), teammate.page.goto(`${origin}/catalog`)]);
+    const pageState = page => {
+      const form = page.getByRole("dialog", { name: "Edit catalog item", exact: true });
+      return {
+        form,
+        input: name => form.getByTestId(`input-item-${name}`),
+        search: page.getByTestId("input-search-catalog"),
+        open: () => page.getByTestId(`card-item-${itemId}`).getByTestId(`button-edit-item-${itemId}`).click(),
+      };
+    };
+    const current = pageState(first);
+    const stale = pageState(teammate.page);
+    await Promise.all([current.search.fill(stored.sku), stale.search.fill(stored.sku)]);
+    await Promise.all([current.open(), stale.open()]);
+    assert.equal(await current.input("id-notes").inputValue(), originalNotes);
+    assert.equal(await stale.input("id-notes").inputValue(), originalNotes);
+
+    await current.input("id-notes").fill(updatedNotes);
+    await current.form.getByTestId("button-save-item").click();
+    await current.form.waitFor({ state: "hidden" });
+    await first.getByText("Item details saved.", { exact: true }).waitFor();
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].scope, yardA);
+    assert.equal(writes[0].data.idNotes, updatedNotes);
+    assert.equal(stored.idNotes, updatedNotes);
+
+    await stale.input("lift-sizes").fill("25, 50");
+    await stale.form.getByTestId("button-save-item").click();
+    await stale.form.waitFor({ state: "hidden" });
+    await teammate.page.getByText("Item details saved.", { exact: true }).waitFor();
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1].scope, yardA);
+    assert.equal(Object.hasOwn(writes[1].data, "idNotes"), false, "the older editor omits notes it did not change");
+    assert.deepEqual(writes[1].data.liftSizes, [25, 50]);
+    assert.equal(stored.idNotes, updatedNotes, "the stale lift save does not replace newer notes");
+    assert.deepEqual(stored.liftSizes, [25, 50]);
+
+    const readsBeforeReload = reads.length;
+    await teammate.page.reload();
+    await stale.search.fill(stored.sku);
+    await stale.open();
+    assert.ok(reads.length > readsBeforeReload, "the older editor reloaded the catalog from the shared Yard");
+    assert.equal(await stale.input("id-notes").inputValue(), updatedNotes);
+    assert.equal(await stale.input("lift-sizes").inputValue(), "25, 50");
+    assert.deepEqual(errors, []);
   });
 });
 

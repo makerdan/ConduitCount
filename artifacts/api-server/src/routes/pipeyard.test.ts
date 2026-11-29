@@ -247,6 +247,34 @@ test("catalog PATCH reports safe field names and leaves the row unchanged on rej
     assert.deepEqual(final.get(targetRow.id), savedRow);
     assert.deepEqual(final.get(firstRow.id), firstSavedRow);
     assert.deepEqual(final.get(neighborRow.id), neighborRow);
+
+    const paddedNotes = "\n  Verify the stamped 3/4-inch size.\nCheck the red stripe against the stock label.  \n";
+    await pool.query("UPDATE yard_items SET id_notes = $2 WHERE id = $1", [neighborRow.id, paddedNotes]);
+    const descriptionOnlyFields = {
+      vendor: neighborRow.vendor,
+      sku: neighborRow.sku,
+      description: "Updated without sending identification notes",
+      expandedDescription: neighborRow.expandedDescription,
+      unitLength: neighborRow.unitLength,
+      bundleSize: neighborRow.bundleSize,
+      liftSizes: neighborRow.liftSizes,
+      images: neighborRow.images,
+    };
+    const descriptionOnly = await send(`/${neighborRow.id}`, "PATCH", descriptionOnlyFields);
+    assert.equal(descriptionOnly.status, 200);
+    const descriptionSaved = UpdateYardItemForAccountResponse.parse(descriptionOnly.body);
+    assert.equal(descriptionSaved.description, "Updated without sending identification notes");
+    assert.equal(descriptionSaved.idNotes, paddedNotes, "an omitted ID Notes field preserves exact stored whitespace and line breaks");
+    const afterOmission = (await readRows()).get(neighborRow.id);
+    assert.equal(afterOmission?.description, "Updated without sending identification notes");
+    assert.equal(afterOmission?.idNotes, paddedNotes, "a fresh catalog read preserves the exact multiline notes");
+
+    const clearedNotes = await send(`/${neighborRow.id}`, "PATCH", { ...descriptionOnlyFields, idNotes: null });
+    assert.equal(clearedNotes.status, 200);
+    assert.equal(UpdateYardItemForAccountResponse.parse(clearedNotes.body).idNotes, null);
+    const afterClear = (await readRows()).get(neighborRow.id);
+    assert.equal(afterClear?.description, "Updated without sending identification notes");
+    assert.equal(afterClear?.idNotes, null, "explicit null clears notes in a fresh catalog read");
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await pool.query("DELETE FROM yard_items WHERE user_id = $1", [userId]);
