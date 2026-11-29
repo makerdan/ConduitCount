@@ -69,14 +69,38 @@ function createFixture({ workspaceId, includeWorkspace = false } = {}) {
   const privateId = 'private';
   const layouts = new Map([[privateId, { revision: 0, layout: emptyLayout() }]]);
   if (workspaceId) layouts.set(workspaceId, { revision: 0, layout: emptyLayout() });
-  return { layouts, writes: [], workspaceId, includeWorkspace };
+  return {
+    layouts,
+    writes: [],
+    preferences: new Map(),
+    preferenceWrites: [],
+    preferenceAttempts: 0,
+    workspaceId,
+    includeWorkspace,
+    failNextPreferenceSave: false,
+    failNextPreferenceLoad: false,
+    nextPreferenceDelay: null,
+    nextPreferenceReadDelay: null,
+  };
 }
 
-function responseFor(request, fixture) {
+function responseFor(request, fixture = createFixture(), userId = 'layout-user') {
   const pathname = new URL(request.url()).pathname;
   const method = request.method();
+  const scope = request.headers()['x-workspace-id'] || 'private';
+  const preferenceKey = `${userId}:${scope}`;
+  if (!fixture.preferences.has(preferenceKey)) fixture.preferences.set(preferenceKey, new Set());
+  if (pathname === '/api/yard/catalog-group-preferences') {
+    const expandedGroupIds = fixture.preferences.get(preferenceKey);
+    if (method === 'GET') return { expandedGroupIds: [...expandedGroupIds] };
+    assert.equal(method, 'PUT', `Unexpected catalog group preference request: ${method}`);
+    const body = request.postDataJSON();
+    fixture.preferenceWrites.push({ userId, scope, body });
+    if (body.expanded) expandedGroupIds.add(body.groupId);
+    else expandedGroupIds.delete(body.groupId);
+    return body;
+  }
   if (pathname === '/api/yard/catalog-layout') {
-    const scope = request.headers()['x-workspace-id'] || 'private';
     const current = fixture.layouts.get(scope) ?? { revision: 0, layout: {
       groups: [], assignments: [], groupOrderMode: 'default', groupOrder: [], itemOrders: [],
     } };
@@ -126,6 +150,26 @@ async function waitForLayoutWrites(page, fixture, count) {
   assert.equal(fixture.writes.length, count, `Expected ${count} completed catalog layout writes`);
 }
 
+async function waitForPreferenceWrites(page, fixture, count) {
+  const deadline = Date.now() + 5000;
+  while (fixture.preferenceWrites.length < count && Date.now() < deadline) {
+    await page.waitForTimeout(20);
+  }
+  assert.equal(fixture.preferenceWrites.length, count, `Expected ${count} completed group preference writes`);
+}
+
+async function waitForPreferenceAttempts(page, fixture, count) {
+  const deadline = Date.now() + 5000;
+  while (fixture.preferenceAttempts < count && Date.now() < deadline) {
+    await page.waitForTimeout(20);
+  }
+  assert.equal(fixture.preferenceAttempts, count, `Expected ${count} group preference attempts`);
+}
+
+function groupButton(page, name) {
+  return page.getByRole('button', { name, exact: true });
+}
+
 async function waitForEnabled(page, testId) {
   await page.waitForFunction(id => {
     const element = document.querySelector(`[data-testid="${id}"]`);
@@ -146,6 +190,11 @@ async function assertGroups(page, expected) {
     await section.waitFor({ state: 'visible' });
     const heading = section.getByRole('heading', { name, level: 2, exact: true });
     assert.equal(await heading.isVisible(), true, `${name} heading is rendered`);
+    const disclosure = groupButton(page, name);
+    if (await disclosure.getAttribute('aria-expanded') !== 'true') {
+      await disclosure.click();
+    }
+    assert.equal(await disclosure.getAttribute('aria-expanded'), 'true', `${name} group is open for card assertions`);
     const cards = section.locator('[data-testid^="card-item-"]');
     assert.deepEqual(await cards.evaluateAll(elements =>
       elements.map(element => element.getAttribute('data-testid').slice('card-item-'.length))), skus,
@@ -368,12 +417,45 @@ test('signed-in catalog renders and filters product groups without writes or ove
         const pageErrors = [];
         const fixtureErrors = [];
         const requests = [];
+        let sameAccountContext;
         page.on('pageerror', error => pageErrors.push(error.message));
         await context.addInitScript(() => localStorage.setItem('layout.signedIn', 'yes'));
         await context.route('**/api/**', async route => {
           const request = route.request();
-          requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+          const pathname = new URL(request.url()).pathname;
+          const method = request.method();
+          requests.push(`${method} ${pathname}`);
           try {
+            if (pathname === '/api/yard/catalog-group-preferences' && method === 'GET' &&
+                fixture.nextPreferenceReadDelay) {
+              const delay = fixture.nextPreferenceReadDelay;
+              fixture.nextPreferenceReadDelay = null;
+              const snapshot = responseFor(request, fixture);
+              delay.started();
+              await delay.response;
+              await route.fulfill({ json: snapshot });
+              return;
+            }
+            if (pathname === '/api/yard/catalog-group-preferences' && method === 'GET' &&
+                fixture.failNextPreferenceLoad) {
+              fixture.failNextPreferenceLoad = false;
+              await route.fulfill({ status: 503, json: { error: 'Preference service unavailable' } });
+              return;
+            }
+            if (pathname === '/api/yard/catalog-group-preferences' && method === 'PUT') {
+              fixture.preferenceAttempts += 1;
+              if (fixture.nextPreferenceDelay) {
+                const delay = fixture.nextPreferenceDelay;
+                fixture.nextPreferenceDelay = null;
+                delay.started();
+                await delay.response;
+              }
+              if (fixture.failNextPreferenceSave) {
+                fixture.failNextPreferenceSave = false;
+                await route.fulfill({ status: 503, json: { error: 'Preference service unavailable' } });
+                return;
+              }
+            }
             await route.fulfill({ json: responseFor(request, fixture) });
           } catch (error) {
             fixtureErrors.push(error.message);
@@ -381,8 +463,25 @@ test('signed-in catalog renders and filters product groups without writes or ove
           }
         });
         try {
+          if (width === 1280) fixture.failNextPreferenceLoad = true;
           await page.goto(`${origin}/catalog`);
-          await page.getByTestId('card-item-MISC').waitFor();
+          await groupButton(page, 'EMT').waitFor();
+          if (width === 1280) {
+            await page.getByTestId('text-catalog-group-preferences-error').waitFor();
+            assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'false',
+              'a failed initial read still leaves the catalog available and closed');
+            await groupButton(page, 'Strut').click();
+            await waitForPreferenceWrites(page, fixture, 1);
+            await page.getByTestId('status-group-preference-strut').waitFor({ state: 'detached' });
+            assert.equal(await page.getByTestId('card-item-CHANNEL').isVisible(), true,
+              'items remain accessible while the saved view cannot be loaded');
+            assert.equal(await page.getByTestId('text-catalog-group-preferences-error').isVisible(), true,
+              'saving one group does not dismiss the retry path for the unread preferences');
+            await page.getByTestId('button-retry-catalog-group-preferences').click();
+            await page.getByTestId('text-catalog-group-preferences-error').waitFor({ state: 'detached' });
+            await groupButton(page, 'Strut').click();
+            await waitForPreferenceWrites(page, fixture, 2);
+          }
           assert.equal(new URL(page.url()).pathname, '/catalog');
           assert.equal(await page.getByRole('heading', { name: 'Item Catalog', exact: true }).isVisible(), true);
           if (width === 1280) {
@@ -393,19 +492,158 @@ test('signed-in catalog renders and filters product groups without writes or ove
             assert.equal(await sidebar.getByRole('link', { name: 'Item Catalog', exact: true }).getAttribute('href'), '/catalog');
             assert.equal(await sidebar.getByRole('button', { name: 'Sign Out', exact: true }).isVisible(), true);
           }
+          for (const [name] of expectedGroups) {
+            assert.equal(await groupButton(page, name).getAttribute('aria-expanded'), 'false',
+              `${name} starts collapsed without a saved preference`);
+          }
+          assert.equal(await page.getByTestId('card-item-EMT12').isVisible(), false,
+            'closed group cards are hidden, not merely marked collapsed');
+          assert.equal(await page.getByTestId('card-item-MISC').isVisible(), false,
+            'Other items cards start hidden too');
+          const initialWrites = fixture.preferenceWrites.length;
+          await groupButton(page, 'EMT').focus();
+          await page.keyboard.press('Enter');
+          await waitForPreferenceWrites(page, fixture, initialWrites + 1);
+          assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'true',
+            'keyboard opens the first group');
+          assert.equal(await groupButton(page, 'Other items').getAttribute('aria-expanded'), 'false',
+            'opening one group leaves the others closed');
+          const otherGroup = groupButton(page, 'Other items');
+          if (width < 768) await otherGroup.tap();
+          else {
+            await otherGroup.focus();
+            await page.keyboard.press('Space');
+          }
+          await waitForPreferenceWrites(page, fixture, initialWrites + 2);
+          assert.equal(await otherGroup.getAttribute('aria-expanded'), 'true',
+            'a second group stays open independently');
+          assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'true',
+            'opening the second group does not close the first keyboard-opened group');
+          await page.reload();
+          await groupButton(page, 'EMT').waitFor();
+          assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'true',
+            'saved expansion returns after reload');
+          assert.equal(await groupButton(page, 'Other items').getAttribute('aria-expanded'), 'true',
+            'multiple saved groups return after reload');
+          if (width === 1280) {
+            sameAccountContext = await browser.newContext({
+              viewport: { width, height: 800 }, serviceWorkers: 'block',
+            });
+            const otherBrowserPage = await sameAccountContext.newPage();
+            otherBrowserPage.setDefaultTimeout(15_000);
+            await sameAccountContext.addInitScript(() => localStorage.setItem('layout.signedIn', 'yes'));
+            await otherBrowserPage.route('**/api/**', async route => {
+              try {
+                await route.fulfill({ json: responseFor(route.request(), fixture, 'layout-user') });
+              } catch (error) {
+                fixtureErrors.push(error.message);
+                await route.fulfill({ status: 500, json: { error: error.message } });
+              }
+            });
+            await otherBrowserPage.goto(`${origin}/catalog`);
+            await groupButton(otherBrowserPage, 'EMT').waitFor();
+            assert.equal(await groupButton(otherBrowserPage, 'EMT').getAttribute('aria-expanded'), 'true',
+              'the same account restores saved choices in another browser');
+            assert.equal(await groupButton(otherBrowserPage, 'Other items').getAttribute('aria-expanded'), 'true');
+            await sameAccountContext.close();
+            sameAccountContext = undefined;
+
+            const preferences = fixture.preferences.get('layout-user:private');
+            const writesBeforeFailure = fixture.preferenceWrites.length;
+            const attemptsBeforeFailure = fixture.preferenceAttempts;
+            fixture.failNextPreferenceSave = true;
+            await groupButton(page, 'Other items').click();
+            await waitForPreferenceAttempts(page, fixture, attemptsBeforeFailure + 1);
+            await page.getByTestId('error-group-preference-other-items').waitFor();
+            assert.equal(await groupButton(page, 'Other items').getAttribute('aria-expanded'), 'false',
+              'the requested view remains visible as an unsaved draft');
+            assert.ok(preferences.has('auto:Other items'),
+              'a rejected save does not change the persisted choice');
+            assert.match(await page.getByTestId('error-group-preference-other-items').textContent(), /not saved/i);
+            await page.getByTestId('button-retry-group-preference-other-items').click();
+            await waitForPreferenceAttempts(page, fixture, attemptsBeforeFailure + 2);
+            await waitForPreferenceWrites(page, fixture, writesBeforeFailure + 1);
+            assert.equal(preferences.has('auto:Other items'), false, 'retry saves the latest choice');
+            assert.equal(await page.getByTestId('error-group-preference-other-items').count(), 0,
+              'successful retry clears the save error');
+            await groupButton(page, 'Other items').click();
+            await waitForPreferenceWrites(page, fixture, writesBeforeFailure + 2);
+
+            let startDelayed;
+            let releaseDelayed;
+            const started = new Promise(resolve => { startDelayed = resolve; });
+            const response = new Promise(resolve => { releaseDelayed = resolve; });
+            fixture.nextPreferenceDelay = { started: startDelayed, response };
+            const writesBeforeRapidToggles = fixture.preferenceWrites.length;
+            await groupButton(page, 'EMT').click();
+            await started;
+            await groupButton(page, 'EMT').click();
+            releaseDelayed();
+            await waitForPreferenceWrites(page, fixture, writesBeforeRapidToggles + 2);
+            assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'true',
+              'a delayed earlier save cannot replace the latest rapid toggle');
+            assert.ok(preferences.has('auto:EMT'), 'the latest rapid toggle is persisted last');
+
+            let readStarted;
+            let releaseRead;
+            const reading = new Promise(resolve => { readStarted = resolve; });
+            const readResponse = new Promise(resolve => { releaseRead = resolve; });
+            fixture.nextPreferenceReadDelay = { started: readStarted, response: readResponse };
+            await page.reload();
+            await reading;
+            await groupButton(page, 'EMT').waitFor();
+            const beforeLateRead = fixture.preferenceWrites.length;
+            await groupButton(page, 'EMT').click();
+            await waitForPreferenceWrites(page, fixture, beforeLateRead + 1);
+            await groupButton(page, 'EMT').click();
+            await waitForPreferenceWrites(page, fixture, beforeLateRead + 2);
+            releaseRead();
+            await page.waitForResponse(response => response.url().endsWith('/api/yard/catalog-group-preferences') &&
+              response.request().method() === 'GET');
+            assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'false',
+              'a stale delayed read cannot undo a newer saved choice');
+            assert.equal(await page.getByTestId('card-item-EMT12').isVisible(), false,
+              'the latest selected visibility wins over the old server snapshot');
+          }
           await assertGroups(page, expectedGroups);
           await noHorizontalOverflow(page, 'Full catalog');
           await assertDescriptionFirst(page);
           const search = page.getByRole('searchbox');
+          const writesBeforeSearch = fixture.preferenceWrites.length;
+          for (const name of ['EMT', 'Strut', 'Other items']) {
+            await groupButton(page, name).click();
+          }
+          await waitForPreferenceWrites(page, fixture, writesBeforeSearch + 3);
+          const writesAfterClosing = fixture.preferenceWrites.length;
+          assert.deepEqual(
+            fixture.preferenceWrites.slice(-3).map(({ body }) => [body.groupId, body.expanded]),
+            [['auto:EMT', false], ['auto:Strut', false], ['auto:Other items', false]],
+            'closing groups saves each individual choice',
+          );
           // These words occur only in expanded descriptions, across two families.
           await search.fill('  SELECTED FINISH  ');
           await page.getByTestId('card-item-EMT4').waitFor({ state: 'detached' });
+          assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'true',
+            'search temporarily opens a saved-closed group containing matches');
+          assert.equal(await groupButton(page, 'Strut').getAttribute('aria-expanded'), 'true',
+            'search opens every matching group');
+          assert.equal(fixture.preferenceWrites.length, writesAfterClosing,
+            'search-only expansion does not write preferences');
           await assertGroups(page, [
             ['EMT', ['EMT12', 'EMT1', 'EMT1BLUE', 'EMT2']], ['Strut', ['CHANNEL']],
           ]);
+          await groupButton(page, 'EMT').click();
+          assert.equal(await groupButton(page, 'EMT').getAttribute('aria-expanded'), 'false',
+            'a search result group can be temporarily collapsed');
+          assert.equal(fixture.preferenceWrites.length, writesAfterClosing,
+            'search-only collapse does not write preferences');
           await noHorizontalOverflow(page, 'Filtered catalog');
           await search.fill('unclassified');
           await page.getByTestId('card-item-MISC').waitFor();
+          assert.equal(await groupButton(page, 'Other items').getAttribute('aria-expanded'), 'true',
+            'search opens a matching group that was saved closed');
+          assert.equal(fixture.preferenceWrites.length, writesAfterClosing,
+            'changing the search query does not write preferences');
           await assertGroups(page, [['Other items', ['MISC']]]);
           await noHorizontalOverflow(page, 'Filtered fallback');
           await search.fill('no-such-catalog-item-zzz');
@@ -414,21 +652,27 @@ test('signed-in catalog renders and filters product groups without writes or ove
           assert.equal(await page.locator('[data-testid^="card-item-"]').count(), 0);
           await noHorizontalOverflow(page, 'No results');
           await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-          await page.getByTestId('card-item-EMT4').waitFor();
           assert.equal(await search.inputValue(), '');
+          for (const name of ['EMT', 'Strut', 'Other items']) {
+            assert.equal(await groupButton(page, name).getAttribute('aria-expanded'), 'false',
+              `clearing search restores ${name}'s saved closed state`);
+          }
           await assertGroups(page, expectedGroups);
           assert.equal(await page.getByText('No catalog items match that search.', { exact: true }).count(), 0);
           await noHorizontalOverflow(page, 'Cleared search');
           await assertCatalogFormOrder(page, width);
         } finally {
+          await sameAccountContext?.close();
           await context.close();
           assert.deepEqual(pageErrors, [], 'No uncaught browser page errors');
-          assert.deepEqual(fixtureErrors, [], 'No API writes or unexpected fixture requests');
-          assert.ok(requests.every(request => request.startsWith('GET ')),
-            'Catalog form checks issued only GET requests to the isolated fixture');
-          assert.equal(fixture.writes.length, 0, 'read-only browse and search does not save a layout');
+          assert.deepEqual(fixtureErrors, [], 'No unexpected fixture requests');
+          assert.ok(requests.every(request =>
+            request.startsWith('GET ') || request === 'PUT /api/yard/catalog-group-preferences'),
+          'Group choices use only their own preference endpoint');
+          assert.equal(fixture.writes.length, 0, 'group choices do not modify shared catalog layout');
           assert.ok(requests.includes('GET /api/yard/items'), 'Rendered catalog used the read-only API fixture');
           assert.ok(requests.includes('GET /api/yard/catalog-layout'), 'Rendered catalog loaded the Yard layout');
+          assert.ok(requests.includes('GET /api/yard/catalog-group-preferences'), 'Rendered catalog loaded saved group choices');
         }
       });
     }
@@ -446,6 +690,7 @@ test('signed-in catalog renders and filters product groups without writes or ove
       const fixtureErrors = [];
       const requests = [];
       let nextDelay = null;
+      let otherAccountContext;
       page.on('pageerror', error => pageErrors.push(error.message));
       await context.addInitScript(id => {
         localStorage.setItem('layout.signedIn', 'yes');
@@ -456,15 +701,20 @@ test('signed-in catalog renders and filters product groups without writes or ove
         const request = route.request();
         requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
         try {
-          const delay = request.url().includes('/api/yard/catalog-layout') && request.method() === 'PUT'
-            ? nextDelay
+          const path = new URL(request.url()).pathname;
+          const delay = request.method() === 'PUT' && (
+            (path === '/api/yard/catalog-layout' && nextDelay) ||
+            (path === '/api/yard/catalog-group-preferences' && fixture.nextPreferenceDelay)
+          )
+            ? (path === '/api/yard/catalog-layout' ? nextDelay : fixture.nextPreferenceDelay)
             : null;
           if (delay) {
-            nextDelay = null;
+            if (path === '/api/yard/catalog-layout') nextDelay = null;
+            else fixture.nextPreferenceDelay = null;
             delay.started();
             await delay.response;
           }
-          await route.fulfill({ json: responseFor(request, fixture) });
+          await route.fulfill({ json: responseFor(request, fixture, 'layout-user') });
         } catch (error) {
           fixtureErrors.push(error.message);
           await route.fulfill({ status: 500, json: { error: error.message } });
@@ -472,6 +722,37 @@ test('signed-in catalog renders and filters product groups without writes or ove
       });
       try {
         await page.goto(`${origin}/catalog`);
+        await groupButton(page, 'EMT').waitFor();
+        await groupButton(page, 'EMT').click();
+        await waitForPreferenceWrites(page, fixture, 1);
+        otherAccountContext = await browser.newContext({
+          viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true,
+          serviceWorkers: 'block',
+        });
+        const otherAccountPage = await otherAccountContext.newPage();
+        otherAccountPage.setDefaultTimeout(15_000);
+        otherAccountPage.on('pageerror', error => pageErrors.push(error.message));
+        await otherAccountContext.addInitScript(id => {
+          localStorage.setItem('layout.signedIn', 'yes');
+          localStorage.setItem('layout.userId', 'other-member');
+          localStorage.setItem('pipeyard.activeWorkspaceId', id);
+        }, workspaceId);
+        await otherAccountPage.route('**/api/**', async route => {
+          const request = route.request();
+          try {
+            await route.fulfill({ json: responseFor(request, fixture, 'other-member') });
+          } catch (error) {
+            fixtureErrors.push(error.message);
+            await route.fulfill({ status: 500, json: { error: error.message } });
+          }
+        });
+        await otherAccountPage.goto(`${origin}/catalog`);
+        await groupButton(otherAccountPage, 'EMT').waitFor();
+        assert.equal(await groupButton(otherAccountPage, 'EMT').getAttribute('aria-expanded'), 'false',
+          'another account in the same shared Yard has independent group choices');
+        await otherAccountContext.close();
+        otherAccountContext = undefined;
+
         await page.getByTestId('card-item-EMT34RED').waitFor();
         await waitForEnabled(page, 'catalog-group-order-mode');
         await page.getByTestId('button-edit-item-EMT34RED').click();
@@ -490,6 +771,7 @@ test('signed-in catalog renders and filters product groups without writes or ove
         assert.equal(requests.some(request => request === 'PUT /api/yard/items'), false, 'group save does not save item details');
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
+        await groupButton(page, 'Special').click();
         await page.getByTestId('button-edit-item-EMT34RED').click();
         await waitForEnabled(page, 'select-item-group');
         await page.getByTestId('select-item-group').selectOption('auto:Other items');
@@ -501,6 +783,7 @@ test('signed-in catalog renders and filters product groups without writes or ove
         ], 'an item can move to an existing built-in group');
         await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
+        await groupButton(page, 'Other items').click();
         await page.getByTestId('button-edit-item-EMT34RED').click();
         await waitForEnabled(page, 'select-item-group');
         await page.getByTestId('select-item-group').selectOption('automatic');
@@ -567,24 +850,42 @@ test('signed-in catalog renders and filters product groups without writes or ove
         const started = new Promise(resolve => { startDelayed = resolve; });
         const response = new Promise(resolve => { releaseDelayed = resolve; });
         nextDelay = { started: startDelayed, response };
+        let startPreferenceDelayed;
+        let releasePreferenceDelayed;
+        const preferenceStarted = new Promise(resolve => { startPreferenceDelayed = resolve; });
+        const preferenceResponse = new Promise(resolve => { releasePreferenceDelayed = resolve; });
+        fixture.nextPreferenceDelay = { started: startPreferenceDelayed, response: preferenceResponse };
+        const preferenceWritesBeforeSwitch = fixture.preferenceWrites.length;
+        await groupButton(page, 'Other items').click();
+        await preferenceStarted;
         await waitForEnabled(page, 'catalog-group-order-mode');
         await page.getByTestId('catalog-group-order-mode').selectOption('alphabetical');
         await started;
         await page.getByTestId('button-yard-menu').click();
         await page.getByTestId('yard-choice-personal').click();
         await page.getByRole('heading', { name: 'Yard selection changed' }).waitFor();
+        releasePreferenceDelayed();
         releaseDelayed();
+        await waitForPreferenceWrites(page, fixture, preferenceWritesBeforeSwitch + 1);
         await waitForLayoutWrites(page, fixture, 10);
         await page.waitForTimeout(100);
         page.once('dialog', dialog => dialog.accept());
         await page.getByTestId('button-discard-yard').click();
-        await page.getByTestId('card-item-MISC').waitFor();
+        await groupButton(page, 'Other items').waitFor();
+        assert.equal(await groupButton(page, 'Other items').getAttribute('aria-expanded'), 'false',
+          'the personal Yard starts closed rather than inheriting the shared Yard view');
         await page.getByRole('button', { name: 'Yard: Company Yard' }).waitFor();
         assert.equal(fixture.layouts.get('private').revision, 0, 'delayed shared-Yard response is not applied to the personal Yard');
         assert.equal(fixture.writes.at(-1).scope, workspaceId, 'the delayed save remains scoped to its original Yard');
+        assert.equal(fixture.preferenceWrites.at(-1).scope, workspaceId,
+          'a delayed preference save stays in the Yard where the user made the choice');
+        assert.equal(fixture.preferences.get(`layout-user:${workspaceId}`).has('auto:Other items'), false);
+        assert.equal(fixture.preferences.get('layout-user:private').has('auto:Other items'), false,
+          'the delayed shared choice does not appear in the personal Yard');
         assert.equal(await page.getByRole('heading', { name: 'Special', exact: true }).count(), 0);
         await noHorizontalOverflow(page, 'Narrow custom layout');
       } finally {
+        await otherAccountContext?.close();
         await context.close();
         assert.deepEqual(pageErrors, [], 'No uncaught browser page errors');
         assert.deepEqual(fixtureErrors, [], 'No unexpected catalog fixture requests');
@@ -694,6 +995,7 @@ test('catalog deletion keeps failures in the dialog and removes only the confirm
     });
 
     await page.goto(`${origin}/catalog`);
+    await groupButton(page, 'Other items').click();
     await page.getByTestId('card-item-DELETE_A').waitFor();
     const confirm = page.getByRole('dialog', { name: 'Remove this catalog item?' });
     const openDeleteA = () => page.getByRole('button', { name: 'Delete Fixture supplier DELETE_A' }).click();

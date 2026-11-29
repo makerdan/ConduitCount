@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import { createServer as createViteServer } from "vite";
 import { yardSyncFixture, yardA, yardB, itemId as syncItem, sessionId as syncSession } from './fixtures/yard-sync.mjs';
 import { installBarcodeCamera } from './fixtures/barcode-camera.mjs';
+import { expandedCatalogView } from './fixtures/catalog-view.mjs';
 import { hasUnsavedCountEntryDraft } from "../src/lib/count-entry.ts";
 import { readGalleryLocation } from "../src/lib/photo-pin-location.ts";
 import {
@@ -1703,6 +1704,8 @@ test("explicit custom-item save returns to the count with the created item selec
           await route.fulfill({ json: { name: "Company Yard" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-settings") {
           await route.fulfill({ json: { defaultCountMethod: "primary_only" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/catalog-group-preferences") {
+          await route.fulfill({ json: expandedCatalogView });
         } else if (request.method() === "GET" && pathname === "/api/yard/catalog-layout") {
           await route.fulfill({ json: { revision: 0, layout: { groups: [], assignments: [], groupOrderMode: "default", groupOrder: [], itemOrders: [] } } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
@@ -1976,6 +1979,8 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
           await route.fulfill({ json: { name: "Company Yard" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-settings") {
           await route.fulfill({ json: { defaultCountMethod: "primary_only" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/catalog-group-preferences") {
+          await route.fulfill({ json: expandedCatalogView });
         } else if (request.method() === "GET" && pathname === "/api/yard/catalog-layout") {
           await route.fulfill({ json: { revision: 0, layout: { groups: [], assignments: [], groupOrderMode: "default", groupOrder: [], itemOrders: [] } } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
@@ -2763,6 +2768,8 @@ test("catalog update failure keeps edited fields available for an explicit retry
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
           await route.fulfill({ json: { name: "Company Yard" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/catalog-group-preferences") {
+          await route.fulfill({ json: expandedCatalogView });
         } else if (request.method() === "GET" && pathname === "/api/yard/catalog-layout") {
           await route.fulfill({ json: { revision: 0, layout: { groups: [], assignments: [], groupOrderMode: "default", groupOrder: [], itemOrders: [] } } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {

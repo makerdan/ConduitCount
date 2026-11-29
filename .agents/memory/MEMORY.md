@@ -28,3 +28,5 @@
 - [Photo capture handoff](photo-capture-handoff.md) — upload success alone does not make a photo set ready for a teammate.
 - [Photo cleanup claims](photo-cleanup-claims.md) — revoke attachability durably before deleting bytes; attachment writers must share the claim's lock.
 - [Catalog uniqueness follows Yards](catalog-yard-uniqueness.md) — a private-to-shared copy must reuse vendor/SKU without colliding with its source.
+- [Forced disclosure mounting](forced-disclosure-mounting.md) — Radix forceMount keeps content present even when the trigger reports closed; verify actual visibility.
+- [Validation interruption](validation-interruption.md) — stopping a tracked background shell can bypass the gate supervisor's finalizer and strand a same-boot lock.

@@ -598,6 +598,51 @@ export const SaveCatalogLayoutResponse = zod.object({
 
 
 /**
+ * @summary Read the signed-in user's catalog group expansion choices
+ */
+export const GetCatalogGroupPreferencesHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const getCatalogGroupPreferencesResponseExpandedGroupIdsItemMax = 100;
+
+export const getCatalogGroupPreferencesResponseExpandedGroupIdsMax = 110;
+
+
+
+export const GetCatalogGroupPreferencesResponse = zod.object({
+  "expandedGroupIds": zod.array(zod.string().min(1).max(getCatalogGroupPreferencesResponseExpandedGroupIdsItemMax)).max(getCatalogGroupPreferencesResponseExpandedGroupIdsMax)
+})
+
+
+/**
+ * Writes only the authenticated user's preference for one stable group ID in the selected Yard.
+ * @summary Save one catalog group expansion choice for the signed-in user
+ */
+export const SaveCatalogGroupPreferenceHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const saveCatalogGroupPreferenceBodyGroupIdMax = 100;
+
+
+
+export const SaveCatalogGroupPreferenceBody = zod.object({
+  "groupId": zod.string().min(1).max(saveCatalogGroupPreferenceBodyGroupIdMax),
+  "expanded": zod.boolean()
+})
+
+export const saveCatalogGroupPreferenceResponseGroupIdMax = 100;
+
+
+
+export const SaveCatalogGroupPreferenceResponse = zod.object({
+  "groupId": zod.string().min(1).max(saveCatalogGroupPreferenceResponseGroupIdMax),
+  "expanded": zod.boolean()
+})
+
+
+/**
  * @summary Search Clerk accounts for Pipeyard administration
  */
 export const searchPipeyardUsersQueryQueryMin = 2;

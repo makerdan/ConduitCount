@@ -363,6 +363,40 @@ paths:
         "401": { description: Authentication required }
         "404": { description: "Yard, item, or current membership not found" }
         "409": { description: Layout changed since it was read }
+  /yard/catalog-group-preferences:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: getCatalogGroupPreferences
+      tags: [pipeyard]
+      summary: Read the signed-in user's catalog group expansion choices
+      responses:
+        "200":
+          description: Expanded group IDs saved for the selected Yard
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogGroupPreferences" }
+        "401": { description: Authentication required }
+        "404": { description: Yard not found or current membership required }
+    put:
+      operationId: saveCatalogGroupPreference
+      tags: [pipeyard]
+      summary: Save one catalog group expansion choice for the signed-in user
+      description: Writes only the authenticated user's preference for one stable group ID in the selected Yard.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalogGroupPreferenceInput" }
+      responses:
+        "200":
+          description: Saved group choice
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogGroupPreference" }
+        "400": { description: Invalid choice or group outside the selected Yard's catalog layout }
+        "401": { description: Authentication required }
+        "404": { description: Yard not found or current membership required }
   /yard/admin/users:
     get:
       operationId: searchPipeyardUsers
@@ -1478,6 +1512,29 @@ components:
       properties:
         revision: { type: integer, minimum: 0 }
         layout: { $ref: "#/components/schemas/CatalogLayout" }
+    CatalogGroupPreferences:
+      type: object
+      additionalProperties: false
+      required: [expandedGroupIds]
+      properties:
+        expandedGroupIds:
+          type: array
+          maxItems: 110
+          items: { type: string, minLength: 1, maxLength: 100 }
+    CatalogGroupPreference:
+      type: object
+      additionalProperties: false
+      required: [groupId, expanded]
+      properties:
+        groupId: { type: string, minLength: 1, maxLength: 100 }
+        expanded: { type: boolean }
+    CatalogGroupPreferenceInput:
+      type: object
+      additionalProperties: false
+      required: [groupId, expanded]
+      properties:
+        groupId: { type: string, minLength: 1, maxLength: 100 }
+        expanded: { type: boolean }
     ImportSuppliedCatalogResult:
       type: object
       required: [total, created, existing]

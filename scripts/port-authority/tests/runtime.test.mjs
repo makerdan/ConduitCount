@@ -21,6 +21,7 @@ const reviewedScripts = {
     build: ["pnpm run typecheck && pnpm -r --if-present run build", "workspace:build"],
     "validate:count-entry": ["pnpm run failure-gate:maintenance-check && node scripts/failure-gate/count-entry-workload.mjs", "workspace:build"],
     "failure-gate:maintenance-check": ["node --test scripts/failure-gate/*.test.mjs", null],
+    "failure-gate:recover": ["node scripts/failure-gate/run-tier.mjs recover", null],
     "test:db-schema-push": ["node --test lib/db/scripts/schema-push.test.mjs", null],
     "typecheck:libs": ["tsc --build", "workspace:libs"],
     typecheck: ['pnpm run typecheck:libs && pnpm -r --filter "./artifacts/**" --filter "./scripts" --if-present run typecheck', "workspace:typecheck"],
@@ -138,6 +139,7 @@ test("private manifests with unknown build/typecheck/codegen aliases fail the sa
 test("mutating an audited command, including a read-only alias becoming a writer, fails inventory review", () => {
   for (const [file, alias, command] of [
     ["package.json", "build", "pnpm -r run build"],
+    ["package.json", "failure-gate:recover", "node scripts/failure-gate/run-tier.mjs recover --unsafe"],
     ["artifacts/api-server/package.json", "typecheck", "tsc --build"],
     ["lib/api-spec/package.json", "codegen", "orval --config other.config.ts"],
     ["scripts/package.json", "health:api", "pnpm run typecheck"],

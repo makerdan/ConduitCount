@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { expandedCatalogView } from './fixtures/catalog-view.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const clerkFixture = fileURLToPath(new URL('./fixtures/mobile-clerk.tsx', import.meta.url));
@@ -74,6 +75,7 @@ function analyticsData(days) {
 // Strict fixtures at the HTTP boundary: unexpected requests fail the suite.
 function responseFor(url) {
   const path = new URL(url).pathname;
+  if (path === '/api/yard/catalog-group-preferences') return expandedCatalogView;
   if (path === '/api/yard/maps') return { sources: [] };
   if (path === '/api/yard/me') return { role: currentAccessRole, userId: 'layout-admin' };
   if (path === '/api/yard/personal-name') return { name: 'Company Yard' };

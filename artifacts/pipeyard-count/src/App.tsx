@@ -35,9 +35,11 @@ import {
   useSavePersonalYardName, useRenameYardWorkspace,
   useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings,
   getGetCatalogLayoutQueryKey, getCatalogLayout, saveCatalogLayout, useGetCatalogLayout, useSaveCatalogLayout,
+  getGetCatalogGroupPreferencesQueryKey, getCatalogGroupPreferences,
+  useGetCatalogGroupPreferences, useSaveCatalogGroupPreference,
   beginProcess, createYardItem, updateYardItemForAccount, type ProcessTrace, type CatalogLayout, type CatalogLayoutSortMode,
 } from '@workspace/api-client-react';
-import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
+import type { CatalogGroupPreferences, CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -1110,6 +1112,102 @@ function CatalogPage() {
     refetchOnReconnect: true,
   } });
   const layoutSave = useSaveCatalogLayout({ request: { headers } });
+  const groupPreferencesKey = [
+    ...getGetCatalogGroupPreferencesQueryKey(), 'editor', user?.id, yard,
+  ] as const;
+  const groupPreferencesQuery = useGetCatalogGroupPreferences({ request: { headers }, query: {
+    queryKey: groupPreferencesKey,
+    queryFn: ({ signal }) => getCatalogGroupPreferences({
+      headers, signal, cache: 'no-store',
+    }),
+    enabled: !!user?.id,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    retry: false,
+  } });
+  const preferenceAbort = useMemo(() => new AbortController(), []);
+  const groupPreferenceSave = useSaveCatalogGroupPreference({
+    request: { headers, signal: preferenceAbort.signal },
+  });
+  const groupPreferenceQueues = useRef(new Map<string, Promise<void>>()).current;
+  const groupPreferenceDesired = useRef(new Map<string, boolean>()).current;
+  const [groupPreferenceChoices, setGroupPreferenceChoices] = useState<Record<string, boolean>>({});
+  const [groupPreferenceStatus, setGroupPreferenceStatus] = useState<
+    Record<string, { state: 'saving' | 'error'; expanded: boolean } | undefined>
+  >({});
+  const preferenceScopeActive = useRef(true);
+  useEffect(() => () => {
+    preferenceScopeActive.current = false;
+    preferenceAbort.abort();
+  }, [preferenceAbort]);
+  const expandedGroupIds = useMemo(() => {
+    const ids = new Set(groupPreferencesQuery.data?.expandedGroupIds ?? []);
+    for (const [groupId, expanded] of Object.entries(groupPreferenceChoices)) {
+      if (expanded) ids.add(groupId);
+      else ids.delete(groupId);
+    }
+    return ids;
+  }, [groupPreferencesQuery.data, groupPreferenceChoices]);
+  const saveGroupPreference = (groupId: string, expanded: boolean) => {
+    if (!user?.id || !preferenceScopeActive.current || getSelectedYard() !== yard) return;
+    groupPreferenceDesired.set(groupId, expanded);
+    setGroupPreferenceChoices((current) => ({ ...current, [groupId]: expanded }));
+    setGroupPreferenceStatus((current) => ({
+      ...current, [groupId]: { state: 'saving', expanded },
+    }));
+    const previous = groupPreferenceQueues.get(groupId) ?? Promise.resolve();
+    const operation = previous.catch(() => {}).then(async () => {
+      if (!preferenceScopeActive.current || getSelectedYard() !== yard) return;
+      const requested = groupPreferenceDesired.get(groupId);
+      if (requested === undefined) return;
+      setGroupPreferenceStatus((current) => ({
+        ...current, [groupId]: { state: 'saving', expanded: requested },
+      }));
+      try {
+        await groupPreferenceSave.mutateAsync({
+          data: { groupId, expanded: requested },
+        });
+        if (!preferenceScopeActive.current || getSelectedYard() !== yard) return;
+        // A per-group acknowledgement is not a successful read of the entire
+        // view. Keep a failed/pending load retryable until it actually succeeds.
+        if (client.getQueryState(groupPreferencesKey)?.status === 'success') {
+          client.setQueryData<CatalogGroupPreferences>(groupPreferencesKey, (current) => {
+            const ids = new Set(current?.expandedGroupIds ?? []);
+            if (requested) ids.add(groupId);
+            else ids.delete(groupId);
+            return { expandedGroupIds: [...ids] };
+          });
+        }
+        if (groupPreferenceDesired.get(groupId) === requested) {
+          groupPreferenceDesired.delete(groupId);
+          // Keep this visit's latest choice above any read that started before
+          // its write completed. Other groups still hydrate from the server.
+          setGroupPreferenceStatus((current) => {
+            const next = { ...current };
+            delete next[groupId];
+            return next;
+          });
+        }
+      } catch {
+        if (!preferenceScopeActive.current || getSelectedYard() !== yard) return;
+        if (groupPreferenceDesired.get(groupId) === requested) {
+          setGroupPreferenceStatus((current) => ({
+            ...current, [groupId]: { state: 'error', expanded: requested },
+          }));
+        }
+      }
+    });
+    groupPreferenceQueues.set(groupId, operation);
+    void operation.then(() => {
+      if (groupPreferenceQueues.get(groupId) === operation) groupPreferenceQueues.delete(groupId);
+    });
+  };
+  const retryGroupPreference = (groupId: string) => {
+    const desired = groupPreferenceDesired.get(groupId);
+    if (desired !== undefined) saveGroupPreference(groupId, desired);
+  };
   const access = useGetPipeyardAccess();
   const traceByPayload = useRef(new WeakMap<CatalogItemInput, ProcessTrace>()).current;
   const create = useCreateYardItem({ mutation: {
@@ -1409,6 +1507,16 @@ function CatalogPage() {
       <p>{layoutError || 'The catalog layout could not be loaded. The catalog is shown in its default order until it can be refreshed.'}</p>
       <button type="button" className="font-semibold underline" onClick={() => void layoutQuery.refetch()} disabled={layoutQuery.isFetching} data-testid="button-retry-catalog-layout">Retry layout</button>
     </div>}
+    {groupPreferencesQuery.isError && <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#ddc79e] bg-[#faf4e8] px-4 py-3 text-sm text-[#694e25]" data-testid="text-catalog-group-preferences-error">
+      <p>Saved group choices could not be loaded. The catalog remains available; retry to refresh the view.</p>
+      <button
+        type="button"
+        className="font-semibold underline"
+        onClick={() => void groupPreferencesQuery.refetch()}
+        disabled={groupPreferencesQuery.isFetching}
+        data-testid="button-retry-catalog-group-preferences"
+      >Retry saved choices</button>
+    </div>}
     {items.isRefetchError && !catalogUnavailable && <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#ddc79e] bg-[#faf4e8] px-4 py-3 text-sm text-[#694e25]">
       <p role="status" data-testid="text-catalog-refresh-error">The catalog could not be refreshed.</p>
       <button type="button" className="font-semibold underline" onClick={() => void items.refetch()} disabled={items.isFetching} data-testid="button-retry-catalog-refresh">Retry</button>
@@ -1429,6 +1537,12 @@ function CatalogPage() {
         onItemModeChange={changeItemOrderMode}
         onMoveGroup={moveCatalogGroup}
         onMoveItem={moveCatalogItem}
+        expandedGroupIds={expandedGroupIds}
+        groupPreferenceStatus={groupPreferenceStatus}
+        onToggleGroup={(groupId, expanded, searchOnly) => {
+          if (!searchOnly) saveGroupPreference(groupId, expanded);
+        }}
+        onRetryGroupPreference={retryGroupPreference}
       />}
     {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. Preset pieces per lift are based on supplier lift-sheet footage divided by each item's stock length; rigid conduit notes also ask staff to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
     {shelvesOpen && <Modal title="Shelves & internal labels" close={() => setShelvesOpen(false)} wide><BarcodeTools items={items.data ?? []} onDirtyChange={setShelfDraftDirty}/></Modal>}

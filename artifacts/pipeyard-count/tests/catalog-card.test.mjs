@@ -314,6 +314,10 @@ try {
         onItemModeChange: () => {},
         onMoveGroup: () => {},
         onMoveItem: () => {},
+        expandedGroupIds: new Set(),
+        groupPreferenceStatus: {},
+        onToggleGroup: () => {},
+        onRetryGroupPreference: () => {},
       }),
     );
 

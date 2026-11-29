@@ -61,6 +61,18 @@ function allowedGroupIds(layout: Layout) {
   ]);
 }
 
+export async function getCatalogLayoutGroupIds(
+  connection: Pick<Tx, "select">,
+  scope: DataScope,
+) {
+  const [row] = await connection
+    .select({ layout: yardCatalogLayoutsTable.layout })
+    .from(yardCatalogLayoutsTable)
+    .where(layoutScope(scope))
+    .limit(1);
+  return allowedGroupIds(row?.layout ?? emptyLayout());
+}
+
 function reconcileLayout(layout: Layout, activeItemIds: Set<string>): Layout {
   const groups = layout.groups.filter((group) => uuidPattern.test(group.id));
   const groupIds = allowedGroupIds({ ...layout, groups });

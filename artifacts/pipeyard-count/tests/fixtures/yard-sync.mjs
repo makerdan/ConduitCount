@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { expandedCatalogView } from './catalog-view.mjs';
 
 export const yardA = '11111111-1111-4111-8111-111111111111';
 export const yardB = '22222222-2222-4222-8222-222222222222';
@@ -176,6 +177,7 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
       } else if (pathname === '/api/yard/me') json = { role: 'user' };
       else if (pathname === '/api/yard/personal-name') json = { name: 'Company Yard' };
       else if (pathname === '/api/yard/personal-settings') json = personalSettings;
+      else if (pathname === '/api/yard/catalog-group-preferences') json = expandedCatalogView;
       else if (pathname === '/api/yard/catalog-layout') json = {
         revision: 0,
         layout: { groups: [], assignments: [], groupOrderMode: 'default', groupOrder: [], itemOrders: [] },

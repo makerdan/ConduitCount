@@ -147,6 +147,7 @@ import { freezeSessionMapSources, listScopedSessionMapPins, registerYardMapRoute
 
 import { isPhotoSetImagePath } from "../lib/photoSetPaths";
 import { registerCatalogLayoutRoutes } from "./catalogLayout";
+import { registerCatalogGroupPreferenceRoutes } from "./catalogGroupPreferences";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
@@ -260,6 +261,7 @@ function shelfScope(scope: DataScope) {
 
 registerYardMapRoutes(router, requireScope);
 registerCatalogLayoutRoutes(router, requireScope);
+registerCatalogGroupPreferenceRoutes(router, requireScope);
 
 function shelfResponse(shelf: typeof yardShelvesTable.$inferSelect) {
   return { id: shelf.id, name: shelf.name, retired: shelf.retiredAt !== null, barcode: internalBarcode("shelf", shelf.id) };

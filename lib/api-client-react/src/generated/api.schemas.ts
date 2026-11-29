@@ -265,6 +265,33 @@ export interface CatalogLayoutResponse {
   layout: CatalogLayout;
 }
 
+export interface CatalogGroupPreferences {
+  /**
+     * @maxItems 110
+     * @items.minLength 1
+     * @items.maxLength 100
+     */
+  expandedGroupIds: string[];
+}
+
+export interface CatalogGroupPreference {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  groupId: string;
+  expanded: boolean;
+}
+
+export interface CatalogGroupPreferenceInput {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  groupId: string;
+  expanded: boolean;
+}
+
 export interface ImportSuppliedCatalogResult {
   /** @minimum 0 */
   total: number;
