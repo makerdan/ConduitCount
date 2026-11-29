@@ -1,5 +1,62 @@
 # Count-entry validation preparation
 
+## Remove Sessions Pieces Card — delivery
+
+- Approved scope: remove only the Yard-wide overview metric, balance the two
+  surviving summary cards and loading placeholders, preserve session statistics.
+- Admission: native task 359; local ID
+  `21115d69-b23d-4a72-8dc4-8d0b8d5a44a5`, revision 1, sealed plan SHA-256
+  `a8cb1e7c7e5748abcc159bdf04456a17c03c3c3c773ef5e7602570e6abb362aa`.
+  Pre-implementation plan guard passed. No amendment was needed.
+- Applicable contracts: Unified
+  `93b7acdb815b3a486751ee9999db60e0b50204982ba2ebcee0af24f793b9f525`;
+  Regression Guard
+  `1e19c766f4eb453d7a123df93a10ea43925dc520a10f6fa078b9143d1d2bf4a3`.
+  Classification: normal / behavior; removing the overview card must preserve
+  surviving metrics and session-scoped statistics.
+- Implementation target: `SessionsPage` in
+  `artifacts/pipeyard-count/src/App.tsx`. Removed the overview `Pieces counted`
+  metric; both summary branches now use `sm:grid-cols-2` with two children.
+  API fields, fetching, retry, saved session lists, creation, counting,
+  persistence and the individual session statistics were not changed.
+- Bound tier: `test-standard-plus` from `docs/validation/tiers.json`, executing
+  `pnpm run validate:count-entry` with a 600000 ms bound. Dispatch:
+  `TASK_ID=21115d69-b23d-4a72-8dc4-8d0b8d5a44a5 TASK_PLAN_FILE=.local/tasks/21115d69-b23d-4a72-8dc4-8d0b8d5a44a5.md node scripts/failure-gate/run-tier.mjs 21115d69-b23d-4a72-8dc4-8d0b8d5a44a5 --tier test-standard-plus`.
+- Baseline catalog inspected: no entries. No failures ignored.
+- Separate independent verification: not selected.
+- Proportionality assessment: retain the existing summary request and session
+  calculation; this presentation-only removal needs no new data path.
+
+| Label | Expected outcome | Planned guard | Actual delivery and evidence | Disposition |
+| --- | --- | --- | --- | --- |
+| R1 | No Yard-wide pieces overview card; preserve the session's own Combined pieces through Show stats. | Render nonzero Yard pieces and a distinct session total; assert two loading/loaded cards and session-scoped statistics. | `artifacts/pipeyard-count/tests/count-entry.test.mjs`: `sessions overview keeps two responsive cards while Show stats keeps session-scoped pieces`. Controlled summary response supplies 9876 Yard pieces; saved session supplies 37. Asserts exact surviving labels and values, no Pieces counted, two loading/loaded children, equal widths and stacked/side-by-side geometry at 390/1280 px without horizontal overflow; opens the saved row, verifies stats initially absent, shows Combined pieces = 37 (not 9876), then hides stats. Reintroducing the third card fails exact card/label assertions; deleting, exposing by default or substituting aggregate statistics fails the session assertions. | Delivered and PASS in the full bound tier; no gaps or scope deferrals. |
+
+### Observed validation
+
+The R1 UI case passed in the bound run (5042.850761 ms), including its loading,
+mobile/desktop geometry and session-total assertions. The first bound attempt
+recorded **FAIL**, exit 1, with 122/124 UI cases passing. Two hosted-auth cases
+received HTTP 502 from the stopped API workflow, rather than the expected 401
+for anonymous access and 200 for authenticated sessions. Evidence:
+`.local/failure-gate/evidence/21115d69-b23d-4a72-8dc4-8d0b8d5a44a5/1795971263932-8bdadf87-cc5a-4f00-86b8-0e93dfacd89b.json`.
+No filtered retry route exists. Started the existing managed API workflow;
+its health endpoint returned `{"status":"ok"}` and anonymous session access
+returned 401. This is observed environment recovery, not a flaky pass used as
+proof of pre-existing provenance. No source repair, baseline addition, workload
+change or tier switch was made.
+
+The full rerun of the same sealed revision recorded **PASS**, exit 0,
+cleanup confirmed, duration 504924 ms. Evidence:
+`.local/failure-gate/evidence/21115d69-b23d-4a72-8dc4-8d0b8d5a44a5/1795971784453-534883da-10b5-4bab-add0-4de57d0ec765.json`.
+All required checks passed: 87 maintenance cases, workspace typechecks and builds,
+12 schema-push guard cases, 112 API cases, 124 UI/library cases, 15 runtime cases,
+and 78 supervised Port Authority hardening cases. No cases were skipped. R1 passed
+again in 5537.862443 ms. The first failed attempt remains preserved above.
+The managed web workflow restarted cleanly.
+An unauthenticated preview capture reached the working public
+landing page, not the protected Sessions page; the deterministic existing UI
+harness exercises the changed signed-in surface without real customer data.
+
 ## Outcome and authorization
 
 **Preparation: PASS. Feature implementation: not started by this task.**

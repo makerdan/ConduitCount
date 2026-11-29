@@ -54,6 +54,64 @@ const sessionPageStart = app.indexOf("function SessionPage()");
 const sessionPageEnd = app.indexOf("function EmptyCountSession", sessionPageStart);
 const sessionPage = app.slice(sessionPageStart, sessionPageEnd);
 
+test("sessions overview keeps two responsive cards while Show stats keeps session-scoped pieces", { timeout: 120_000 }, async () => {
+  await yardSyncFixture(async ({ first, context, origin, configureSession, errors }) => {
+    const yardPieces = 9876, sessionPieces = 37;
+    configureSession({ lines: [{
+      itemId: syncItem, locationId: 'primary', primarySingles: sessionPieces,
+      primaryBundleCount: 0, primaryBundleSize: null, overstockSingles: 0,
+      overstockLifts: [], damagedSingles: 0, totalPieces: sessionPieces,
+      totalLinearFeet: sessionPieces * 20, unitLengthSnapshot: 20,
+    }] });
+    let releaseSummary;
+    const summaryReady = new Promise(resolve => { releaseSummary = resolve; });
+    await context.route('**/api/yard/summary', async route => {
+      await summaryReady;
+      await route.fulfill({ json: { catalogItemCount: 1, activeSessionCount: 1, totalPieces: yardPieces } });
+    });
+    const assertLayout = async (grid, width) => {
+      await first.setViewportSize({ width, height: 900 });
+      assert.equal(await grid.locator(':scope > *').count(), 2);
+      const [a, b] = await grid.locator(':scope > *').evaluateAll(cards =>
+        cards.map(card => { const { x, y, width } = card.getBoundingClientRect(); return { x, y, width }; }));
+      assert.ok(Math.abs(a.width - b.width) < 1, 'cards have balanced widths');
+      if (width < 640) {
+        assert.equal(a.x, b.x);
+        assert.ok(b.y > a.y, 'mobile cards stack');
+      } else {
+        assert.equal(a.y, b.y);
+        assert.ok(b.x > a.x, 'desktop cards share a row');
+      }
+      assert.equal(await first.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    };
+    try {
+      await first.goto(`${origin}/sessions`);
+      const loading = first.getByTestId('sessions-summary-loading');
+      await loading.waitFor();
+      for (const width of [390, 1280]) await assertLayout(loading, width);
+    } finally { releaseSummary(); }
+    const summary = first.getByTestId('sessions-summary');
+    await summary.waitFor();
+    assert.deepEqual(await summary.locator(':scope > *').allTextContents(), ['Catalog items1', 'Sessions in progress1']);
+    assert.equal(await first.getByText('Pieces counted', { exact: true }).count(), 0);
+    assert.doesNotMatch(await summary.textContent(), /9,876|9876/);
+    for (const width of [390, 1280]) await assertLayout(summary, width);
+    await first.getByRole('link').filter({ hasText: 'A saved count' }).click();
+    const toggle = first.getByTestId('button-toggle-session-stats');
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await first.getByText('Combined pieces', { exact: true }).count(), 0);
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    const pieces = first.getByText('Combined pieces', { exact: true }).locator('../..');
+    assert.match(await pieces.textContent(), /Combined pieces37$/);
+    assert.doesNotMatch(await pieces.textContent(), /9,876|9876/);
+    await toggle.click();
+    assert.equal(await first.getByText('Combined pieces', { exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  });
+});
+
 test("date-only count dates stay fixed while saved timestamps use the local date", () => {
   const moduleUrl = new URL("../src/lib/date-label.ts", import.meta.url).href;
   const script = `
