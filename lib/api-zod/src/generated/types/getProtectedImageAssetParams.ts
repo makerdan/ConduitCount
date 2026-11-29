@@ -7,8 +7,6 @@
  */
 
 export type GetProtectedImageAssetParams = {
-/**
- * Require the image to still be attached to this saved count session in the selected Yard.
- */
-reportSessionId?: string;
+  /** Require the image to still be attached to this saved count session in the selected Yard. */
+  reportSessionId?: string;
 };

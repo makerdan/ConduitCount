@@ -8,8 +8,6 @@
 import type { TargetUserIdQueryParameter } from './targetUserIdQueryParameter';
 
 export type CreateYardItemParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };

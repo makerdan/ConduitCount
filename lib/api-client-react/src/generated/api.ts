@@ -10,9 +10,14 @@ import {
   useQuery
 } from '@tanstack/react-query';
 import type {
+  DataTag,
+  DefinedInitialDataOptions,
+  DefinedUseQueryResult,
   MutationFunction,
+  QueryClient,
   QueryFunction,
   QueryKey,
+  UndefinedInitialDataOptions,
   UseMutationOptions,
   UseMutationResult,
   UseQueryOptions,
@@ -105,6 +110,26 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
+
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
   const result = { queryKey } as T & { queryKey: K };
@@ -151,7 +176,7 @@ export const getGetAccountStatusQueryKey = () => {
     }
 
 
-export const getGetAccountStatusQueryOptions = <TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAccountStatusQueryOptions = <TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -166,22 +191,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetAccountStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountStatus>>>
 export type GetAccountStatusQueryError = ErrorType<void>
 
 
-
 export function useGetAccountStatus<TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountStatus<TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountStatus<TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountStatus<TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetAccountStatusQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -229,7 +277,7 @@ export const getListAccountLifecycleQueryKey = (params?: ListAccountLifecyclePar
     }
 
 
-export const getListAccountLifecycleQueryOptions = <TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(params?: ListAccountLifecycleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListAccountLifecycleQueryOptions = <TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(params?: ListAccountLifecycleParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -244,22 +292,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListAccountLifecycleQueryResult = NonNullable<Awaited<ReturnType<typeof listAccountLifecycle>>>
 export type ListAccountLifecycleQueryError = ErrorType<void>
 
 
-
 export function useListAccountLifecycle<TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(
- params?: ListAccountLifecycleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ params: undefined |  ListAccountLifecycleParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAccountLifecycle>>,
+          TError,
+          Awaited<ReturnType<typeof listAccountLifecycle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAccountLifecycle<TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(
+ params?: ListAccountLifecycleParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAccountLifecycle>>,
+          TError,
+          Awaited<ReturnType<typeof listAccountLifecycle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAccountLifecycle<TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(
+ params?: ListAccountLifecycleParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAccountLifecycle<TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(
+ params?: ListAccountLifecycleParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListAccountLifecycleQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -300,7 +371,7 @@ export const getGetAccountLifecycleQueryKey = (userId: string,) => {
     }
 
 
-export const getGetAccountLifecycleQueryOptions = <TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAccountLifecycleQueryOptions = <TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -315,22 +386,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetAccountLifecycleQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountLifecycle>>>
 export type GetAccountLifecycleQueryError = ErrorType<void>
 
 
-
 export function useGetAccountLifecycle<TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(
- userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ userId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountLifecycle>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountLifecycle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountLifecycle<TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAccountLifecycle>>,
+          TError,
+          Awaited<ReturnType<typeof getAccountLifecycle>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountLifecycle<TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAccountLifecycle<TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetAccountLifecycleQueryOptions(userId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -352,25 +446,11 @@ export const getModerateAccountUrl = (userId: string,) => {
 export const moderateAccount = async (userId: string,
     accountModerationInput: AccountModerationInput, options?: Parameters<typeof customFetch>[1]): Promise<AccountState> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<AccountState>(getModerateAccountUrl(userId),
+  return customFetch<AccountState>(getModerateAccountUrl(userId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(accountModerationInput)
   }
 );}
@@ -415,13 +495,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useModerateAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moderateAccount>>, TError,ModerateAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof moderateAccount>>,
         TError,
         ModerateAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getModerateAccountMutationOptions(options));
+      return useMutation(getModerateAccountMutationOptions(options), queryClient);
     }
 
 export const getGetYardMapsUrl = () => {
@@ -454,7 +534,7 @@ export const getGetYardMapsQueryKey = () => {
     }
 
 
-export const getGetYardMapsQueryOptions = <TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetYardMapsQueryOptions = <TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -469,22 +549,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetYardMapsQueryResult = NonNullable<Awaited<ReturnType<typeof getYardMaps>>>
 export type GetYardMapsQueryError = ErrorType<void>
 
 
-
 export function useGetYardMaps<TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardMaps>>,
+          TError,
+          Awaited<ReturnType<typeof getYardMaps>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetYardMaps<TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardMaps>>,
+          TError,
+          Awaited<ReturnType<typeof getYardMaps>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetYardMaps<TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetYardMaps<TData = Awaited<ReturnType<typeof getYardMaps>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMaps>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetYardMapsQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -505,25 +608,11 @@ export const getConfigureYardMapUrl = () => {
 
 export const configureYardMap = async (yardMapConfig: YardMapConfig, options?: Parameters<typeof customFetch>[1]): Promise<YardMapSource> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardMapSource>(getConfigureYardMapUrl(),
+  return customFetch<YardMapSource>(getConfigureYardMapUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardMapConfig)
   }
 );}
@@ -568,13 +657,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useConfigureYardMap = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof configureYardMap>>, TError,ConfigureYardMapMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof configureYardMap>>,
         TError,
         ConfigureYardMapMutationVariables,
         TContext
       > => {
-      return useMutation(getConfigureYardMapMutationOptions(options));
+      return useMutation(getConfigureYardMapMutationOptions(options), queryClient);
     }
 
 export const getRequestYardMapUploadUrl = () => {
@@ -587,25 +676,11 @@ export const getRequestYardMapUploadUrl = () => {
 
 export const requestYardMapUpload = async (yardMapUploadInput: YardMapUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<YardMapUploadGrant> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardMapUploadGrant>(getRequestYardMapUploadUrl(),
+  return customFetch<YardMapUploadGrant>(getRequestYardMapUploadUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardMapUploadInput)
   }
 );}
@@ -650,13 +725,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useRequestYardMapUpload = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestYardMapUpload>>, TError,RequestYardMapUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof requestYardMapUpload>>,
         TError,
         RequestYardMapUploadMutationVariables,
         TContext
       > => {
-      return useMutation(getRequestYardMapUploadMutationOptions(options));
+      return useMutation(getRequestYardMapUploadMutationOptions(options), queryClient);
     }
 
 export const getUploadYardMapImageUrl = (uploadId: string,) => {
@@ -670,25 +745,11 @@ export const getUploadYardMapImageUrl = (uploadId: string,) => {
 export const uploadYardMapImage = async (uploadId: string,
     uploadYardMapImageBody: Blob, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<void>(getUploadYardMapImageUrl(uploadId),
+  return customFetch<void>(getUploadYardMapImageUrl(uploadId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'image/png', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'image/png' }, options?.headers),
     body: uploadYardMapImageBody
   }
 );}
@@ -733,13 +794,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useUploadYardMapImage = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadYardMapImage>>, TError,UploadYardMapImageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof uploadYardMapImage>>,
         TError,
         UploadYardMapImageMutationVariables,
         TContext
       > => {
-      return useMutation(getUploadYardMapImageMutationOptions(options));
+      return useMutation(getUploadYardMapImageMutationOptions(options), queryClient);
     }
 
 export const getGetYardMapImageUrl = (sourceId: string,) => {
@@ -772,7 +833,7 @@ export const getGetYardMapImageQueryKey = (sourceId: string,) => {
     }
 
 
-export const getGetYardMapImageQueryOptions = <TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(sourceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetYardMapImageQueryOptions = <TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -787,22 +848,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: sourceId !== null && sourceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: sourceId !== null && sourceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetYardMapImageQueryResult = NonNullable<Awaited<ReturnType<typeof getYardMapImage>>>
 export type GetYardMapImageQueryError = ErrorType<void>
 
 
-
 export function useGetYardMapImage<TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(
- sourceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ sourceId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardMapImage>>,
+          TError,
+          Awaited<ReturnType<typeof getYardMapImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetYardMapImage<TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardMapImage>>,
+          TError,
+          Awaited<ReturnType<typeof getYardMapImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetYardMapImage<TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetYardMapImage<TData = Awaited<ReturnType<typeof getYardMapImage>>, TError = ErrorType<void>>(
+ sourceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardMapImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetYardMapImageQueryOptions(sourceId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -847,7 +931,7 @@ export const getGetSessionMapQueryKey = (sessionId: string,
 
 
 export const getGetSessionMapQueryOptions = <TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(sessionId: string,
-    kind: YardMapKind, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+    kind: YardMapKind, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -862,23 +946,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined && kind !== null && kind !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined && kind !== null && kind !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetSessionMapQueryResult = NonNullable<Awaited<ReturnType<typeof getSessionMap>>>
 export type GetSessionMapQueryError = ErrorType<void>
 
 
-
 export function useGetSessionMap<TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(
  sessionId: string,
-    kind: YardMapKind, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+    kind: YardMapKind, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSessionMap>>,
+          TError,
+          Awaited<ReturnType<typeof getSessionMap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSessionMap<TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(
+ sessionId: string,
+    kind: YardMapKind, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSessionMap>>,
+          TError,
+          Awaited<ReturnType<typeof getSessionMap>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSessionMap<TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(
+ sessionId: string,
+    kind: YardMapKind, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSessionMap<TData = Awaited<ReturnType<typeof getSessionMap>>, TError = ErrorType<void>>(
+ sessionId: string,
+    kind: YardMapKind, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSessionMap>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetSessionMapQueryOptions(sessionId,kind,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -902,25 +1012,11 @@ export const createSessionMapPin = async (sessionId: string,
     sourceId: string,
     yardMapPinInput: YardMapPinInput, options?: Parameters<typeof customFetch>[1]): Promise<YardMapPin> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardMapPin>(getCreateSessionMapPinUrl(sessionId,sourceId),
+  return customFetch<YardMapPin>(getCreateSessionMapPinUrl(sessionId,sourceId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardMapPinInput)
   }
 );}
@@ -965,13 +1061,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useCreateSessionMapPin = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSessionMapPin>>, TError,CreateSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createSessionMapPin>>,
         TError,
         CreateSessionMapPinMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateSessionMapPinMutationOptions(options));
+      return useMutation(getCreateSessionMapPinMutationOptions(options), queryClient);
     }
 
 export const getMoveSessionMapPinUrl = (sessionId: string,
@@ -989,25 +1085,11 @@ export const moveSessionMapPin = async (sessionId: string,
     pinId: string,
     yardMapCoordinates: YardMapCoordinates, options?: Parameters<typeof customFetch>[1]): Promise<YardMapPin> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardMapPin>(getMoveSessionMapPinUrl(sessionId,sourceId,pinId),
+  return customFetch<YardMapPin>(getMoveSessionMapPinUrl(sessionId,sourceId,pinId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardMapCoordinates)
   }
 );}
@@ -1052,13 +1134,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useMoveSessionMapPin = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moveSessionMapPin>>, TError,MoveSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof moveSessionMapPin>>,
         TError,
         MoveSessionMapPinMutationVariables,
         TContext
       > => {
-      return useMutation(getMoveSessionMapPinMutationOptions(options));
+      return useMutation(getMoveSessionMapPinMutationOptions(options), queryClient);
     }
 
 export const getDeleteSessionMapPinUrl = (sessionId: string,
@@ -1124,13 +1206,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useDeleteSessionMapPin = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSessionMapPin>>, TError,DeleteSessionMapPinMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteSessionMapPin>>,
         TError,
         DeleteSessionMapPinMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteSessionMapPinMutationOptions(options));
+      return useMutation(getDeleteSessionMapPinMutationOptions(options), queryClient);
     }
 
 export const getListYardShelvesUrl = () => {
@@ -1163,7 +1245,7 @@ export const getListYardShelvesQueryKey = () => {
     }
 
 
-export const getListYardShelvesQueryOptions = <TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListYardShelvesQueryOptions = <TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1178,22 +1260,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListYardShelvesQueryResult = NonNullable<Awaited<ReturnType<typeof listYardShelves>>>
 export type ListYardShelvesQueryError = ErrorType<unknown>
 
 
-
 export function useListYardShelves<TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardShelves>>,
+          TError,
+          Awaited<ReturnType<typeof listYardShelves>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListYardShelves<TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardShelves>>,
+          TError,
+          Awaited<ReturnType<typeof listYardShelves>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListYardShelves<TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListYardShelves<TData = Awaited<ReturnType<typeof listYardShelves>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardShelves>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListYardShelvesQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1214,25 +1319,11 @@ export const getCreateYardShelfUrl = () => {
 
 export const createYardShelf = async (shelfInput: ShelfInput, options?: Parameters<typeof customFetch>[1]): Promise<YardShelf> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardShelf>(getCreateYardShelfUrl(),
+  return customFetch<YardShelf>(getCreateYardShelfUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(shelfInput)
   }
 );}
@@ -1277,13 +1368,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useCreateYardShelf = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardShelf>>, TError,CreateYardShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createYardShelf>>,
         TError,
         CreateYardShelfMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateYardShelfMutationOptions(options));
+      return useMutation(getCreateYardShelfMutationOptions(options), queryClient);
     }
 
 export const getUpdateYardShelfUrl = (shelfId: string,) => {
@@ -1297,25 +1388,11 @@ export const getUpdateYardShelfUrl = (shelfId: string,) => {
 export const updateYardShelf = async (shelfId: string,
     shelfUpdate: ShelfUpdate, options?: Parameters<typeof customFetch>[1]): Promise<YardShelf> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardShelf>(getUpdateYardShelfUrl(shelfId),
+  return customFetch<YardShelf>(getUpdateYardShelfUrl(shelfId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(shelfUpdate)
   }
 );}
@@ -1360,13 +1437,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useUpdateYardShelf = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardShelf>>, TError,UpdateYardShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateYardShelf>>,
         TError,
         UpdateYardShelfMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdateYardShelfMutationOptions(options));
+      return useMutation(getUpdateYardShelfMutationOptions(options), queryClient);
     }
 
 export const getResolveYardBarcodeUrl = () => {
@@ -1379,25 +1456,11 @@ export const getResolveYardBarcodeUrl = () => {
 
 export const resolveYardBarcode = async (barcodeInput: BarcodeInput, options?: Parameters<typeof customFetch>[1]): Promise<BarcodeMatch> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<BarcodeMatch>(getResolveYardBarcodeUrl(),
+  return customFetch<BarcodeMatch>(getResolveYardBarcodeUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(barcodeInput)
   }
 );}
@@ -1442,13 +1505,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useResolveYardBarcode = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveYardBarcode>>, TError,ResolveYardBarcodeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof resolveYardBarcode>>,
         TError,
         ResolveYardBarcodeMutationVariables,
         TContext
       > => {
-      return useMutation(getResolveYardBarcodeMutationOptions(options));
+      return useMutation(getResolveYardBarcodeMutationOptions(options), queryClient);
     }
 
 export const getSelectCountShelfUrl = (sessionId: string,) => {
@@ -1462,25 +1525,11 @@ export const getSelectCountShelfUrl = (sessionId: string,) => {
 export const selectCountShelf = async (sessionId: string,
     shelfSelection: ShelfSelection, options?: Parameters<typeof customFetch>[1]): Promise<CountLocation> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountLocation>(getSelectCountShelfUrl(sessionId),
+  return customFetch<CountLocation>(getSelectCountShelfUrl(sessionId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(shelfSelection)
   }
 );}
@@ -1525,13 +1574,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useSelectCountShelf = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof selectCountShelf>>, TError,SelectCountShelfMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof selectCountShelf>>,
         TError,
         SelectCountShelfMutationVariables,
         TContext
       > => {
-      return useMutation(getSelectCountShelfMutationOptions(options));
+      return useMutation(getSelectCountShelfMutationOptions(options), queryClient);
     }
 
 export const getGetPipeyardAccessUrl = () => {
@@ -1567,7 +1616,7 @@ export const getGetPipeyardAccessQueryKey = () => {
     }
 
 
-export const getGetPipeyardAccessQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetPipeyardAccessQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1582,25 +1631,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetPipeyardAccessQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeyardAccess>>>
 export type GetPipeyardAccessQueryError = ErrorType<unknown>
 
 
-/**
- * @summary Get the authenticated user's Pipeyard access level
- */
-
+/** @summary Get the authenticated user's Pipeyard access level */
 export function useGetPipeyardAccess<TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPipeyardAccess>>,
+          TError,
+          Awaited<ReturnType<typeof getPipeyardAccess>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the authenticated user's Pipeyard access level */
+export function useGetPipeyardAccess<TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPipeyardAccess>>,
+          TError,
+          Awaited<ReturnType<typeof getPipeyardAccess>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the authenticated user's Pipeyard access level */
+export function useGetPipeyardAccess<TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the authenticated user's Pipeyard access level */
+export function useGetPipeyardAccess<TData = Awaited<ReturnType<typeof getPipeyardAccess>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAccess>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPipeyardAccessQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1644,7 +1717,7 @@ export const getGetCatalogLayoutQueryKey = () => {
     }
 
 
-export const getGetCatalogLayoutQueryOptions = <TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetCatalogLayoutQueryOptions = <TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1659,25 +1732,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetCatalogLayoutQueryResult = NonNullable<Awaited<ReturnType<typeof getCatalogLayout>>>
 export type GetCatalogLayoutQueryError = ErrorType<void>
 
 
-/**
- * @summary Read the selected Yard's shared catalog display layout
- */
-
+/** @summary Read the selected Yard's shared catalog display layout */
 export function useGetCatalogLayout<TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCatalogLayout>>,
+          TError,
+          Awaited<ReturnType<typeof getCatalogLayout>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the selected Yard's shared catalog display layout */
+export function useGetCatalogLayout<TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCatalogLayout>>,
+          TError,
+          Awaited<ReturnType<typeof getCatalogLayout>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the selected Yard's shared catalog display layout */
+export function useGetCatalogLayout<TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the selected Yard's shared catalog display layout */
+export function useGetCatalogLayout<TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCatalogLayoutQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1702,25 +1799,11 @@ export const getSaveCatalogLayoutUrl = () => {
  */
 export const saveCatalogLayout = async (catalogLayoutUpdate: CatalogLayoutUpdate, options?: Parameters<typeof customFetch>[1]): Promise<CatalogLayoutResponse> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CatalogLayoutResponse>(getSaveCatalogLayoutUrl(),
+  return customFetch<CatalogLayoutResponse>(getSaveCatalogLayoutUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(catalogLayoutUpdate)
   }
 );}
@@ -1764,17 +1847,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveCatalogLayoutMutationVariables = {data: BodyType<CatalogLayoutUpdate>}
 
     /**
+ * Replaces only layout preferences. expectedRevision prevents stale writes; item, group, and membership references are validated in the selected Yard.
  * @summary Save the selected Yard's shared catalog display layout
  */
 export const useSaveCatalogLayout = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCatalogLayout>>, TError,SaveCatalogLayoutMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveCatalogLayout>>,
         TError,
         SaveCatalogLayoutMutationVariables,
         TContext
       > => {
-      return useMutation(getSaveCatalogLayoutMutationOptions(options));
+      return useMutation(getSaveCatalogLayoutMutationOptions(options), queryClient);
     }
 
 export const getGetCatalogGroupPreferencesUrl = () => {
@@ -1810,7 +1894,7 @@ export const getGetCatalogGroupPreferencesQueryKey = () => {
     }
 
 
-export const getGetCatalogGroupPreferencesQueryOptions = <TData = Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetCatalogGroupPreferencesQueryOptions = <TData = Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1825,25 +1909,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetCatalogGroupPreferencesQueryResult = NonNullable<Awaited<ReturnType<typeof getCatalogGroupPreferences>>>
 export type GetCatalogGroupPreferencesQueryError = ErrorType<void>
 
 
-/**
- * @summary Read the signed-in user's catalog group expansion choices
- */
-
+/** @summary Read the signed-in user's catalog group expansion choices */
 export function useGetCatalogGroupPreferences<TData = Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCatalogGroupPreferences>>,
+          TError,
+          Awaited<ReturnType<typeof getCatalogGroupPreferences>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the signed-in user's catalog group expansion choices */
+export function useGetCatalogGroupPreferences<TData = Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCatalogGroupPreferences>>,
+          TError,
+          Awaited<ReturnType<typeof getCatalogGroupPreferences>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the signed-in user's catalog group expansion choices */
+export function useGetCatalogGroupPreferences<TData = Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Read the signed-in user's catalog group expansion choices */
+export function useGetCatalogGroupPreferences<TData = Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCatalogGroupPreferences>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCatalogGroupPreferencesQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1868,25 +1976,11 @@ export const getSaveCatalogGroupPreferenceUrl = () => {
  */
 export const saveCatalogGroupPreference = async (catalogGroupPreferenceInput: CatalogGroupPreferenceInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogGroupPreference> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CatalogGroupPreference>(getSaveCatalogGroupPreferenceUrl(),
+  return customFetch<CatalogGroupPreference>(getSaveCatalogGroupPreferenceUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(catalogGroupPreferenceInput)
   }
 );}
@@ -1930,17 +2024,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveCatalogGroupPreferenceMutationVariables = {data: BodyType<CatalogGroupPreferenceInput>}
 
     /**
+ * Writes only the authenticated user's preference for one stable group ID in the selected Yard.
  * @summary Save one catalog group expansion choice for the signed-in user
  */
 export const useSaveCatalogGroupPreference = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCatalogGroupPreference>>, TError,SaveCatalogGroupPreferenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveCatalogGroupPreference>>,
         TError,
         SaveCatalogGroupPreferenceMutationVariables,
         TContext
       > => {
-      return useMutation(getSaveCatalogGroupPreferenceMutationOptions(options));
+      return useMutation(getSaveCatalogGroupPreferenceMutationOptions(options), queryClient);
     }
 
 export const getSearchPipeyardUsersUrl = (params: SearchPipeyardUsersParams,) => {
@@ -1983,7 +2078,7 @@ export const getSearchPipeyardUsersQueryKey = (params?: SearchPipeyardUsersParam
     }
 
 
-export const getSearchPipeyardUsersQueryOptions = <TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(params: SearchPipeyardUsersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getSearchPipeyardUsersQueryOptions = <TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(params: SearchPipeyardUsersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -1998,25 +2093,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type SearchPipeyardUsersQueryResult = NonNullable<Awaited<ReturnType<typeof searchPipeyardUsers>>>
 export type SearchPipeyardUsersQueryError = ErrorType<void>
 
 
-/**
- * @summary Search Clerk accounts for Pipeyard administration
- */
-
+/** @summary Search Clerk accounts for Pipeyard administration */
 export function useSearchPipeyardUsers<TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(
- params: SearchPipeyardUsersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ params: SearchPipeyardUsersParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchPipeyardUsers>>,
+          TError,
+          Awaited<ReturnType<typeof searchPipeyardUsers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search Clerk accounts for Pipeyard administration */
+export function useSearchPipeyardUsers<TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(
+ params: SearchPipeyardUsersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchPipeyardUsers>>,
+          TError,
+          Awaited<ReturnType<typeof searchPipeyardUsers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search Clerk accounts for Pipeyard administration */
+export function useSearchPipeyardUsers<TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(
+ params: SearchPipeyardUsersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Search Clerk accounts for Pipeyard administration */
+export function useSearchPipeyardUsers<TData = Awaited<ReturnType<typeof searchPipeyardUsers>>, TError = ErrorType<void>>(
+ params: SearchPipeyardUsersParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof searchPipeyardUsers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getSearchPipeyardUsersQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2060,7 +2179,7 @@ export const getGetPipeyardUserQueryKey = (userId: string,) => {
     }
 
 
-export const getGetPipeyardUserQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetPipeyardUserQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2075,25 +2194,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetPipeyardUserQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeyardUser>>>
 export type GetPipeyardUserQueryError = ErrorType<void>
 
 
-/**
- * @summary Get a Clerk account for Pipeyard administration
- */
-
+/** @summary Get a Clerk account for Pipeyard administration */
 export function useGetPipeyardUser<TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(
- userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ userId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPipeyardUser>>,
+          TError,
+          Awaited<ReturnType<typeof getPipeyardUser>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a Clerk account for Pipeyard administration */
+export function useGetPipeyardUser<TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPipeyardUser>>,
+          TError,
+          Awaited<ReturnType<typeof getPipeyardUser>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a Clerk account for Pipeyard administration */
+export function useGetPipeyardUser<TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a Clerk account for Pipeyard administration */
+export function useGetPipeyardUser<TData = Awaited<ReturnType<typeof getPipeyardUser>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardUser>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPipeyardUserQueryOptions(userId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2145,7 +2288,7 @@ export const getGetPipeyardAdminAnalyticsQueryKey = (params?: GetPipeyardAdminAn
     }
 
 
-export const getGetPipeyardAdminAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(params?: GetPipeyardAdminAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetPipeyardAdminAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(params?: GetPipeyardAdminAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2160,7 +2303,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetPipeyardAdminAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>>
@@ -2168,17 +2311,53 @@ export type GetPipeyardAdminAnalyticsQueryError = ErrorType<void>
 
 
 /**
+ * Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
  * @summary Get bounded aggregate Pipeyard activity for administrators
  */
-
 export function useGetPipeyardAdminAnalytics<TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(
- params?: GetPipeyardAdminAnalyticsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ params: undefined |  GetPipeyardAdminAnalyticsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
+ * @summary Get bounded aggregate Pipeyard activity for administrators
+ */
+export function useGetPipeyardAdminAnalytics<TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(
+ params?: GetPipeyardAdminAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
+ * @summary Get bounded aggregate Pipeyard activity for administrators
+ */
+export function useGetPipeyardAdminAnalytics<TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(
+ params?: GetPipeyardAdminAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns daily counts only for the selected window; no account, workspace, invitation, item, or raw record identifiers are included.
+ * @summary Get bounded aggregate Pipeyard activity for administrators
+ */
+export function useGetPipeyardAdminAnalytics<TData = Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError = ErrorType<void>>(
+ params?: GetPipeyardAdminAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPipeyardAdminAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPipeyardAdminAnalyticsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2223,7 +2402,7 @@ export const getHealthCheckQueryKey = () => {
     }
 
 
-export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getHealthCheckQueryOptions = <TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2238,7 +2417,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type HealthCheckQueryResult = NonNullable<Awaited<ReturnType<typeof healthCheck>>>
@@ -2246,17 +2425,53 @@ export type HealthCheckQueryError = ErrorType<unknown>
 
 
 /**
+ * Returns server health status
  * @summary Health check
  */
-
 export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof healthCheck>>,
+          TError,
+          Awaited<ReturnType<typeof healthCheck>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns server health status
+ * @summary Health check
+ */
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof healthCheck>>,
+          TError,
+          Awaited<ReturnType<typeof healthCheck>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns server health status
+ * @summary Health check
+ */
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns server health status
+ * @summary Health check
+ */
+export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof healthCheck>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getHealthCheckQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2307,7 +2522,7 @@ export const getListYardItemsQueryKey = (params?: ListYardItemsParams,) => {
     }
 
 
-export const getListYardItemsQueryOptions = <TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(params?: ListYardItemsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListYardItemsQueryOptions = <TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(params?: ListYardItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2322,25 +2537,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListYardItemsQueryResult = NonNullable<Awaited<ReturnType<typeof listYardItems>>>
 export type ListYardItemsQueryError = ErrorType<unknown>
 
 
-/**
- * @summary List catalog items
- */
-
+/** @summary List catalog items */
 export function useListYardItems<TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(
- params?: ListYardItemsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ params: undefined |  ListYardItemsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardItems>>,
+          TError,
+          Awaited<ReturnType<typeof listYardItems>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List catalog items */
+export function useListYardItems<TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(
+ params?: ListYardItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardItems>>,
+          TError,
+          Awaited<ReturnType<typeof listYardItems>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List catalog items */
+export function useListYardItems<TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(
+ params?: ListYardItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List catalog items */
+export function useListYardItems<TData = Awaited<ReturnType<typeof listYardItems>>, TError = ErrorType<unknown>>(
+ params?: ListYardItemsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardItems>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListYardItemsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2372,25 +2611,11 @@ export const getCreateYardItemUrl = (params?: CreateYardItemParams,) => {
 export const createYardItem = async (catalogItemInput: CatalogItemInput,
     params?: CreateYardItemParams, options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CatalogItem>(getCreateYardItemUrl(params),
+  return customFetch<CatalogItem>(getCreateYardItemUrl(params),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(catalogItemInput)
   }
 );}
@@ -2433,18 +2658,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateYardItemMutationError = ErrorType<unknown>
     export type CreateYardItemMutationVariables = {data: BodyType<CatalogItemInput>;params?: CreateYardItemParams}
 
-    /**
- * @summary Create a catalog item
- */
+    /** @summary Create a catalog item */
 export const useCreateYardItem = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardItem>>, TError,CreateYardItemMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createYardItem>>,
         TError,
         CreateYardItemMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateYardItemMutationOptions(options));
+      return useMutation(getCreateYardItemMutationOptions(options), queryClient);
     }
 
 export const getImportSuppliedCatalogUrl = (params?: ImportSuppliedCatalogParams,) => {
@@ -2516,17 +2739,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportSuppliedCatalogMutationVariables = {params?: ImportSuppliedCatalogParams}
 
     /**
+ * Adds missing catalog entries from the provided vendor list and preserves existing matches.
  * @summary Add the supplied pipeyard catalog to the signed-in account
  */
 export const useImportSuppliedCatalog = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importSuppliedCatalog>>, TError,ImportSuppliedCatalogMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof importSuppliedCatalog>>,
         TError,
         ImportSuppliedCatalogMutationVariables,
         TContext
       > => {
-      return useMutation(getImportSuppliedCatalogMutationOptions(options));
+      return useMutation(getImportSuppliedCatalogMutationOptions(options), queryClient);
     }
 
 export const getListSuppliedCatalogUrl = () => {
@@ -2562,7 +2786,7 @@ export const getListSuppliedCatalogQueryKey = () => {
     }
 
 
-export const getListSuppliedCatalogQueryOptions = <TData = Awaited<ReturnType<typeof listSuppliedCatalog>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListSuppliedCatalogQueryOptions = <TData = Awaited<ReturnType<typeof listSuppliedCatalog>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2577,25 +2801,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListSuppliedCatalogQueryResult = NonNullable<Awaited<ReturnType<typeof listSuppliedCatalog>>>
 export type ListSuppliedCatalogQueryError = ErrorType<unknown>
 
 
-/**
- * @summary List the supplied catalog items available for counting
- */
-
+/** @summary List the supplied catalog items available for counting */
 export function useListSuppliedCatalog<TData = Awaited<ReturnType<typeof listSuppliedCatalog>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSuppliedCatalog>>,
+          TError,
+          Awaited<ReturnType<typeof listSuppliedCatalog>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the supplied catalog items available for counting */
+export function useListSuppliedCatalog<TData = Awaited<ReturnType<typeof listSuppliedCatalog>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSuppliedCatalog>>,
+          TError,
+          Awaited<ReturnType<typeof listSuppliedCatalog>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the supplied catalog items available for counting */
+export function useListSuppliedCatalog<TData = Awaited<ReturnType<typeof listSuppliedCatalog>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List the supplied catalog items available for counting */
+export function useListSuppliedCatalog<TData = Awaited<ReturnType<typeof listSuppliedCatalog>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSuppliedCatalog>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListSuppliedCatalogQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2620,25 +2868,11 @@ export const getImportCatalogItemsUrl = () => {
  */
 export const importCatalogItems = async (catalogImportInput: CatalogImportInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogImportResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CatalogImportResult>(getImportCatalogItemsUrl(),
+  return customFetch<CatalogImportResult>(getImportCatalogItemsUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(catalogImportInput)
   }
 );}
@@ -2682,17 +2916,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ImportCatalogItemsMutationVariables = {data: BodyType<CatalogImportInput>}
 
     /**
+ * Validates and imports up to 500 catalog rows in requests up to 1 MB. Existing vendor/SKU matches are left unchanged.
  * @summary Import catalog items for the signed-in user
  */
 export const useImportCatalogItems = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importCatalogItems>>, TError,ImportCatalogItemsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof importCatalogItems>>,
         TError,
         ImportCatalogItemsMutationVariables,
         TContext
       > => {
-      return useMutation(getImportCatalogItemsMutationOptions(options));
+      return useMutation(getImportCatalogItemsMutationOptions(options), queryClient);
     }
 
 export const getUpdateYardItemForAccountUrl = (itemId: string,) => {
@@ -2709,25 +2944,11 @@ export const getUpdateYardItemForAccountUrl = (itemId: string,) => {
 export const updateYardItemForAccount = async (itemId: string,
     catalogItemInput: CatalogItemInput, options?: Parameters<typeof customFetch>[1]): Promise<CatalogItem> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CatalogItem>(getUpdateYardItemForAccountUrl(itemId),
+  return customFetch<CatalogItem>(getUpdateYardItemForAccountUrl(itemId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(catalogItemInput)
   }
 );}
@@ -2770,18 +2991,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateYardItemForAccountMutationError = ErrorType<CatalogEditRejection | void>
     export type UpdateYardItemForAccountMutationVariables = {itemId: string;data: BodyType<CatalogItemInput>}
 
-    /**
- * @summary Update a catalog item
- */
+    /** @summary Update a catalog item */
 export const useUpdateYardItemForAccount = <TError = ErrorType<CatalogEditRejection | void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateYardItemForAccount>>, TError,UpdateYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateYardItemForAccount>>,
         TError,
         UpdateYardItemForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdateYardItemForAccountMutationOptions(options));
+      return useMutation(getUpdateYardItemForAccountMutationOptions(options), queryClient);
     }
 
 export const getDeleteYardItemForAccountUrl = (itemId: string,) => {
@@ -2844,18 +3063,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteYardItemForAccountMutationError = ErrorType<void>
     export type DeleteYardItemForAccountMutationVariables = {itemId: string}
 
-    /**
- * @summary Delete a catalog item
- */
+    /** @summary Delete a catalog item */
 export const useDeleteYardItemForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteYardItemForAccount>>, TError,DeleteYardItemForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteYardItemForAccount>>,
         TError,
         DeleteYardItemForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteYardItemForAccountMutationOptions(options));
+      return useMutation(getDeleteYardItemForAccountMutationOptions(options), queryClient);
     }
 
 export const getListCountSessionsUrl = (params?: ListCountSessionsParams,) => {
@@ -2898,7 +3115,7 @@ export const getListCountSessionsQueryKey = (params?: ListCountSessionsParams,) 
     }
 
 
-export const getListCountSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(params?: ListCountSessionsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListCountSessionsQueryOptions = <TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(params?: ListCountSessionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -2913,25 +3130,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListCountSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof listCountSessions>>>
 export type ListCountSessionsQueryError = ErrorType<unknown>
 
 
-/**
- * @summary List count sessions
- */
-
+/** @summary List count sessions */
 export function useListCountSessions<TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(
- params?: ListCountSessionsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ params: undefined |  ListCountSessionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCountSessions>>,
+          TError,
+          Awaited<ReturnType<typeof listCountSessions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List count sessions */
+export function useListCountSessions<TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(
+ params?: ListCountSessionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCountSessions>>,
+          TError,
+          Awaited<ReturnType<typeof listCountSessions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List count sessions */
+export function useListCountSessions<TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(
+ params?: ListCountSessionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List count sessions */
+export function useListCountSessions<TData = Awaited<ReturnType<typeof listCountSessions>>, TError = ErrorType<unknown>>(
+ params?: ListCountSessionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountSessions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListCountSessionsQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2963,25 +3204,11 @@ export const getCreateCountSessionUrl = (params?: CreateCountSessionParams,) => 
 export const createCountSession = async (countSessionInput: CountSessionInput,
     params?: CreateCountSessionParams, options?: Parameters<typeof customFetch>[1]): Promise<CountSession> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountSession>(getCreateCountSessionUrl(params),
+  return customFetch<CountSession>(getCreateCountSessionUrl(params),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countSessionInput)
   }
 );}
@@ -3024,18 +3251,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateCountSessionMutationError = ErrorType<unknown>
     export type CreateCountSessionMutationVariables = {data: BodyType<CountSessionInput>;params?: CreateCountSessionParams}
 
-    /**
- * @summary Start a count session
- */
+    /** @summary Start a count session */
 export const useCreateCountSession = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCountSession>>, TError,CreateCountSessionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createCountSession>>,
         TError,
         CreateCountSessionMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateCountSessionMutationOptions(options));
+      return useMutation(getCreateCountSessionMutationOptions(options), queryClient);
     }
 
 export const getGetCountSessionForAccountUrl = (sessionId: string,) => {
@@ -3071,7 +3296,7 @@ export const getGetCountSessionForAccountQueryKey = (sessionId: string,) => {
     }
 
 
-export const getGetCountSessionForAccountQueryOptions = <TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetCountSessionForAccountQueryOptions = <TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3086,25 +3311,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetCountSessionForAccountQueryResult = NonNullable<Awaited<ReturnType<typeof getCountSessionForAccount>>>
 export type GetCountSessionForAccountQueryError = ErrorType<void>
 
 
-/**
- * @summary Get a count session and its item counts
- */
-
+/** @summary Get a count session and its item counts */
 export function useGetCountSessionForAccount<TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(
- sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ sessionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCountSessionForAccount>>,
+          TError,
+          Awaited<ReturnType<typeof getCountSessionForAccount>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a count session and its item counts */
+export function useGetCountSessionForAccount<TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCountSessionForAccount>>,
+          TError,
+          Awaited<ReturnType<typeof getCountSessionForAccount>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a count session and its item counts */
+export function useGetCountSessionForAccount<TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get a count session and its item counts */
+export function useGetCountSessionForAccount<TData = Awaited<ReturnType<typeof getCountSessionForAccount>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCountSessionForAccount>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCountSessionForAccountQueryOptions(sessionId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3129,25 +3378,11 @@ export const getUpdateCountSessionForAccountUrl = (sessionId: string,) => {
 export const updateCountSessionForAccount = async (sessionId: string,
     countSessionUpdate: CountSessionUpdate, options?: Parameters<typeof customFetch>[1]): Promise<CountSession> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountSession>(getUpdateCountSessionForAccountUrl(sessionId),
+  return customFetch<CountSession>(getUpdateCountSessionForAccountUrl(sessionId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countSessionUpdate)
   }
 );}
@@ -3190,18 +3425,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateCountSessionForAccountMutationError = ErrorType<void>
     export type UpdateCountSessionForAccountMutationVariables = {sessionId: string;data: BodyType<CountSessionUpdate>}
 
-    /**
- * @summary Update a count session
- */
+    /** @summary Update a count session */
 export const useUpdateCountSessionForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountSessionForAccount>>, TError,UpdateCountSessionForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateCountSessionForAccount>>,
         TError,
         UpdateCountSessionForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdateCountSessionForAccountMutationOptions(options));
+      return useMutation(getUpdateCountSessionForAccountMutationOptions(options), queryClient);
     }
 
 export const getDeleteCountSessionForAccountUrl = (sessionId: string,) => {
@@ -3264,18 +3497,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteCountSessionForAccountMutationError = ErrorType<void>
     export type DeleteCountSessionForAccountMutationVariables = {sessionId: string}
 
-    /**
- * @summary Delete a count session and its lines
- */
+    /** @summary Delete a count session and its lines */
 export const useDeleteCountSessionForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountSessionForAccount>>, TError,DeleteCountSessionForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteCountSessionForAccount>>,
         TError,
         DeleteCountSessionForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteCountSessionForAccountMutationOptions(options));
+      return useMutation(getDeleteCountSessionForAccountMutationOptions(options), queryClient);
     }
 
 export const getSaveCountLineForAccountUrl = (sessionId: string,
@@ -3294,25 +3525,11 @@ export const saveCountLineForAccount = async (sessionId: string,
     itemId: string,
     countLineInput: CountLineInput, options?: Parameters<typeof customFetch>[1]): Promise<CountLine> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountLine>(getSaveCountLineForAccountUrl(sessionId,itemId),
+  return customFetch<CountLine>(getSaveCountLineForAccountUrl(sessionId,itemId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countLineInput)
   }
 );}
@@ -3355,18 +3572,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveCountLineForAccountMutationError = ErrorType<void>
     export type SaveCountLineForAccountMutationVariables = {sessionId: string;itemId: string;data: BodyType<CountLineInput>}
 
-    /**
- * @summary Save a catalog item's count in a session
- */
+    /** @summary Save a catalog item's count in a session */
 export const useSaveCountLineForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCountLineForAccount>>, TError,SaveCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveCountLineForAccount>>,
         TError,
         SaveCountLineForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getSaveCountLineForAccountMutationOptions(options));
+      return useMutation(getSaveCountLineForAccountMutationOptions(options), queryClient);
     }
 
 export const getDeleteCountLineForAccountUrl = (sessionId: string,
@@ -3431,18 +3646,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteCountLineForAccountMutationError = ErrorType<void>
     export type DeleteCountLineForAccountMutationVariables = {sessionId: string;itemId: string}
 
-    /**
- * @summary Delete a catalog item's count line
- */
+    /** @summary Delete a catalog item's count line */
 export const useDeleteCountLineForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountLineForAccount>>, TError,DeleteCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteCountLineForAccount>>,
         TError,
         DeleteCountLineForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteCountLineForAccountMutationOptions(options));
+      return useMutation(getDeleteCountLineForAccountMutationOptions(options), queryClient);
     }
 
 export const getSaveLocationCountLineForAccountUrl = (sessionId: string,
@@ -3463,25 +3676,11 @@ export const saveLocationCountLineForAccount = async (sessionId: string,
     itemId: string,
     countLineInput: CountLineInput, options?: Parameters<typeof customFetch>[1]): Promise<CountLine> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountLine>(getSaveLocationCountLineForAccountUrl(sessionId,locationId,itemId),
+  return customFetch<CountLine>(getSaveLocationCountLineForAccountUrl(sessionId,locationId,itemId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countLineInput)
   }
 );}
@@ -3524,18 +3723,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveLocationCountLineForAccountMutationError = ErrorType<void>
     export type SaveLocationCountLineForAccountMutationVariables = {sessionId: string;locationId: string;itemId: string;data: BodyType<CountLineInput>}
 
-    /**
- * @summary Save a catalog item's count at one session location
- */
+    /** @summary Save a catalog item's count at one session location */
 export const useSaveLocationCountLineForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveLocationCountLineForAccount>>, TError,SaveLocationCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof saveLocationCountLineForAccount>>,
         TError,
         SaveLocationCountLineForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getSaveLocationCountLineForAccountMutationOptions(options));
+      return useMutation(getSaveLocationCountLineForAccountMutationOptions(options), queryClient);
     }
 
 export const getDeleteLocationCountLineForAccountUrl = (sessionId: string,
@@ -3602,18 +3799,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteLocationCountLineForAccountMutationError = ErrorType<void>
     export type DeleteLocationCountLineForAccountMutationVariables = {sessionId: string;locationId: string;itemId: string}
 
-    /**
- * @summary Delete a catalog item's count line at one session location
- */
+    /** @summary Delete a catalog item's count line at one session location */
 export const useDeleteLocationCountLineForAccount = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteLocationCountLineForAccount>>, TError,DeleteLocationCountLineForAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteLocationCountLineForAccount>>,
         TError,
         DeleteLocationCountLineForAccountMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteLocationCountLineForAccountMutationOptions(options));
+      return useMutation(getDeleteLocationCountLineForAccountMutationOptions(options), queryClient);
     }
 
 export const getListCountPhotoSetsUrl = (sessionId: string,) => {
@@ -3649,7 +3844,7 @@ export const getListCountPhotoSetsQueryKey = (sessionId: string,) => {
     }
 
 
-export const getListCountPhotoSetsQueryOptions = <TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListCountPhotoSetsQueryOptions = <TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -3664,25 +3859,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: sessionId !== null && sessionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListCountPhotoSetsQueryResult = NonNullable<Awaited<ReturnType<typeof listCountPhotoSets>>>
 export type ListCountPhotoSetsQueryError = ErrorType<void>
 
 
-/**
- * @summary List photo sets in a count session
- */
-
+/** @summary List photo sets in a count session */
 export function useListCountPhotoSets<TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(
- sessionId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ sessionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCountPhotoSets>>,
+          TError,
+          Awaited<ReturnType<typeof listCountPhotoSets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List photo sets in a count session */
+export function useListCountPhotoSets<TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCountPhotoSets>>,
+          TError,
+          Awaited<ReturnType<typeof listCountPhotoSets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List photo sets in a count session */
+export function useListCountPhotoSets<TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List photo sets in a count session */
+export function useListCountPhotoSets<TData = Awaited<ReturnType<typeof listCountPhotoSets>>, TError = ErrorType<void>>(
+ sessionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCountPhotoSets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListCountPhotoSetsQueryOptions(sessionId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3707,25 +3926,11 @@ export const getCreateCountPhotoSetUrl = (sessionId: string,) => {
 export const createCountPhotoSet = async (sessionId: string,
     countPhotoSetInput: CountPhotoSetInput, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSet> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountPhotoSet>(getCreateCountPhotoSetUrl(sessionId),
+  return customFetch<CountPhotoSet>(getCreateCountPhotoSetUrl(sessionId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countPhotoSetInput)
   }
 );}
@@ -3768,18 +3973,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateCountPhotoSetMutationError = ErrorType<void>
     export type CreateCountPhotoSetMutationVariables = {sessionId: string;data: BodyType<CountPhotoSetInput>}
 
-    /**
- * @summary Create a session- and location-scoped photo set
- */
+    /** @summary Create a session- and location-scoped photo set */
 export const useCreateCountPhotoSet = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCountPhotoSet>>, TError,CreateCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createCountPhotoSet>>,
         TError,
         CreateCountPhotoSetMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateCountPhotoSetMutationOptions(options));
+      return useMutation(getCreateCountPhotoSetMutationOptions(options), queryClient);
     }
 
 export const getUpdateCountPhotoSetUrl = (photoSetId: string,) => {
@@ -3796,25 +3999,11 @@ export const getUpdateCountPhotoSetUrl = (photoSetId: string,) => {
 export const updateCountPhotoSet = async (photoSetId: string,
     countPhotoSetInput: CountPhotoSetInput, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSet> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountPhotoSet>(getUpdateCountPhotoSetUrl(photoSetId),
+  return customFetch<CountPhotoSet>(getUpdateCountPhotoSetUrl(photoSetId),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countPhotoSetInput)
   }
 );}
@@ -3857,18 +4046,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateCountPhotoSetMutationError = ErrorType<void>
     export type UpdateCountPhotoSetMutationVariables = {photoSetId: string;data: BodyType<CountPhotoSetInput>}
 
-    /**
- * @summary Save photo order, composition, and manual pins
- */
+    /** @summary Save photo order, composition, and manual pins */
 export const useUpdateCountPhotoSet = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCountPhotoSet>>, TError,UpdateCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateCountPhotoSet>>,
         TError,
         UpdateCountPhotoSetMutationVariables,
         TContext
       > => {
-      return useMutation(getUpdateCountPhotoSetMutationOptions(options));
+      return useMutation(getUpdateCountPhotoSetMutationOptions(options), queryClient);
     }
 
 export const getDeleteCountPhotoSetUrl = (photoSetId: string,) => {
@@ -3931,18 +4118,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteCountPhotoSetMutationError = ErrorType<void>
     export type DeleteCountPhotoSetMutationVariables = {photoSetId: string}
 
-    /**
- * @summary Delete a photo set
- */
+    /** @summary Delete a photo set */
 export const useDeleteCountPhotoSet = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCountPhotoSet>>, TError,DeleteCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof deleteCountPhotoSet>>,
         TError,
         DeleteCountPhotoSetMutationVariables,
         TContext
       > => {
-      return useMutation(getDeleteCountPhotoSetMutationOptions(options));
+      return useMutation(getDeleteCountPhotoSetMutationOptions(options), queryClient);
     }
 
 export const getApplyCountPhotoSetUrl = (photoSetId: string,) => {
@@ -3959,25 +4144,11 @@ export const getApplyCountPhotoSetUrl = (photoSetId: string,) => {
 export const applyCountPhotoSet = async (photoSetId: string,
     countPhotoReview?: CountPhotoReview, options?: Parameters<typeof customFetch>[1]): Promise<CountPhotoSetApplyResult> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<CountPhotoSetApplyResult>(getApplyCountPhotoSetUrl(photoSetId),
+  return customFetch<CountPhotoSetApplyResult>(getApplyCountPhotoSetUrl(photoSetId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(countPhotoReview)
   }
 );}
@@ -4020,18 +4191,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ApplyCountPhotoSetMutationError = ErrorType<void>
     export type ApplyCountPhotoSetMutationVariables = {photoSetId: string;data?: BodyType<CountPhotoReview>}
 
-    /**
- * @summary Apply reviewed pin totals to primary singles
- */
+    /** @summary Apply reviewed pin totals to primary singles */
 export const useApplyCountPhotoSet = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCountPhotoSet>>, TError,ApplyCountPhotoSetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof applyCountPhotoSet>>,
         TError,
         ApplyCountPhotoSetMutationVariables,
         TContext
       > => {
-      return useMutation(getApplyCountPhotoSetMutationOptions(options));
+      return useMutation(getApplyCountPhotoSetMutationOptions(options), queryClient);
     }
 
 export const getGetYardSummaryUrl = (params?: GetYardSummaryParams,) => {
@@ -4074,7 +4243,7 @@ export const getGetYardSummaryQueryKey = (params?: GetYardSummaryParams,) => {
     }
 
 
-export const getGetYardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(params?: GetYardSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetYardSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(params?: GetYardSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4089,25 +4258,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetYardSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getYardSummary>>>
 export type GetYardSummaryQueryError = ErrorType<unknown>
 
 
-/**
- * @summary Get an overview of the catalog and recent counts
- */
-
+/** @summary Get an overview of the catalog and recent counts */
 export function useGetYardSummary<TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(
- params?: GetYardSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ params: undefined |  GetYardSummaryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getYardSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get an overview of the catalog and recent counts */
+export function useGetYardSummary<TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(
+ params?: GetYardSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getYardSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get an overview of the catalog and recent counts */
+export function useGetYardSummary<TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(
+ params?: GetYardSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get an overview of the catalog and recent counts */
+export function useGetYardSummary<TData = Awaited<ReturnType<typeof getYardSummary>>, TError = ErrorType<unknown>>(
+ params?: GetYardSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardSummary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetYardSummaryQueryOptions(params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4139,25 +4332,11 @@ export const getRequestImageUploadUrlUrl = (params?: RequestImageUploadUrlParams
 export const requestImageUploadUrl = async (imageUploadInput: ImageUploadInput,
     params?: RequestImageUploadUrlParams, options?: Parameters<typeof customFetch>[1]): Promise<ImageUploadUrl> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<ImageUploadUrl>(getRequestImageUploadUrlUrl(params),
+  return customFetch<ImageUploadUrl>(getRequestImageUploadUrlUrl(params),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(imageUploadInput)
   }
 );}
@@ -4200,18 +4379,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestImageUploadUrlMutationError = ErrorType<unknown>
     export type RequestImageUploadUrlMutationVariables = {data: BodyType<ImageUploadInput>;params?: RequestImageUploadUrlParams}
 
-    /**
- * @summary Request a protected image upload URL
- */
+    /** @summary Request a protected image upload URL */
 export const useRequestImageUploadUrl = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestImageUploadUrl>>, TError,RequestImageUploadUrlMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof requestImageUploadUrl>>,
         TError,
         RequestImageUploadUrlMutationVariables,
         TContext
       > => {
-      return useMutation(getRequestImageUploadUrlMutationOptions(options));
+      return useMutation(getRequestImageUploadUrlMutationOptions(options), queryClient);
     }
 
 export const getGetProtectedImageAssetUrl = (objectPath: string,
@@ -4258,7 +4435,7 @@ export const getGetProtectedImageAssetQueryKey = (objectPath: string,
 
 
 export const getGetProtectedImageAssetQueryOptions = <TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(objectPath: string,
-    params?: GetProtectedImageAssetParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+    params?: GetProtectedImageAssetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4273,26 +4450,53 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: objectPath !== null && objectPath !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: objectPath !== null && objectPath !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetProtectedImageAssetQueryResult = NonNullable<Awaited<ReturnType<typeof getProtectedImageAsset>>>
 export type GetProtectedImageAssetQueryError = ErrorType<void>
 
 
-/**
- * @summary Retrieve a protected image in the active yard
- */
-
+/** @summary Retrieve a protected image in the active yard */
 export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(
  objectPath: string,
-    params?: GetProtectedImageAssetParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+    params: undefined |  GetProtectedImageAssetParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProtectedImageAsset>>,
+          TError,
+          Awaited<ReturnType<typeof getProtectedImageAsset>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Retrieve a protected image in the active yard */
+export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(
+ objectPath: string,
+    params?: GetProtectedImageAssetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProtectedImageAsset>>,
+          TError,
+          Awaited<ReturnType<typeof getProtectedImageAsset>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Retrieve a protected image in the active yard */
+export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(
+ objectPath: string,
+    params?: GetProtectedImageAssetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Retrieve a protected image in the active yard */
+export function useGetProtectedImageAsset<TData = Awaited<ReturnType<typeof getProtectedImageAsset>>, TError = ErrorType<void>>(
+ objectPath: string,
+    params?: GetProtectedImageAssetParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProtectedImageAsset>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetProtectedImageAssetQueryOptions(objectPath,params,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4333,7 +4537,7 @@ export const getGetPersonalYardNameQueryKey = () => {
     }
 
 
-export const getGetPersonalYardNameQueryOptions = <TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetPersonalYardNameQueryOptions = <TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4348,22 +4552,45 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetPersonalYardNameQueryResult = NonNullable<Awaited<ReturnType<typeof getPersonalYardName>>>
 export type GetPersonalYardNameQueryError = ErrorType<unknown>
 
 
-
 export function useGetPersonalYardName<TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPersonalYardName>>,
+          TError,
+          Awaited<ReturnType<typeof getPersonalYardName>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPersonalYardName<TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPersonalYardName>>,
+          TError,
+          Awaited<ReturnType<typeof getPersonalYardName>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPersonalYardName<TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPersonalYardName<TData = Awaited<ReturnType<typeof getPersonalYardName>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalYardName>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPersonalYardNameQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4384,25 +4611,11 @@ export const getSavePersonalYardNameUrl = () => {
 
 export const savePersonalYardName = async (yardWorkspaceInput: YardWorkspaceInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInput> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardWorkspaceInput>(getSavePersonalYardNameUrl(),
+  return customFetch<YardWorkspaceInput>(getSavePersonalYardNameUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardWorkspaceInput)
   }
 );}
@@ -4447,13 +4660,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useSavePersonalYardName = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePersonalYardName>>, TError,SavePersonalYardNameMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof savePersonalYardName>>,
         TError,
         SavePersonalYardNameMutationVariables,
         TContext
       > => {
-      return useMutation(getSavePersonalYardNameMutationOptions(options));
+      return useMutation(getSavePersonalYardNameMutationOptions(options), queryClient);
     }
 
 export const getGetPersonalSettingsUrl = () => {
@@ -4489,7 +4702,7 @@ export const getGetPersonalSettingsQueryKey = () => {
     }
 
 
-export const getGetPersonalSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetPersonalSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4504,25 +4717,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetPersonalSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getPersonalSettings>>>
 export type GetPersonalSettingsQueryError = ErrorType<void>
 
 
-/**
- * @summary Get the authenticated user's personal counting settings
- */
-
+/** @summary Get the authenticated user's personal counting settings */
 export function useGetPersonalSettings<TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPersonalSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getPersonalSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the authenticated user's personal counting settings */
+export function useGetPersonalSettings<TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPersonalSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getPersonalSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the authenticated user's personal counting settings */
+export function useGetPersonalSettings<TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the authenticated user's personal counting settings */
+export function useGetPersonalSettings<TData = Awaited<ReturnType<typeof getPersonalSettings>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPersonalSettings>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPersonalSettingsQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4546,25 +4783,11 @@ export const getSavePersonalSettingsUrl = () => {
  */
 export const savePersonalSettings = async (personalSettingsInput: PersonalSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<PersonalSettings> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<PersonalSettings>(getSavePersonalSettingsUrl(),
+  return customFetch<PersonalSettings>(getSavePersonalSettingsUrl(),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(personalSettingsInput)
   }
 );}
@@ -4607,18 +4830,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SavePersonalSettingsMutationError = ErrorType<void>
     export type SavePersonalSettingsMutationVariables = {data: BodyType<PersonalSettingsInput>}
 
-    /**
- * @summary Save the authenticated user's personal counting settings
- */
+    /** @summary Save the authenticated user's personal counting settings */
 export const useSavePersonalSettings = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof savePersonalSettings>>, TError,SavePersonalSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof savePersonalSettings>>,
         TError,
         SavePersonalSettingsMutationVariables,
         TContext
       > => {
-      return useMutation(getSavePersonalSettingsMutationOptions(options));
+      return useMutation(getSavePersonalSettingsMutationOptions(options), queryClient);
     }
 
 export const getRenameYardWorkspaceUrl = (workspaceId: string,) => {
@@ -4632,25 +4853,11 @@ export const getRenameYardWorkspaceUrl = (workspaceId: string,) => {
 export const renameYardWorkspace = async (workspaceId: string,
     yardWorkspaceInput: YardWorkspaceInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInput> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardWorkspaceInput>(getRenameYardWorkspaceUrl(workspaceId),
+  return customFetch<YardWorkspaceInput>(getRenameYardWorkspaceUrl(workspaceId),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardWorkspaceInput)
   }
 );}
@@ -4695,13 +4902,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export const useRenameYardWorkspace = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameYardWorkspace>>, TError,RenameYardWorkspaceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof renameYardWorkspace>>,
         TError,
         RenameYardWorkspaceMutationVariables,
         TContext
       > => {
-      return useMutation(getRenameYardWorkspaceMutationOptions(options));
+      return useMutation(getRenameYardWorkspaceMutationOptions(options), queryClient);
     }
 
 export const getListYardWorkspacesUrl = () => {
@@ -4737,7 +4944,7 @@ export const getListYardWorkspacesQueryKey = () => {
     }
 
 
-export const getListYardWorkspacesQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaces>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListYardWorkspacesQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaces>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4752,25 +4959,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListYardWorkspacesQueryResult = NonNullable<Awaited<ReturnType<typeof listYardWorkspaces>>>
 export type ListYardWorkspacesQueryError = ErrorType<unknown>
 
 
-/**
- * @summary List company workspaces the signed-in user belongs to
- */
-
+/** @summary List company workspaces the signed-in user belongs to */
 export function useListYardWorkspaces<TData = Awaited<ReturnType<typeof listYardWorkspaces>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardWorkspaces>>,
+          TError,
+          Awaited<ReturnType<typeof listYardWorkspaces>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List company workspaces the signed-in user belongs to */
+export function useListYardWorkspaces<TData = Awaited<ReturnType<typeof listYardWorkspaces>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardWorkspaces>>,
+          TError,
+          Awaited<ReturnType<typeof listYardWorkspaces>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List company workspaces the signed-in user belongs to */
+export function useListYardWorkspaces<TData = Awaited<ReturnType<typeof listYardWorkspaces>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List company workspaces the signed-in user belongs to */
+export function useListYardWorkspaces<TData = Awaited<ReturnType<typeof listYardWorkspaces>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaces>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListYardWorkspacesQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4794,25 +5025,11 @@ export const getCreateYardWorkspaceUrl = () => {
  */
 export const createYardWorkspace = async (yardWorkspaceInput: YardWorkspaceInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspace> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardWorkspace>(getCreateYardWorkspaceUrl(),
+  return customFetch<YardWorkspace>(getCreateYardWorkspaceUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardWorkspaceInput)
   }
 );}
@@ -4855,18 +5072,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateYardWorkspaceMutationError = ErrorType<unknown>
     export type CreateYardWorkspaceMutationVariables = {data: BodyType<YardWorkspaceInput>}
 
-    /**
- * @summary Create a company workspace
- */
+    /** @summary Create a company workspace */
 export const useCreateYardWorkspace = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardWorkspace>>, TError,CreateYardWorkspaceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createYardWorkspace>>,
         TError,
         CreateYardWorkspaceMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateYardWorkspaceMutationOptions(options));
+      return useMutation(getCreateYardWorkspaceMutationOptions(options), queryClient);
     }
 
 export const getListYardWorkspaceMembersUrl = (workspaceId: string,) => {
@@ -4902,7 +5117,7 @@ export const getListYardWorkspaceMembersQueryKey = (workspaceId: string,) => {
     }
 
 
-export const getListYardWorkspaceMembersQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListYardWorkspaceMembersQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4917,25 +5132,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListYardWorkspaceMembersQueryResult = NonNullable<Awaited<ReturnType<typeof listYardWorkspaceMembers>>>
 export type ListYardWorkspaceMembersQueryError = ErrorType<void>
 
 
-/**
- * @summary List members of a workspace
- */
-
+/** @summary List members of a workspace */
 export function useListYardWorkspaceMembers<TData = Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError = ErrorType<void>>(
- workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ workspaceId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardWorkspaceMembers>>,
+          TError,
+          Awaited<ReturnType<typeof listYardWorkspaceMembers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List members of a workspace */
+export function useListYardWorkspaceMembers<TData = Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardWorkspaceMembers>>,
+          TError,
+          Awaited<ReturnType<typeof listYardWorkspaceMembers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List members of a workspace */
+export function useListYardWorkspaceMembers<TData = Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List members of a workspace */
+export function useListYardWorkspaceMembers<TData = Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceMembers>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListYardWorkspaceMembersQueryOptions(workspaceId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -4979,7 +5218,7 @@ export const getListYardWorkspaceInvitationsQueryKey = (workspaceId: string,) =>
     }
 
 
-export const getListYardWorkspaceInvitationsQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListYardWorkspaceInvitationsQueryOptions = <TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4994,25 +5233,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListYardWorkspaceInvitationsQueryResult = NonNullable<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>>
 export type ListYardWorkspaceInvitationsQueryError = ErrorType<void>
 
 
-/**
- * @summary List invitations for a workspace
- */
-
+/** @summary List invitations for a workspace */
 export function useListYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(
- workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ workspaceId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardWorkspaceInvitations>>,
+          TError,
+          Awaited<ReturnType<typeof listYardWorkspaceInvitations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List invitations for a workspace */
+export function useListYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listYardWorkspaceInvitations>>,
+          TError,
+          Awaited<ReturnType<typeof listYardWorkspaceInvitations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List invitations for a workspace */
+export function useListYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List invitations for a workspace */
+export function useListYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listYardWorkspaceInvitations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListYardWorkspaceInvitationsQueryOptions(workspaceId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5037,25 +5300,11 @@ export const getCreateYardWorkspaceInvitationUrl = (workspaceId: string,) => {
 export const createYardWorkspaceInvitation = async (workspaceId: string,
     yardWorkspaceInvitationInput: YardWorkspaceInvitationInput, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspaceInvitation> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardWorkspaceInvitation>(getCreateYardWorkspaceInvitationUrl(workspaceId),
+  return customFetch<YardWorkspaceInvitation>(getCreateYardWorkspaceInvitationUrl(workspaceId),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardWorkspaceInvitationInput)
   }
 );}
@@ -5098,18 +5347,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateYardWorkspaceInvitationMutationError = ErrorType<void>
     export type CreateYardWorkspaceInvitationMutationVariables = {workspaceId: string;data: BodyType<YardWorkspaceInvitationInput>}
 
-    /**
- * @summary Invite an email address to a workspace
- */
+    /** @summary Invite an email address to a workspace */
 export const useCreateYardWorkspaceInvitation = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createYardWorkspaceInvitation>>, TError,CreateYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createYardWorkspaceInvitation>>,
         TError,
         CreateYardWorkspaceInvitationMutationVariables,
         TContext
       > => {
-      return useMutation(getCreateYardWorkspaceInvitationMutationOptions(options));
+      return useMutation(getCreateYardWorkspaceInvitationMutationOptions(options), queryClient);
     }
 
 export const getListMyYardWorkspaceInvitationsUrl = () => {
@@ -5145,7 +5392,7 @@ export const getListMyYardWorkspaceInvitationsQueryKey = () => {
     }
 
 
-export const getListMyYardWorkspaceInvitationsQueryOptions = <TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListMyYardWorkspaceInvitationsQueryOptions = <TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -5160,25 +5407,49 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type ListMyYardWorkspaceInvitationsQueryResult = NonNullable<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>>
 export type ListMyYardWorkspaceInvitationsQueryError = ErrorType<unknown>
 
 
-/**
- * @summary List invitations sent to the signed-in account's verified email addresses
- */
-
+/** @summary List invitations sent to the signed-in account's verified email addresses */
 export function useListMyYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>,
+          TError,
+          Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List invitations sent to the signed-in account's verified email addresses */
+export function useListMyYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>,
+          TError,
+          Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List invitations sent to the signed-in account's verified email addresses */
+export function useListMyYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary List invitations sent to the signed-in account's verified email addresses */
+export function useListMyYardWorkspaceInvitations<TData = Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMyYardWorkspaceInvitations>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListMyYardWorkspaceInvitationsQueryOptions(options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5202,25 +5473,11 @@ export const getAcceptYardWorkspaceInvitationUrl = () => {
  */
 export const acceptYardWorkspaceInvitation = async (yardWorkspaceInvitationAcceptance: YardWorkspaceInvitationAcceptance, options?: Parameters<typeof customFetch>[1]): Promise<YardWorkspace> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<YardWorkspace>(getAcceptYardWorkspaceInvitationUrl(),
+  return customFetch<YardWorkspace>(getAcceptYardWorkspaceInvitationUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(yardWorkspaceInvitationAcceptance)
   }
 );}
@@ -5263,18 +5520,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AcceptYardWorkspaceInvitationMutationError = ErrorType<void>
     export type AcceptYardWorkspaceInvitationMutationVariables = {data: BodyType<YardWorkspaceInvitationAcceptance>}
 
-    /**
- * @summary Accept an invitation after confirming the signed-in account's verified email
- */
+    /** @summary Accept an invitation after confirming the signed-in account's verified email */
 export const useAcceptYardWorkspaceInvitation = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>, TError,AcceptYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof acceptYardWorkspaceInvitation>>,
         TError,
         AcceptYardWorkspaceInvitationMutationVariables,
         TContext
       > => {
-      return useMutation(getAcceptYardWorkspaceInvitationMutationOptions(options));
+      return useMutation(getAcceptYardWorkspaceInvitationMutationOptions(options), queryClient);
     }
 
 export const getRevokeYardWorkspaceInvitationUrl = (workspaceId: string,
@@ -5339,18 +5594,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RevokeYardWorkspaceInvitationMutationError = ErrorType<void>
     export type RevokeYardWorkspaceInvitationMutationVariables = {workspaceId: string;invitationId: string}
 
-    /**
- * @summary Revoke a pending workspace invitation
- */
+    /** @summary Revoke a pending workspace invitation */
 export const useRevokeYardWorkspaceInvitation = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>, TError,RevokeYardWorkspaceInvitationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof revokeYardWorkspaceInvitation>>,
         TError,
         RevokeYardWorkspaceInvitationMutationVariables,
         TContext
       > => {
-      return useMutation(getRevokeYardWorkspaceInvitationMutationOptions(options));
+      return useMutation(getRevokeYardWorkspaceInvitationMutationOptions(options), queryClient);
     }
 
 export const getRemoveYardWorkspaceMemberUrl = (workspaceId: string,
@@ -5415,18 +5668,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RemoveYardWorkspaceMemberMutationError = ErrorType<void>
     export type RemoveYardWorkspaceMemberMutationVariables = {workspaceId: string;userId: string}
 
-    /**
- * @summary Remove a member from a workspace
- */
+    /** @summary Remove a member from a workspace */
 export const useRemoveYardWorkspaceMember = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeYardWorkspaceMember>>, TError,RemoveYardWorkspaceMemberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof removeYardWorkspaceMember>>,
         TError,
         RemoveYardWorkspaceMemberMutationVariables,
         TContext
       > => {
-      return useMutation(getRemoveYardWorkspaceMemberMutationOptions(options));
+      return useMutation(getRemoveYardWorkspaceMemberMutationOptions(options), queryClient);
     }
 
 export const getGetYardWorkspacePrivateCopyUrl = (workspaceId: string,) => {
@@ -5463,7 +5714,7 @@ export const getGetYardWorkspacePrivateCopyQueryKey = (workspaceId: string,) => 
     }
 
 
-export const getGetYardWorkspacePrivateCopyQueryOptions = <TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetYardWorkspacePrivateCopyQueryOptions = <TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -5478,7 +5729,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 
 
 
-   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, enabled: workspaceId !== null && workspaceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
 export type GetYardWorkspacePrivateCopyQueryResult = NonNullable<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>>
@@ -5486,17 +5737,53 @@ export type GetYardWorkspacePrivateCopyQueryError = ErrorType<void>
 
 
 /**
+ * Only the workspace owner can view the private catalog counts and whether they have already been copied.
  * @summary Preview the signed-in owner's private yard copy
  */
-
 export function useGetYardWorkspacePrivateCopy<TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(
- workspaceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
-
- ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+ workspaceId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>,
+          TError,
+          Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only the workspace owner can view the private catalog counts and whether they have already been copied.
+ * @summary Preview the signed-in owner's private yard copy
+ */
+export function useGetYardWorkspacePrivateCopy<TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>,
+          TError,
+          Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only the workspace owner can view the private catalog counts and whether they have already been copied.
+ * @summary Preview the signed-in owner's private yard copy
+ */
+export function useGetYardWorkspacePrivateCopy<TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Only the workspace owner can view the private catalog counts and whether they have already been copied.
+ * @summary Preview the signed-in owner's private yard copy
+ */
+export function useGetYardWorkspacePrivateCopy<TData = Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError = ErrorType<void>>(
+ workspaceId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getYardWorkspacePrivateCopy>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetYardWorkspacePrivateCopyQueryOptions(workspaceId,options)
 
-  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -5569,16 +5856,17 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CopyYardWorkspacePrivateDataMutationVariables = {workspaceId: string}
 
     /**
+ * Copies catalog items, saved count sessions, count lines, and protected photos without changing the private source. A workspace can receive this private source once.
  * @summary Copy the owner's private yard into the workspace
  */
 export const useCopyYardWorkspacePrivateData = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>, TError,CopyYardWorkspacePrivateDataMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- ): UseMutationResult<
+ , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof copyYardWorkspacePrivateData>>,
         TError,
         CopyYardWorkspacePrivateDataMutationVariables,
         TContext
       > => {
-      return useMutation(getCopyYardWorkspacePrivateDataMutationOptions(options));
+      return useMutation(getCopyYardWorkspacePrivateDataMutationOptions(options), queryClient);
     }
 

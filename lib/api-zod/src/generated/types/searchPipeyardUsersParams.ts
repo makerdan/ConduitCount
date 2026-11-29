@@ -7,9 +7,9 @@
  */
 
 export type SearchPipeyardUsersParams = {
-/**
- * @minLength 2
- * @maxLength 120
- */
-query: string;
+  /**
+   * @minLength 2
+   * @maxLength 120
+   */
+  query: string;
 };

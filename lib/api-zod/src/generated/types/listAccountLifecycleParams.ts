@@ -8,14 +8,12 @@
 import type { ListAccountLifecycleStatus } from './listAccountLifecycleStatus';
 
 export type ListAccountLifecycleParams = {
-/**
- * @maxLength 200
- */
-query?: string;
-status?: ListAccountLifecycleStatus;
-/**
- * @minimum 0
- * @maximum 1000000
- */
-offset?: number;
+  /** @maxLength 200 */
+  query?: string;
+  status?: ListAccountLifecycleStatus;
+  /**
+   * @minimum 0
+   * @maximum 1000000
+   */
+  offset?: number;
 };

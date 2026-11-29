@@ -7,10 +7,10 @@
  */
 
 export type GetPipeyardAdminAnalyticsParams = {
-/**
- * Number of UTC calendar days to include, including today (maximum 90).
- * @minimum 1
- * @maximum 90
- */
-days?: number;
+  /**
+   * Number of UTC calendar days to include, including today (maximum 90).
+   * @minimum 1
+   * @maximum 90
+   */
+  days?: number;
 };

@@ -1147,16 +1147,14 @@ export type CountRevisionParameter = string;
 export type WorkspaceIdParameter = string;
 
 export type ListAccountLifecycleParams = {
-/**
- * @maxLength 200
- */
-query?: string;
-status?: ListAccountLifecycleStatus;
-/**
- * @minimum 0
- * @maximum 1000000
- */
-offset?: number;
+  /** @maxLength 200 */
+  query?: string;
+  status?: ListAccountLifecycleStatus;
+  /**
+   * @minimum 0
+   * @maximum 1000000
+   */
+  offset?: number;
 };
 
 export type ListAccountLifecycleStatus = typeof ListAccountLifecycleStatus[keyof typeof ListAccountLifecycleStatus];
@@ -1172,75 +1170,59 @@ export const ListAccountLifecycleStatus = {
 } as const;
 
 export type SearchPipeyardUsersParams = {
-/**
- * @minLength 2
- * @maxLength 120
- */
-query: string;
+  /**
+   * @minLength 2
+   * @maxLength 120
+   */
+  query: string;
 };
 
 export type GetPipeyardAdminAnalyticsParams = {
-/**
- * Number of UTC calendar days to include, including today (maximum 90).
- * @minimum 1
- * @maximum 90
- */
-days?: number;
+  /**
+   * Number of UTC calendar days to include, including today (maximum 90).
+   * @minimum 1
+   * @maximum 90
+   */
+  days?: number;
 };
 
 export type ListYardItemsParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type CreateYardItemParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type ImportSuppliedCatalogParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type ListCountSessionsParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type CreateCountSessionParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type GetYardSummaryParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type RequestImageUploadUrlParams = {
-/**
- * Target account ID, honored only for a verified administrator
- */
-userId?: TargetUserIdQueryParameter;
+  /** Target account ID, honored only for a verified administrator */
+  userId?: TargetUserIdQueryParameter;
 };
 
 export type GetProtectedImageAssetParams = {
-/**
- * Require the image to still be attached to this saved count session in the selected Yard.
- */
-reportSessionId?: string;
+  /** Require the image to still be attached to this saved count session in the selected Yard. */
+  reportSessionId?: string;
 };
 
