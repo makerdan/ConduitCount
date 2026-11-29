@@ -245,7 +245,7 @@ function ProtectedSettings() { return <Protect><PersonalSettingsPage/></Protect>
 function Welcome() {
   return <div className="viewport-fill bg-[#f1f0e9] text-[#26332f]">
     <header className="public-header flex flex-wrap items-center justify-between gap-4 bg-[#202f2d] px-5 py-4 sm:px-10">
-      <Brand/><div className="flex items-center gap-2"><Link href="/sign-in" className="rounded-lg px-4 py-2 text-sm font-semibold text-[#dce2dc] hover:bg-white/10" data-testid="link-sign-in">Sign in</Link><Link href="/sign-up" className="rounded-lg bg-[#e1ad56] px-4 py-2 text-sm font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-sign-up">Create account</Link></div>
+      <Brand/><div className="flex items-center gap-2"><Link href="/sign-in" className="rounded-lg px-4 py-2 text-sm font-semibold text-[#dce2dc] hover:bg-white/10" data-testid="link-sign-in">Sign in</Link><Link href="/sign-up" className="rounded-lg bg-[#e1ad56] px-4 py-2 text-sm font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-sign-up">Request beta access</Link></div>
     </header>
     <main>
       <section className="yard-grid relative overflow-hidden bg-[#263734] px-6 py-20 text-[#f7f4e9] sm:px-12 sm:py-28 lg:px-[9vw]">
@@ -257,10 +257,13 @@ function Welcome() {
           <div className="absolute right-[78%] top-[17%] h-[250px] w-3 rotate-[-8deg] bg-[#d8a44e]"/>
         </div>
         <div className="relative max-w-[780px] entrance">
-          <div className="mono mb-6 inline-flex items-center gap-2 rounded-full border border-white/20 px-3 py-1.5 text-[11px] uppercase tracking-[.15em] text-[#e1b45f]"><span className="h-2 w-2 rounded-full bg-[#e1b45f]"/>Inventory, without the guesswork</div>
+          <div className="mb-7 max-w-[510px] rounded-xl border border-[#e1ad56]/40 bg-[#202f2d] p-4 sm:p-5">
+            <div className="mono inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[.15em] text-[#e1b45f]"><span className="h-2 w-2 shrink-0 rounded-full bg-[#e1b45f]"/>Closed beta testing</div>
+            <p className="mt-3 text-base leading-7 text-[#f7f4e9]">New users must be approved before access is granted. Creating an account does not provide immediate access.</p>
+          </div>
           <h1 className="brand max-w-[760px] text-5xl font-bold leading-[1.03] tracking-[-.055em] sm:text-7xl">Every Length.<br/><span className="text-[#e1ad56]">Every Count.</span><br/>Accounted For.</h1>
           <p className="mt-7 max-w-[510px] text-base leading-7 text-[#d1dad3] sm:text-lg">A straightforward inventory tool for pipe and strut Yards. Count singles, bundles and vendor lifts; leave with exact pieces and linear feet.</p>
-          <div className="mt-9 flex flex-wrap gap-3"><Link href="/sign-up" className="inline-flex min-h-12 items-center gap-3 rounded-lg bg-[#e1ad56] px-5 font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-start-counting">Set up your yard <ArrowRight size={17}/></Link><Link href="/sign-in" className="inline-flex min-h-12 items-center rounded-lg border border-white/25 px-5 font-semibold text-white hover:bg-white/10" data-testid="link-existing-account">I have an account</Link></div>
+          <div className="mt-9 flex flex-wrap gap-3"><Link href="/sign-up" className="inline-flex min-h-12 items-center gap-3 rounded-lg bg-[#e1ad56] px-5 font-bold text-[#20302d] hover:bg-[#efbd67]" data-testid="link-start-counting">Request beta access <ArrowRight size={17}/></Link><Link href="/sign-in" className="inline-flex min-h-12 items-center rounded-lg border border-white/25 px-5 font-semibold text-white hover:bg-white/10" data-testid="link-existing-account">I have an account</Link></div>
           <div className="mt-14 flex flex-wrap gap-x-8 gap-y-3 text-xs text-[#b8c4bd]"><span className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#e1ad56]"/>Saved as you work</span><span className="flex items-center gap-2"><Package size={15} className="text-[#e1ad56]"/>Singles, bundles & lifts</span><span className="flex items-center gap-2"><ClipboardList size={15} className="text-[#e1ad56]"/>Print or export totals</span></div>
         </div>
       </section>
