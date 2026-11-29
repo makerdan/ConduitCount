@@ -54,6 +54,45 @@ async function assertReachable(page, locator, label) {
     }
     if (remaining > 0) window.scrollBy(0, -remaining);
   });
+  // Clerk's mobile profile navigation animates between the menu and its pages.
+  // Check the final position rather than sampling the control mid-transition.
+  await locator.evaluate(async element => {
+    const deadline = performance.now() + 1200;
+    let stableSince = 0;
+    let previousRect;
+    while (performance.now() < deadline) {
+      const rect = element.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(centerX, centerY);
+      let clipped = false;
+      for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (/(auto|scroll|hidden|clip)/.test(`${style.overflowY} ${style.overflowX}`)) {
+          const bounds = parent.getBoundingClientRect();
+          if (rect.bottom > bounds.bottom + 1 || rect.top < bounds.top - 1 ||
+              rect.left < bounds.left - 1 || rect.right > bounds.right + 1) {
+            clipped = true;
+          }
+        }
+      }
+      const reachable = rect.left >= -1 && rect.right <= innerWidth + 1 &&
+        rect.top >= -1 && rect.bottom <= innerHeight + 1 &&
+        Boolean(hit && (element === hit || element.contains(hit))) && !clipped;
+      const currentRect = [rect.left, rect.top, rect.right, rect.bottom];
+      const now = performance.now();
+      const stable = previousRect &&
+        currentRect.every((value, index) => Math.abs(value - previousRect[index]) < 0.5);
+      if (reachable && stable) {
+        stableSince ||= now;
+        if (now - stableSince >= 100) return;
+      } else {
+        stableSince = 0;
+      }
+      previousRect = currentRect;
+      await new Promise(requestAnimationFrame);
+    }
+  });
   const result = await locator.evaluate(element => {
     const rect = element.getBoundingClientRect();
     const hit = document.elementFromPoint(
@@ -84,12 +123,33 @@ async function assertReachable(page, locator, label) {
       hitClass: typeof hit?.className === 'string' ? hit.className : '',
     };
   });
-  assert.ok(
-    result.left >= -1 && result.right <= result.viewportWidth + 1 &&
-      result.top >= -1 && result.bottom <= result.viewportHeight + 1 &&
-      result.receivesPointer && !result.clipped,
-    `${label} is not reachable: ${JSON.stringify(result)}`,
-  );
+  const reachable = result.left >= -1 && result.right <= result.viewportWidth + 1 &&
+    result.top >= -1 && result.bottom <= result.viewportHeight + 1 &&
+    result.receivesPointer && !result.clipped;
+  if (!reachable) {
+    result.ancestors = await locator.evaluate(element => {
+      const ancestors = [];
+      for (let current = element, depth = 0; current && depth < 7;
+        current = current.parentElement, depth += 1) {
+        const rect = current.getBoundingClientRect();
+        const style = getComputedStyle(current);
+        ancestors.push({
+          tag: current.tagName,
+          className: typeof current.className === 'string' ? current.className : '',
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          display: style.display,
+          position: style.position,
+          transform: style.transform,
+          overflowX: style.overflowX,
+          overflowY: style.overflowY,
+        });
+      }
+      return ancestors;
+    });
+  }
+  assert.ok(reachable, `${label} is not reachable: ${JSON.stringify(result)}`);
 }
 
 async function assertFillable(locator, label, value = 'Temporary-only-change-123!') {

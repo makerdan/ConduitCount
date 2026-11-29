@@ -254,6 +254,126 @@ test("catalog PATCH reports safe field names and leaves the row unchanged on rej
   }
 });
 
+test("catalog deletion is blocked by saved photo-set pins and applied totals", { timeout: 30000 }, async (t) => {
+  assert.ok(process.env.DATABASE_URL, "DATABASE_URL is required for saved photo-set deletion coverage");
+  const [{ default: express }, { default: router }, { pool }] = await Promise.all([
+    import("express"), import("./pipeyard"), import("@workspace/db"),
+  ]);
+
+  for (const reference of ["pins", "appliedTotals"] as const) {
+    await t.test(`${reference} preserve the referenced catalog item and photo set`, async () => {
+      const userId = `photo-set-delete-${randomUUID()}`;
+      const workspaceId = randomUUID();
+      const itemId = randomUUID();
+      const sessionId = randomUUID();
+      const photoSetId = randomUUID();
+      const pins = reference === "pins"
+        ? [{ id: "pin-1", x: 25, y: 40, label: "Pinned item", quantity: 3, itemId }]
+        : [];
+      const appliedTotals = reference === "appliedTotals"
+        ? [{ itemId, quantity: 3 }]
+        : [];
+
+      const app = express();
+      app.use(express.json());
+      app.use((req, _res, next) => {
+        const auth = Object.assign(
+          () => ({ userId, tokenType: "session_token" }),
+          { [Symbol.for("@clerk/express.auth")]: true },
+        );
+        (req as unknown as { auth: typeof auth }).auth = auth;
+        next();
+      });
+      app.use("/api", router);
+      const server = app.listen(0, "127.0.0.1");
+
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once("listening", resolve);
+          server.once("error", reject);
+        });
+        const address = server.address();
+        assert.ok(address && typeof address !== "string");
+
+        await pool.query(
+          "INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Photo set delete fixture')",
+          [workspaceId],
+        );
+        await pool.query(
+          "INSERT INTO yard_workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+          [workspaceId, userId],
+        );
+        await pool.query(
+          `INSERT INTO yard_items (id, user_id, workspace_id, vendor, sku, description, unit_length)
+           VALUES ($1, $2, $3, 'Photo set fixture', $4, 'Referenced catalog item', 20)`,
+          [itemId, userId, workspaceId, `PHOTO-DELETE-${itemId}`],
+        );
+        await pool.query(
+          `INSERT INTO yard_count_sessions (id, user_id, workspace_id, title, count_date)
+           VALUES ($1, $2, $3, 'Photo set delete fixture', '2026-11-23')`,
+          [sessionId, userId, workspaceId],
+        );
+        await pool.query(
+          `INSERT INTO yard_count_photo_sets (id, session_id, title, pins, applied_totals)
+           VALUES ($1, $2, 'Saved reference fixture', $3::jsonb, $4::jsonb)`,
+          [photoSetId, sessionId, JSON.stringify(pins), JSON.stringify(appliedTotals)],
+        );
+
+        const response = await fetch(`http://127.0.0.1:${address.port}/api/yard/items/${itemId}`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json", "x-workspace-id": workspaceId },
+          signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(response.status, 409);
+
+        const item = await pool.query("SELECT id FROM yard_items WHERE id = $1", [itemId]);
+        const photoSet = await pool.query(
+          "SELECT id, pins, applied_totals FROM yard_count_photo_sets WHERE id = $1",
+          [photoSetId],
+        );
+        assert.equal(item.rowCount, 1, "the referenced catalog item remains stored");
+        assert.equal(photoSet.rowCount, 1, "the saved photo set remains stored");
+        assert.deepEqual(photoSet.rows[0], {
+          id: photoSetId,
+          pins,
+          applied_totals: appliedTotals,
+        });
+      } finally {
+        if (server.listening) {
+          await new Promise<void>((resolve, reject) => {
+            server.close((error) => error ? reject(error) : resolve());
+          });
+        }
+        await pool.query("DELETE FROM yard_count_photo_sets WHERE id = $1", [photoSetId]);
+        await pool.query("DELETE FROM yard_count_sessions WHERE id = $1", [sessionId]);
+        await pool.query("DELETE FROM yard_items WHERE id = $1", [itemId]);
+        await pool.query(
+          "DELETE FROM yard_workspace_members WHERE workspace_id = $1 AND user_id = $2",
+          [workspaceId, userId],
+        );
+        await pool.query("DELETE FROM yard_workspaces WHERE id = $1", [workspaceId]);
+
+        const remaining = await pool.query(
+          `SELECT
+             (SELECT count(*)::int FROM yard_count_photo_sets WHERE id = $1) AS photo_sets,
+             (SELECT count(*)::int FROM yard_count_sessions WHERE id = $2) AS sessions,
+             (SELECT count(*)::int FROM yard_items WHERE id = $3) AS items,
+             (SELECT count(*)::int FROM yard_workspace_members WHERE workspace_id = $4 AND user_id = $5) AS members,
+             (SELECT count(*)::int FROM yard_workspaces WHERE id = $4) AS workspaces`,
+          [photoSetId, sessionId, itemId, workspaceId, userId],
+        );
+        assert.deepEqual(remaining.rows[0], {
+          photo_sets: 0,
+          sessions: 0,
+          items: 0,
+          members: 0,
+          workspaces: 0,
+        });
+      }
+    });
+  }
+});
+
 test("catalog bundle size survives legacy edits and private-to-shared copies and can be cleared", { timeout: 30000 }, async () => {
   const [{ default: express }, { default: router }, { pool }] = await Promise.all([
     import("express"), import("./pipeyard"), import("@workspace/db"),
