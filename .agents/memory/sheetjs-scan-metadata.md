@@ -9,6 +9,12 @@ official distribution. Compare the installed upstream version with the advisory
 description; do not conceal warnings by renaming the dependency or claiming every
 scanner is clean.
 
+Do not assume every advisory source still has the same ranges. GitHub's advisory
+API can provide explicit fixed-version boundaries while leaving
+`first_patched_version` null for fixes unavailable through npm. A null patched
+field alone does not establish that an official CDN release remains vulnerable;
+compare the affected range and publisher provenance as well.
+
 **Why:** The Replit dependency scanner still flagged the official patched release
 while pnpm's audit was clean. This is a metadata discrepancy, not permission to
 suppress findings without examining their actual fixed-version evidence.
