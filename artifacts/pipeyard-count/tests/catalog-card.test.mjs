@@ -22,6 +22,9 @@ try {
   const { CatalogItemGroups } = await vite.ssrLoadModule(
     '/src/components/catalog-item-groups.tsx',
   );
+  const { emptyCatalogLayout } = await vite.ssrLoadModule(
+    '/src/lib/catalog-layout.ts',
+  );
   const { filterCatalogItems } = await vite.ssrLoadModule(
     '/src/lib/supplied-catalog.ts',
   );
@@ -301,9 +304,16 @@ try {
     const html = renderToStaticMarkup(
       React.createElement(CatalogItemGroups, {
         items: filtered,
+        layout: emptyCatalogLayout,
+        query: '',
+        layoutDisabled: false,
         imageUrl: (path) => path,
         onEdit: () => {},
         onDelete: () => {},
+        onGroupModeChange: () => {},
+        onItemModeChange: () => {},
+        onMoveGroup: () => {},
+        onMoveItem: () => {},
       }),
     );
 

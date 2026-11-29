@@ -176,6 +176,10 @@ export async function yardSyncFixture(run, { withSecondTab = false } = {}) {
       } else if (pathname === '/api/yard/me') json = { role: 'user' };
       else if (pathname === '/api/yard/personal-name') json = { name: 'Company Yard' };
       else if (pathname === '/api/yard/personal-settings') json = personalSettings;
+      else if (pathname === '/api/yard/catalog-layout') json = {
+        revision: 0,
+        layout: { groups: [], assignments: [], groupOrderMode: 'default', groupOrder: [], itemOrders: [] },
+      };
       else if (pathname === '/api/yard/workspaces') json = [yardA, yardB].map((id, i) =>
         ({ id, name: `${i ? 'B' : 'A'} workspace exact`, role: 'owner', memberCount: 1 }));
       else if (pathname.endsWith('/members') || pathname.endsWith('/invitations')) json = [];

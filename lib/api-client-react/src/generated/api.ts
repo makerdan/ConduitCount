@@ -27,6 +27,8 @@ import type {
   CatalogImportResult,
   CatalogItem,
   CatalogItemInput,
+  CatalogLayoutResponse,
+  CatalogLayoutUpdate,
   CountLine,
   CountLineInput,
   CountLocation,
@@ -1297,6 +1299,172 @@ export function useGetPipeyardAccess<TData = Awaited<ReturnType<typeof getPipeya
 
 
 
+
+export const getGetCatalogLayoutUrl = () => {
+
+
+
+
+  return `/api/yard/catalog-layout`
+}
+
+/**
+ * @summary Read the selected Yard's shared catalog display layout
+ */
+export const getCatalogLayout = async ( options?: Parameters<typeof customFetch>[1]): Promise<CatalogLayoutResponse> => {
+
+  return customFetch<CatalogLayoutResponse>(getGetCatalogLayoutUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCatalogLayoutQueryKey = () => {
+    return [
+    `/api/yard/catalog-layout`
+    ] as const;
+    }
+
+
+export const getGetCatalogLayoutQueryOptions = <TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCatalogLayoutQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCatalogLayout>>> = ({ signal }) => getCatalogLayout({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCatalogLayoutQueryResult = NonNullable<Awaited<ReturnType<typeof getCatalogLayout>>>
+export type GetCatalogLayoutQueryError = ErrorType<void>
+
+
+/**
+ * @summary Read the selected Yard's shared catalog display layout
+ */
+
+export function useGetCatalogLayout<TData = Awaited<ReturnType<typeof getCatalogLayout>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCatalogLayout>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCatalogLayoutQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveCatalogLayoutUrl = () => {
+
+
+
+
+  return `/api/yard/catalog-layout`
+}
+
+/**
+ * Replaces only layout preferences. expectedRevision prevents stale writes; item, group, and membership references are validated in the selected Yard.
+ * @summary Save the selected Yard's shared catalog display layout
+ */
+export const saveCatalogLayout = async (catalogLayoutUpdate: CatalogLayoutUpdate, options?: Parameters<typeof customFetch>[1]): Promise<CatalogLayoutResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CatalogLayoutResponse>(getSaveCatalogLayoutUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(catalogLayoutUpdate)
+  }
+);}
+
+
+
+
+
+export const getSaveCatalogLayoutMutationKey = () => ['saveCatalogLayout'] as const;
+
+export const getSaveCatalogLayoutMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCatalogLayout>>, TError,SaveCatalogLayoutMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveCatalogLayout>>, TError,SaveCatalogLayoutMutationVariables, TContext> => {
+
+const mutationKey = getSaveCatalogLayoutMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveCatalogLayout>>, SaveCatalogLayoutMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  saveCatalogLayout(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SaveCatalogLayoutMutationResult = NonNullable<Awaited<ReturnType<typeof saveCatalogLayout>>>
+    export type SaveCatalogLayoutMutationBody = BodyType<CatalogLayoutUpdate>
+    export type SaveCatalogLayoutMutationError = ErrorType<void>
+    export type SaveCatalogLayoutMutationVariables = {data: BodyType<CatalogLayoutUpdate>}
+
+    /**
+ * @summary Save the selected Yard's shared catalog display layout
+ */
+export const useSaveCatalogLayout = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveCatalogLayout>>, TError,SaveCatalogLayoutMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof saveCatalogLayout>>,
+        TError,
+        SaveCatalogLayoutMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveCatalogLayoutMutationOptions(options));
+    }
 
 export const getSearchPipeyardUsersUrl = (params: SearchPipeyardUsersParams,) => {
   const normalizedParams = new URLSearchParams();

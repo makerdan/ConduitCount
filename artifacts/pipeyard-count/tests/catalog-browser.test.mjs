@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -16,12 +17,13 @@ const entry = `${root}tests/fixtures/mobile-entry.tsx`;
 
 // Explicit expectations, not computed with the production grouping/sorting code.
 const emtOrder = [
-  'EMT12', 'EMT34', 'EMT1', 'EMT1BLUE', 'EMT114', 'EMT112',
+  'EMT12', 'EMT34', 'EMT34RED', 'EMT1', 'EMT1BLUE', 'EMT114', 'EMT112',
   'EMT2', 'EMT212', 'EMT3', 'EMT312', 'EMT4',
 ];
 const descriptions = {
   EMT12: '1/2" EMT CONDUIT', EMT34: '3/4" EMT conduit',
   EMT1: '1" EMT conduit', EMT1BLUE: '1" EMT blue conduit',
+  EMT34RED: '3/4" EMT red conduit',
   EMT114: '1-1/4" EMT conduit', EMT112: '1-1/2" EMT conduit',
   EMT2: '2" EMT conduit', EMT212: '2-1/2" EMT conduit',
   EMT3: '3" EMT conduit', EMT312: '3-1/2" EMT conduit', EMT4: '4" EMT conduit',
@@ -43,6 +45,7 @@ const items = [
   ...['EMT4', 'EMT2', 'EMT312', 'EMT1BLUE', 'EMT212', 'EMT12', 'EMT3',
     'EMT112', 'EMT114', 'EMT34', 'EMT1'].map(sku =>
     item(sku, descriptions[sku], ['EMT12', 'EMT1', 'EMT1BLUE', 'EMT2'].includes(sku) ? 'Selected finish' : '')),
+  item('EMT34RED', descriptions.EMT34RED),
   item('PVC34', '3/4" PVC conduit, Schedule 40'),
   item('GAL12', '1/2" galvanized rigid conduit'),
   item('IMC4', '4" intermediate metal conduit (IMC)'),
@@ -59,14 +62,48 @@ const expectedGroups = [
   ['Other items', ['MISC']],
 ];
 
-function responseFor(request) {
-  assert.equal(request.method(), 'GET', `Read-only catalog fixture rejected ${request.method()} ${request.url()}`);
+function createFixture({ workspaceId, includeWorkspace = false } = {}) {
+  const emptyLayout = () => ({
+    groups: [], assignments: [], groupOrderMode: 'default', groupOrder: [], itemOrders: [],
+  });
+  const privateId = 'private';
+  const layouts = new Map([[privateId, { revision: 0, layout: emptyLayout() }]]);
+  if (workspaceId) layouts.set(workspaceId, { revision: 0, layout: emptyLayout() });
+  return { layouts, writes: [], workspaceId, includeWorkspace };
+}
+
+function responseFor(request, fixture) {
   const pathname = new URL(request.url()).pathname;
+  const method = request.method();
+  if (pathname === '/api/yard/catalog-layout') {
+    const scope = request.headers()['x-workspace-id'] || 'private';
+    const current = fixture.layouts.get(scope) ?? { revision: 0, layout: {
+      groups: [], assignments: [], groupOrderMode: 'default', groupOrder: [], itemOrders: [],
+    } };
+    if (method === 'GET') return current;
+    assert.equal(method, 'PUT', `Unexpected catalog layout request: ${method}`);
+    const body = request.postDataJSON();
+    assert.equal(body.expectedRevision, current.revision, 'fixture rejects stale layout revisions');
+    const saved = {
+      revision: current.revision + 1,
+      layout: {
+        ...body.layout,
+        assignments: body.layout.assignments.filter(assignment => assignment.groupId !== null),
+      },
+    };
+    fixture.layouts.set(scope, saved);
+    fixture.writes.push({ scope, body, saved });
+    return saved;
+  }
+  assert.equal(method, 'GET', `Read-only catalog fixture rejected ${method} ${request.url()}`);
   switch (pathname) {
     case '/api/yard/me': return { role: 'member', userId: 'catalog-fixture' };
     case '/api/yard/items': return items;
-    case '/api/yard/workspaces': return [];
+    case '/api/yard/workspaces': return fixture.includeWorkspace ? [{
+      id: fixture.workspaceId, name: 'Shared test Yard', role: 'member', memberCount: 2, createdAt: '2026-01-01T00:00:00.000Z',
+    }] : [];
     case '/api/yard/personal-name': return { name: 'Company Yard' };
+    case '/api/yard/workspaces/' + fixture.workspaceId + '/members': return [];
     default: throw new Error(`Unexpected catalog fixture request: ${pathname}`);
   }
 }
@@ -79,6 +116,23 @@ async function noHorizontalOverflow(page, state) {
   }));
   assert.ok(dimensions.document <= dimensions.viewport && dimensions.body <= dimensions.viewport,
     `${state}: horizontal overflow ${JSON.stringify(dimensions)}`);
+}
+
+async function waitForLayoutWrites(page, fixture, count) {
+  const deadline = Date.now() + 5000;
+  while (fixture.writes.length < count && Date.now() < deadline) {
+    await page.waitForTimeout(20);
+  }
+  assert.equal(fixture.writes.length, count, `Expected ${count} completed catalog layout writes`);
+}
+
+async function waitForEnabled(page, testId) {
+  await page.waitForFunction(id => {
+    const element = document.querySelector(`[data-testid="${id}"]`);
+    return element instanceof HTMLSelectElement || element instanceof HTMLButtonElement
+      ? !element.disabled
+      : false;
+  }, testId);
 }
 
 async function assertGroups(page, expected) {
@@ -304,6 +358,7 @@ test('signed-in catalog renders and filters product groups without writes or ove
     browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
     for (const width of [1280, 320, 360, 390]) {
       await t.test(`${width}px catalog grouping, search and browser health`, async () => {
+        const fixture = createFixture();
         const context = await browser.newContext({
           viewport: { width, height: 800 }, isMobile: width < 768, hasTouch: width < 768,
           serviceWorkers: 'block',
@@ -319,7 +374,7 @@ test('signed-in catalog renders and filters product groups without writes or ove
           const request = route.request();
           requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
           try {
-            await route.fulfill({ json: responseFor(request) });
+            await route.fulfill({ json: responseFor(request, fixture) });
           } catch (error) {
             fixtureErrors.push(error.message);
             await route.fulfill({ status: 500, json: { error: error.message } });
@@ -371,10 +426,172 @@ test('signed-in catalog renders and filters product groups without writes or ove
           assert.deepEqual(fixtureErrors, [], 'No API writes or unexpected fixture requests');
           assert.ok(requests.every(request => request.startsWith('GET ')),
             'Catalog form checks issued only GET requests to the isolated fixture');
+          assert.equal(fixture.writes.length, 0, 'read-only browse and search does not save a layout');
           assert.ok(requests.includes('GET /api/yard/items'), 'Rendered catalog used the read-only API fixture');
+          assert.ok(requests.includes('GET /api/yard/catalog-layout'), 'Rendered catalog loaded the Yard layout');
         }
       });
     }
+
+    await t.test('320px layout editing, custom ordering and delayed Yard switch', async () => {
+      const workspaceId = randomUUID();
+      const fixture = createFixture({ workspaceId, includeWorkspace: true });
+      const context = await browser.newContext({
+        viewport: { width: 320, height: 800 }, isMobile: true, hasTouch: true,
+        serviceWorkers: 'block',
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      const pageErrors = [];
+      const fixtureErrors = [];
+      const requests = [];
+      let nextDelay = null;
+      page.on('pageerror', error => pageErrors.push(error.message));
+      await context.addInitScript(id => {
+        localStorage.setItem('layout.signedIn', 'yes');
+        localStorage.setItem('layout.userId', 'layout-user');
+        localStorage.setItem('pipeyard.activeWorkspaceId', id);
+      }, workspaceId);
+      await context.route('**/api/**', async route => {
+        const request = route.request();
+        requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+        try {
+          const delay = request.url().includes('/api/yard/catalog-layout') && request.method() === 'PUT'
+            ? nextDelay
+            : null;
+          if (delay) {
+            nextDelay = null;
+            delay.started();
+            await delay.response;
+          }
+          await route.fulfill({ json: responseFor(request, fixture) });
+        } catch (error) {
+          fixtureErrors.push(error.message);
+          await route.fulfill({ status: 500, json: { error: error.message } });
+        }
+      });
+      try {
+        await page.goto(`${origin}/catalog`);
+        await page.getByTestId('card-item-EMT34RED').waitFor();
+        await waitForEnabled(page, 'catalog-group-order-mode');
+        await page.getByTestId('button-edit-item-EMT34RED').click();
+        await waitForEnabled(page, 'select-item-group');
+        const details = page.getByTestId('input-item-description');
+        await details.fill('UNSAVED description draft');
+        await page.getByTestId('select-item-group').selectOption('__create_group__');
+        await page.getByTestId('input-new-catalog-group').fill('Special');
+        await page.getByTestId('button-save-item-group').click();
+        await page.getByTestId('text-item-group-saved').waitFor();
+        assert.equal(await details.inputValue(), 'UNSAVED description draft', 'group save leaves item details dirty and open');
+        assert.equal(fixture.writes.length, 1, 'create and move use a single layout write');
+        assert.deepEqual(fixture.writes[0].body.layout.groups.map(group => group.name), ['Special']);
+        const specialId = fixture.writes[0].body.layout.groups[0].id;
+        assert.deepEqual(fixture.writes[0].body.layout.assignments, [{ itemId: 'EMT34RED', groupId: specialId }]);
+        assert.equal(requests.some(request => request === 'PUT /api/yard/items'), false, 'group save does not save item details');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+        await page.getByTestId('button-edit-item-EMT34RED').click();
+        await waitForEnabled(page, 'select-item-group');
+        await page.getByTestId('select-item-group').selectOption('auto:Other items');
+        await page.getByTestId('button-save-item-group').click();
+        await page.getByTestId('text-item-group-saved').waitFor();
+        await waitForLayoutWrites(page, fixture, 2);
+        assert.deepEqual(fixture.layouts.get(workspaceId).layout.assignments, [
+          { itemId: 'EMT34RED', groupId: 'auto:Other items' },
+        ], 'an item can move to an existing built-in group');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+        await page.getByTestId('button-edit-item-EMT34RED').click();
+        await waitForEnabled(page, 'select-item-group');
+        await page.getByTestId('select-item-group').selectOption('automatic');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+        assert.equal(fixture.writes.length, 2, 'canceling an unsaved group change does not write');
+        assert.deepEqual(fixture.layouts.get(workspaceId).layout.assignments, [
+          { itemId: 'EMT34RED', groupId: 'auto:Other items' },
+        ]);
+
+        await page.getByTestId('button-edit-item-EMT34RED').click();
+        await waitForEnabled(page, 'select-item-group');
+        await page.getByTestId('select-item-group').selectOption('automatic');
+        await page.getByTestId('button-save-item-group').click();
+        await page.getByTestId('text-item-group-saved').waitFor();
+        await waitForLayoutWrites(page, fixture, 3);
+        assert.deepEqual(fixture.layouts.get(workspaceId).layout.assignments, [], 'automatic grouping clears the explicit move');
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+        await waitForEnabled(page, 'catalog-group-order-mode');
+        await page.getByTestId('catalog-group-order-mode').selectOption('custom');
+        await waitForLayoutWrites(page, fixture, 4);
+        const specialGroupButton = page.getByTestId(`button-move-group-up-custom-${specialId}`);
+        await specialGroupButton.focus();
+        await page.keyboard.press('Enter');
+        await waitForLayoutWrites(page, fixture, 5);
+        assert.equal(fixture.layouts.get(workspaceId).layout.groupOrderMode, 'custom');
+        assert.equal(fixture.layouts.get(workspaceId).layout.groupOrder.at(-1), 'auto:Other items');
+        const orderAfterMove = [...fixture.layouts.get(workspaceId).layout.groupOrder];
+        await waitForEnabled(page, 'catalog-group-order-mode');
+        await page.getByTestId('catalog-group-order-mode').selectOption('alphabetical');
+        await waitForLayoutWrites(page, fixture, 6);
+        await waitForEnabled(page, 'catalog-group-order-mode');
+        await page.getByTestId('catalog-group-order-mode').selectOption('custom');
+        await waitForLayoutWrites(page, fixture, 7);
+        assert.deepEqual(fixture.layouts.get(workspaceId).layout.groupOrder, orderAfterMove, 'changing modes keeps custom group order');
+
+        const emtOrderControl = page.getByTestId('catalog-item-order-mode-emt');
+        await waitForEnabled(page, 'catalog-item-order-mode-emt');
+        await emtOrderControl.selectOption('custom');
+        await waitForLayoutWrites(page, fixture, 8);
+        const moveEmt34 = page.getByTestId('button-move-item-up-EMT34');
+        await moveEmt34.tap();
+        await waitForLayoutWrites(page, fixture, 9);
+        const customEmt = fixture.layouts.get(workspaceId).layout.itemOrders.find(order => order.groupId === 'auto:EMT');
+        assert.deepEqual(customEmt.itemIds.slice(0, 2), ['EMT34', 'EMT12'], 'touch reordering saves the full group order');
+
+        const search = page.getByRole('searchbox');
+        await search.fill('EMT12');
+        await page.getByTestId('button-move-item-up-EMT12').waitFor();
+        assert.equal(await page.getByTestId('button-move-item-up-EMT12').isDisabled(), true, 'reorder is disabled while search hides items');
+        assert.equal(await page.getByTestId('button-move-group-down-emt').isDisabled(), true, 'group reorder is disabled while search hides groups');
+        assert.ok(customEmt.itemIds.includes('EMT34'), 'search does not erase a hidden item from saved order');
+        await search.fill('');
+        await page.getByTestId('card-item-EMT34').waitFor();
+        await assertGroups(page, [
+          ['EMT', ['EMT34', 'EMT12', 'EMT34RED', 'EMT1', 'EMT1BLUE', 'EMT114', 'EMT112', 'EMT2', 'EMT212', 'EMT3', 'EMT312', 'EMT4']],
+          ['Rigid conduit', ['GAL12']], ['IMC', ['IMC4']], ['PVC Schedule 40', ['PVC34']],
+          ['PVC Schedule 80', ['80PVC2']], ['PVC conduit', ['PVCGENERIC']], ['Strut', ['CHANNEL']],
+          ['Special', []], ['Other items', ['MISC']],
+        ]);
+
+        let startDelayed;
+        let releaseDelayed;
+        const started = new Promise(resolve => { startDelayed = resolve; });
+        const response = new Promise(resolve => { releaseDelayed = resolve; });
+        nextDelay = { started: startDelayed, response };
+        await waitForEnabled(page, 'catalog-group-order-mode');
+        await page.getByTestId('catalog-group-order-mode').selectOption('alphabetical');
+        await started;
+        await page.getByTestId('button-yard-menu').click();
+        await page.getByTestId('yard-choice-personal').click();
+        await page.getByRole('heading', { name: 'Yard selection changed' }).waitFor();
+        releaseDelayed();
+        await waitForLayoutWrites(page, fixture, 10);
+        await page.waitForTimeout(100);
+        page.once('dialog', dialog => dialog.accept());
+        await page.getByTestId('button-discard-yard').click();
+        await page.getByTestId('card-item-MISC').waitFor();
+        await page.getByRole('button', { name: 'Yard: Company Yard' }).waitFor();
+        assert.equal(fixture.layouts.get('private').revision, 0, 'delayed shared-Yard response is not applied to the personal Yard');
+        assert.equal(fixture.writes.at(-1).scope, workspaceId, 'the delayed save remains scoped to its original Yard');
+        assert.equal(await page.getByRole('heading', { name: 'Special', exact: true }).count(), 0);
+        await noHorizontalOverflow(page, 'Narrow custom layout');
+      } finally {
+        await context.close();
+        assert.deepEqual(pageErrors, [], 'No uncaught browser page errors');
+        assert.deepEqual(fixtureErrors, [], 'No unexpected catalog fixture requests');
+        assert.ok(requests.includes('PUT /api/yard/catalog-layout'), 'layout controls use the catalog-layout API');
+        assert.equal(requests.some(request => request === 'PUT /api/yard/items'), false);
+      }
+    });
   } finally {
     await browser?.close();
     await vite?.close();

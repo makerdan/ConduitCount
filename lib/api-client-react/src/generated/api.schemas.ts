@@ -199,6 +199,72 @@ export interface CatalogItemInput {
   images: string[];
 }
 
+export type CatalogLayoutSortMode = typeof CatalogLayoutSortMode[keyof typeof CatalogLayoutSortMode];
+
+
+export const CatalogLayoutSortMode = {
+  default: 'default',
+  alphabetical: 'alphabetical',
+  custom: 'custom',
+} as const;
+
+export interface CatalogLayoutGroup {
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  name: string;
+}
+
+export interface CatalogLayoutAssignment {
+  itemId: string;
+  /**
+     * @maxLength 100
+     * @nullable
+     */
+  groupId: string | null;
+}
+
+export interface CatalogLayoutItemOrder {
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  groupId: string;
+  mode: CatalogLayoutSortMode;
+  /** @maxItems 5000 */
+  itemIds: string[];
+}
+
+export interface CatalogLayout {
+  /** @maxItems 100 */
+  groups: CatalogLayoutGroup[];
+  /** @maxItems 5000 */
+  assignments: CatalogLayoutAssignment[];
+  groupOrderMode: CatalogLayoutSortMode;
+  /**
+     * @maxItems 110
+     * @items.minLength 1
+     * @items.maxLength 100
+     */
+  groupOrder: string[];
+  /** @maxItems 110 */
+  itemOrders: CatalogLayoutItemOrder[];
+}
+
+export interface CatalogLayoutUpdate {
+  /** @minimum 0 */
+  expectedRevision: number;
+  layout: CatalogLayout;
+}
+
+export interface CatalogLayoutResponse {
+  /** @minimum 0 */
+  revision: number;
+  layout: CatalogLayout;
+}
+
 export interface ImportSuppliedCatalogResult {
   /** @minimum 0 */
   total: number;

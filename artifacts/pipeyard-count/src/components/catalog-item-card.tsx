@@ -1,38 +1,23 @@
 import { useId, useState } from 'react';
-import { ChevronDown, Package, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Package, Trash2 } from 'lucide-react';
 import type { CatalogItem } from '@workspace/api-client-react';
 import { CatalogBundleDetails } from './catalog-bundle-details';
+import { catalogCardDescription } from '@/lib/supplied-catalog';
 
 type CatalogItemCardProps = {
   item: CatalogItem;
   imageUrl: (path: string) => string;
   onEdit: (item: CatalogItem) => void;
   onDelete: (item: CatalogItem) => void;
+  reorder?: { moveUp: () => void; moveDown: () => void; canMoveUp: boolean; canMoveDown: boolean };
 };
-
-function catalogCardDescription(description: string) {
-  if (!/\bPVC\s+conduit\b/i.test(description)) return { title: description };
-
-  const scheduleToken = /\b(?:schedule\s+|sch\.?\s*)(40|80)\b/i;
-  const schedule = description.match(scheduleToken)?.[1];
-  const stockLengthToken = /(?:,\s*)?\b(?:10|20)(?:['’′](?!["”″])|[-\s]+(?:ft|feet|foot)\b)/i;
-  const title = description
-    .replace(scheduleToken, '')
-    .replace(stockLengthToken, '')
-    .replace(/\s+,/g, ',')
-    .replace(/(?:,\s*){2,}/g, ', ')
-    .replace(/^[\s,]+|[\s,]+$/g, '')
-    .replace(/,\s*(?=[.!?]$)/, '')
-    .replace(/[ \t]{2,}/g, ' ');
-
-  return { title, schedule };
-}
 
 export function CatalogItemCard({
   item,
   imageUrl,
   onEdit,
   onDelete,
+  reorder,
 }: CatalogItemCardProps) {
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const detailsId = `catalog-item-details-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -163,7 +148,25 @@ export function CatalogItemCard({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {reorder && <>
+            <button
+              type="button"
+              onClick={reorder.moveUp}
+              disabled={!reorder.canMoveUp}
+              aria-label={`Move ${item.vendor} ${item.sku} up`}
+              className="min-h-10 min-w-10 rounded-lg border border-[#d8d6cc] p-2 hover:bg-[#f0efe8] disabled:opacity-40"
+              data-testid={`button-move-item-up-${item.id}`}
+            ><ArrowUp size={16}/></button>
+            <button
+              type="button"
+              onClick={reorder.moveDown}
+              disabled={!reorder.canMoveDown}
+              aria-label={`Move ${item.vendor} ${item.sku} down`}
+              className="min-h-10 min-w-10 rounded-lg border border-[#d8d6cc] p-2 hover:bg-[#f0efe8] disabled:opacity-40"
+              data-testid={`button-move-item-down-${item.id}`}
+            ><ArrowDown size={16}/></button>
+          </>}
           <button
             onClick={() => onEdit(item)}
             className="rounded-lg border border-[#d8d6cc] px-3 py-2 text-xs font-bold hover:bg-[#f0efe8]"

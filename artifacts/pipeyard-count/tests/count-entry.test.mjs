@@ -1703,6 +1703,8 @@ test("explicit custom-item save returns to the count with the created item selec
           await route.fulfill({ json: { name: "Company Yard" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-settings") {
           await route.fulfill({ json: { defaultCountMethod: "primary_only" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/catalog-layout") {
+          await route.fulfill({ json: { revision: 0, layout: { groups: [], assignments: [], groupOrderMode: "default", groupOrder: [], itemOrders: [] } } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
@@ -1974,6 +1976,8 @@ test("session workflow keeps expanded SKU-first progress labels correct at phone
           await route.fulfill({ json: { name: "Company Yard" } });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-settings") {
           await route.fulfill({ json: { defaultCountMethod: "primary_only" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/catalog-layout") {
+          await route.fulfill({ json: { revision: 0, layout: { groups: [], assignments: [], groupOrderMode: "default", groupOrder: [], itemOrders: [] } } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/summary") {
@@ -2749,6 +2753,8 @@ test("catalog update failure keeps edited fields available for an explicit retry
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/personal-name") {
           await route.fulfill({ json: { name: "Company Yard" } });
+        } else if (request.method() === "GET" && pathname === "/api/yard/catalog-layout") {
+          await route.fulfill({ json: { revision: 0, layout: { groups: [], assignments: [], groupOrderMode: "default", groupOrder: [], itemOrders: [] } } });
         } else if (request.method() === "GET" && pathname === "/api/yard/workspaces") {
           await route.fulfill({ json: [] });
         } else if (request.method() === "GET" && pathname === "/api/yard/summary") {

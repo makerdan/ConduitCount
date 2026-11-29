@@ -328,6 +328,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PipeyardAccess"
+  /yard/catalog-layout:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      operationId: getCatalogLayout
+      tags: [pipeyard]
+      summary: Read the selected Yard's shared catalog display layout
+      responses:
+        "200":
+          description: Current layout and revision; an empty layout uses default catalog order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogLayoutResponse" }
+        "401": { description: Authentication required }
+        "404": { description: Yard not found or current membership required }
+    put:
+      operationId: saveCatalogLayout
+      tags: [pipeyard]
+      summary: Save the selected Yard's shared catalog display layout
+      description: Replaces only layout preferences. expectedRevision prevents stale writes; item, group, and membership references are validated in the selected Yard.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalogLayoutUpdate" }
+      responses:
+        "200":
+          description: Saved layout and next revision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CatalogLayoutResponse" }
+        "400": { description: "Invalid layout, duplicate group name, or invalid item/group relationship" }
+        "401": { description: Authentication required }
+        "404": { description: "Yard, item, or current membership not found" }
+        "409": { description: Layout changed since it was read }
   /yard/admin/users:
     get:
       operationId: searchPipeyardUsers
@@ -1379,6 +1414,70 @@ components:
           type: array
           maxItems: 12
           items: { type: string, maxLength: 500 }
+    CatalogLayoutSortMode:
+      type: string
+      enum: [default, alphabetical, custom]
+    CatalogLayoutGroup:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 80 }
+    CatalogLayoutAssignment:
+      type: object
+      additionalProperties: false
+      required: [itemId, groupId]
+      properties:
+        itemId: { type: string, format: uuid }
+        groupId: { type: ["string", "null"], maxLength: 100 }
+    CatalogLayoutItemOrder:
+      type: object
+      additionalProperties: false
+      required: [groupId, mode, itemIds]
+      properties:
+        groupId: { type: string, minLength: 1, maxLength: 100 }
+        mode: { $ref: "#/components/schemas/CatalogLayoutSortMode" }
+        itemIds:
+          type: array
+          maxItems: 5000
+          items: { type: string, format: uuid }
+    CatalogLayout:
+      type: object
+      additionalProperties: false
+      required: [groups, assignments, groupOrderMode, groupOrder, itemOrders]
+      properties:
+        groups:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/CatalogLayoutGroup" }
+        assignments:
+          type: array
+          maxItems: 5000
+          items: { $ref: "#/components/schemas/CatalogLayoutAssignment" }
+        groupOrderMode: { $ref: "#/components/schemas/CatalogLayoutSortMode" }
+        groupOrder:
+          type: array
+          maxItems: 110
+          items: { type: string, minLength: 1, maxLength: 100 }
+        itemOrders:
+          type: array
+          maxItems: 110
+          items: { $ref: "#/components/schemas/CatalogLayoutItemOrder" }
+    CatalogLayoutUpdate:
+      type: object
+      additionalProperties: false
+      required: [expectedRevision, layout]
+      properties:
+        expectedRevision: { type: integer, minimum: 0 }
+        layout: { $ref: "#/components/schemas/CatalogLayout" }
+    CatalogLayoutResponse:
+      type: object
+      additionalProperties: false
+      required: [revision, layout]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        layout: { $ref: "#/components/schemas/CatalogLayout" }
     ImportSuppliedCatalogResult:
       type: object
       required: [total, created, existing]

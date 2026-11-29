@@ -18,4 +18,5 @@
 //   export type Post = typeof postsTable.$inferSelect;
 
 export * from "./pipeyard";
+export * from "./catalog-layout";
 export * from "./yard-map";

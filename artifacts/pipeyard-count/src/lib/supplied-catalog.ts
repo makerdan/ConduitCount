@@ -79,7 +79,7 @@ export async function addSuppliedCatalogBatch<T, R>(
   return { added, failed };
 }
 
-const catalogTypeOrder = [
+export const catalogTypeOrder = [
   'EMT',
   'Rigid conduit',
   'IMC',
@@ -151,7 +151,29 @@ function catalogItemDiameter(item: CatalogGroupingItem, type: string) {
   return null;
 }
 
-function compareCatalogItems<T extends CatalogGroupingItem>(left: T, right: T, type: string) {
+export function catalogCardDescription(description: string) {
+  if (!/\bPVC\s+conduit\b/i.test(description)) return { title: description };
+
+  const scheduleToken = /\b(?:schedule\s+|sch\.?\s*)(40|80)\b/i;
+  const schedule = description.match(scheduleToken)?.[1];
+  const stockLengthToken = /(?:,\s*)?\b(?:10|20)(?:['’′](?!["”″])|[-\s]+(?:ft|feet|foot)\b)/i;
+  const title = description
+    .replace(scheduleToken, '')
+    .replace(stockLengthToken, '')
+    .replace(/\s+,/g, ',')
+    .replace(/(?:,\s*){2,}/g, ', ')
+    .replace(/^[\s,]+|[\s,]+$/g, '')
+    .replace(/,\s*(?=[.!?]$)/, '')
+    .replace(/[ \t]{2,}/g, ' ');
+
+  return { title, schedule };
+}
+
+export function compareCatalogItems<T extends CatalogGroupingItem & { id?: string }>(
+  left: T,
+  right: T,
+  type: string,
+) {
   const leftDiameter = catalogItemDiameter(left, type);
   const rightDiameter = catalogItemDiameter(right, type);
   if (leftDiameter !== null || rightDiameter !== null) {
@@ -161,7 +183,21 @@ function compareCatalogItems<T extends CatalogGroupingItem>(left: T, right: T, t
   }
   return left.vendor.localeCompare(right.vendor)
     || left.sku.localeCompare(right.sku)
-    || left.description.localeCompare(right.description);
+    || left.description.localeCompare(right.description)
+    || (left.id ?? '').localeCompare(right.id ?? '');
+}
+
+export function compareCatalogItemNames<T extends CatalogGroupingItem & { id?: string }>(
+  left: T,
+  right: T,
+) {
+  const leftName = catalogCardDescription(left.description).title;
+  const rightName = catalogCardDescription(right.description).title;
+  return leftName.localeCompare(rightName, 'en', { sensitivity: 'base', numeric: true })
+    || leftName.localeCompare(rightName, 'en')
+    || left.vendor.localeCompare(right.vendor)
+    || left.sku.localeCompare(right.sku)
+    || (left.id ?? '').localeCompare(right.id ?? '');
 }
 
 export function groupCatalogItemsByType<T extends CatalogGroupingItem>(items: T[]): CatalogItemGroup<T>[] {

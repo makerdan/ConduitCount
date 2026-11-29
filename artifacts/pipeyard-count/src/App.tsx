@@ -34,7 +34,8 @@ import {
   useGetPersonalYardName, getGetPersonalYardNameQueryKey,
   useSavePersonalYardName, useRenameYardWorkspace,
   useGetPersonalSettings, getGetPersonalSettingsQueryKey, useSavePersonalSettings,
-  beginProcess, createYardItem, updateYardItemForAccount, type ProcessTrace,
+  getGetCatalogLayoutQueryKey, getCatalogLayout, saveCatalogLayout, useGetCatalogLayout, useSaveCatalogLayout,
+  beginProcess, createYardItem, updateYardItemForAccount, type ProcessTrace, type CatalogLayout, type CatalogLayoutSortMode,
 } from '@workspace/api-client-react';
 import type { CatalogItem, CatalogItemInput, CountLine, CountLineInput, CountPhotoSet, CountSessionDetail, CountSessionSummary } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -72,6 +73,11 @@ import { CatalogBundleFields } from '@/components/catalog-bundle-details';
 import { bundleSizeError, parseBundleSize } from '@/lib/catalog-bundles';
 
 import { invalidateForProcess, observeRefresh, processAccepted, processFailure, useProcessControl } from '@/lib/process-debug';
+
+import {
+  AUTOMATIC_GROUP, CREATE_GROUP, emptyCatalogLayout,
+  buildCatalogGroups, reorderIds,
+} from '@/lib/catalog-layout';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -203,7 +209,10 @@ function Protect({ children }: { children: ReactNode }) {
   if (!isLoaded) return <LoadingScreen label="Opening your yard"/>
   return isSignedIn ? <>{children}</> : <Redirect to="/"/>;
 }
-function ProtectedCatalog() { return <Protect><CatalogPage/></Protect>; }
+function ProtectedCatalog() {
+  const { user } = useUser();
+  return <Protect><CatalogPage key={`${user?.id ?? ''}:${getSelectedYard() ?? 'private'}`}/></Protect>;
+}
 function ProtectedSessions() { return <Protect><SessionsPage/></Protect>; }
 function ProtectedSession() {
   const { user } = useUser();
@@ -1090,6 +1099,17 @@ function CatalogPage() {
       });
     },
   } });
+  const layoutKey = [...getGetCatalogLayoutQueryKey(), 'editor', user?.id, yard] as const;
+  const layoutQuery = useGetCatalogLayout({ request: { headers }, query: {
+    queryKey: layoutKey,
+    queryFn: ({ signal }) => getCatalogLayout({ headers, signal, cache: 'no-store' }),
+    enabled: !!user?.id,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  } });
+  const layoutSave = useSaveCatalogLayout({ request: { headers } });
   const access = useGetPipeyardAccess();
   const traceByPayload = useRef(new WeakMap<CatalogItemInput, ProcessTrace>()).current;
   const create = useCreateYardItem({ mutation: {
@@ -1107,6 +1127,10 @@ function CatalogPage() {
   const [draft, setDraft] = useState<ItemDraft>(blankDraft());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [layoutError, setLayoutError] = useState('');
+  const [moveGroupChoice, setMoveGroupChoice] = useState(AUTOMATIC_GROUP);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [groupMoveNotice, setGroupMoveNotice] = useState('');
   const [busyUpload, setBusyUpload] = useState(false);
   useYardDraftProtection(adding || !!editing || busyUpload);
   const [deleteTarget, setDeleteTarget] = useState<CatalogItem | null>(null);
@@ -1118,9 +1142,45 @@ function CatalogPage() {
   const [shelvesOpen, setShelvesOpen] = useState(false);
   const [shelfDraftDirty, setShelfDraftDirty] = useState(false);
   useYardDraftProtection(shelvesOpen && shelfDraftDirty);
+  const activeLayout = layoutQuery.data?.layout ?? emptyCatalogLayout;
+  const layoutUnavailable = !layoutQuery.data || layoutQuery.isError;
+  const layoutBlocked = layoutUnavailable || layoutQuery.isFetching || layoutSave.isPending;
+  const submitLayout = (nextLayout: CatalogLayout, afterSave?: () => void) => {
+    const current = layoutQuery.data;
+    if (!current) {
+      setLayoutError('The saved catalog layout is not available yet. Refresh it before making changes.');
+      return;
+    }
+    setLayoutError('');
+    const exactLayout = { queryKey: layoutKey, exact: true };
+    const cache = client.getQueryCache();
+    const source = cache.find(exactLayout);
+    const stillInScope = () => !!source && cache.find(exactLayout) === source && getSelectedYard() === yard;
+    layoutSave.mutate({ data: { expectedRevision: current.revision, layout: nextLayout } }, {
+      onSuccess: async (saved) => {
+        if (!stillInScope()) return;
+        await client.cancelQueries(exactLayout);
+        if (!stillInScope()) return;
+        client.setQueryData(layoutKey, saved);
+        setLayoutError('');
+        afterSave?.();
+      },
+      onError: (failure) => {
+        if (!stillInScope()) return;
+        const conflict = failure instanceof ApiError && failure.status === 409;
+        setLayoutError(conflict
+          ? 'A teammate changed this Yard’s catalog layout. The latest layout is being loaded; review it before saving again.'
+          : 'The catalog layout could not be saved. Your item details were not changed; try again.');
+        if (conflict) void layoutQuery.refetch();
+      },
+    });
+  };
   const openNew = () => { setDraft(blankDraft()); setError(''); setAdding(true); };
   const openEdit = (item: CatalogItem) => {
     setDraft({ vendor: item.vendor, sku: item.sku, description: item.description, expandedDescription: item.expandedDescription ?? '', unitLength: item.unitLength, liftSizesText: item.liftSizes.join(', '), bundleSize: String(item.bundleSize ?? ''), idNotes: item.idNotes ?? '', images: [...item.images] });
+    setMoveGroupChoice(activeLayout.assignments.find(assignment => assignment.itemId === item.id)?.groupId ?? AUTOMATIC_GROUP);
+    setNewGroupName('');
+    setGroupMoveNotice('');
     setError(''); setNotice(''); setEditing(item);
   };
   const closeForm = () => {
@@ -1267,8 +1327,76 @@ function CatalogPage() {
     trace('ui-updated');
     window.setTimeout(() => setNotice(''), 5000);
   };
+  const saveGroupMove = () => {
+    if (!editing) return;
+    const createNew = moveGroupChoice === CREATE_GROUP;
+    const cleanName = newGroupName.trim();
+    if (createNew && !cleanName) {
+      setLayoutError('Enter a name for the new group.');
+      return;
+    }
+    const groupId = createNew ? crypto.randomUUID() : moveGroupChoice;
+    const groups = createNew
+      ? [...activeLayout.groups, { id: groupId, name: cleanName }]
+      : activeLayout.groups;
+    const destinationId = groupId === AUTOMATIC_GROUP ? null : groupId;
+    const assignments = [
+      ...activeLayout.assignments.filter(assignment => assignment.itemId !== editing.id),
+      { itemId: editing.id, groupId: destinationId },
+    ];
+    const itemOrders = destinationId
+      ? activeLayout.itemOrders.map(order => order.groupId === destinationId && !order.itemIds.includes(editing.id)
+        ? { ...order, itemIds: [...order.itemIds, editing.id] }
+        : order)
+      : activeLayout.itemOrders;
+    const nextLayout = { ...activeLayout, groups, assignments, itemOrders };
+    submitLayout(nextLayout, () => {
+      setMoveGroupChoice(destinationId ?? AUTOMATIC_GROUP);
+      setNewGroupName('');
+      setGroupMoveNotice(createNew
+        ? `Created ${cleanName} and moved the item. Item details are still unsaved.`
+        : 'Group assignment saved. Item details are still unsaved.');
+    });
+  };
+  const changeGroupOrderMode = (mode: CatalogLayoutSortMode) => {
+    const visibleIds = buildCatalogGroups(items.data ?? [], {
+      ...activeLayout,
+      groupOrderMode: 'default',
+      groupOrder: [],
+    }).map(group => group.id);
+    const existing = new Set(activeLayout.groupOrder);
+    const groupOrder = mode === 'custom'
+      ? [...activeLayout.groupOrder, ...visibleIds.filter(id => !existing.has(id))]
+      : activeLayout.groupOrder;
+    submitLayout({ ...activeLayout, groupOrderMode: mode, groupOrder });
+  };
+  const changeItemOrderMode = (groupId: string, mode: CatalogLayoutSortMode) => {
+    const existing = activeLayout.itemOrders.find(order => order.groupId === groupId);
+    const currentItems = buildCatalogGroups(items.data ?? [], activeLayout)
+      .find(group => group.id === groupId)?.items.map(item => item.id) ?? [];
+    const itemOrders = activeLayout.itemOrders.filter(order => order.groupId !== groupId);
+    itemOrders.push({
+      groupId,
+      mode,
+      itemIds: existing?.itemIds ?? currentItems,
+    });
+    submitLayout({ ...activeLayout, itemOrders });
+  };
+  const moveCatalogGroup = (groupId: string, direction: -1 | 1) => {
+    const ids = buildCatalogGroups(items.data ?? [], activeLayout).map(group => group.id);
+    submitLayout({ ...activeLayout, groupOrder: reorderIds(ids, groupId, direction) });
+  };
+  const moveCatalogItem = (groupId: string, itemId: string, direction: -1 | 1) => {
+    const group = buildCatalogGroups(items.data ?? [], activeLayout).find(entry => entry.id === groupId);
+    if (!group) return;
+    const existing = activeLayout.itemOrders.find(order => order.groupId === groupId);
+    const ids = reorderIds(group.items.map(item => item.id), itemId, direction);
+    const itemOrders = activeLayout.itemOrders.filter(order => order.groupId !== groupId);
+    itemOrders.push({ groupId, mode: existing?.mode ?? 'custom', itemIds: ids });
+    submitLayout({ ...activeLayout, itemOrders });
+  };
   const filtered = useMemo(() => filterCatalogItems(items.data ?? [], query), [items.data, query]);
-  const saving = create.isPending || update.isPending || busyUpload;
+  const saving = create.isPending || update.isPending || layoutSave.isPending || busyUpload;
   const catalogUnavailable = items.isError && (!items.data || deniedCountAccess(items.error));
   useProcessControl('catalog-save', adding || !!editing, busyUpload ? 'storage' : saving ? 'pending' : undefined);
   return <Shell eyebrow="Yard setup" title="Item Catalog" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setBulkImportOpen(true)} data-testid="button-import-catalog"><FileSpreadsheet size={16}/>Import file</Button>{access.data?.role !== 'admin' && <Button variant="outline" onClick={() => setImportOpen(true)} disabled={importProvided.isPending} data-testid="button-import-supplied-catalog"><ClipboardList size={16}/>Load provided list</Button>}<Button variant="outline" onClick={() => setShelvesOpen(true)} disabled={items.isLoading || items.isError} data-testid="button-open-barcode-tools"><Printer size={16}/>Shelves & labels</Button><Button onClick={openNew} className="bg-[#315e45] text-white" data-testid="button-add-item"><Plus size={17}/>Add item</Button></div>}>
@@ -1277,6 +1405,10 @@ function CatalogPage() {
       <label className="relative block w-full sm:w-[280px]"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#7c857d]"/><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find vendor, SKU or item" className="w-full rounded-lg border border-[#d5d2c8] bg-[#fbfaf6] py-2.5 pl-9 pr-3 text-sm" data-testid="input-search-catalog"/></label>
     </div>
     {notice && <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-[#c6d5c5] bg-[#edf4eb] px-4 py-3 text-sm font-semibold text-[#315e45]"><Check size={16}/>{notice}</div>}
+    {(layoutQuery.isError || layoutError) && <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#ddc79e] bg-[#faf4e8] px-4 py-3 text-sm text-[#694e25]" data-testid="text-catalog-layout-error">
+      <p>{layoutError || 'The catalog layout could not be loaded. The catalog is shown in its default order until it can be refreshed.'}</p>
+      <button type="button" className="font-semibold underline" onClick={() => void layoutQuery.refetch()} disabled={layoutQuery.isFetching} data-testid="button-retry-catalog-layout">Retry layout</button>
+    </div>}
     {items.isRefetchError && !catalogUnavailable && <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-[#ddc79e] bg-[#faf4e8] px-4 py-3 text-sm text-[#694e25]">
       <p role="status" data-testid="text-catalog-refresh-error">The catalog could not be refreshed.</p>
       <button type="button" className="font-semibold underline" onClick={() => void items.refetch()} disabled={items.isFetching} data-testid="button-retry-catalog-refresh">Retry</button>
@@ -1285,7 +1417,19 @@ function CatalogPage() {
       catalogUnavailable ? <ErrorState message="The catalog could not be loaded." retry={() => items.refetch()}/> :
       items.data?.length === 0 ? <CatalogEmpty onAdd={openNew}/> :
       filtered.length === 0 ? <div className="rounded-xl border border-dashed border-[#d1cec3] bg-[#f8f7f1] p-8 text-center"><Search className="mx-auto text-[#839087]"/><p className="mt-3 font-semibold">No catalog items match that search.</p><button onClick={() => setQuery('')} className="mt-2 text-sm font-bold text-[#315e45]" data-testid="button-clear-search">Clear search</button></div> :
-      <CatalogItemGroups items={filtered} imageUrl={imageUrl} onEdit={openEdit} onDelete={openDelete}/>}
+      <CatalogItemGroups
+        items={items.data ?? []}
+        layout={activeLayout}
+        query={query}
+        layoutDisabled={layoutBlocked}
+        imageUrl={imageUrl}
+        onEdit={openEdit}
+        onDelete={openDelete}
+        onGroupModeChange={changeGroupOrderMode}
+        onItemModeChange={changeItemOrderMode}
+        onMoveGroup={moveCatalogGroup}
+        onMoveItem={moveCatalogItem}
+      />}
     {importOpen && <Modal title="Add the supplied yard catalog?" close={() => { if (!importProvided.isPending) setImportOpen(false); }}><p className="text-sm leading-6 text-[#69736d]">This adds the 50 supplied vendor/SKU rows to your signed-in catalog, including expanded descriptions and matched lift sizes. Existing vendor/SKU matches are left unchanged. Preset pieces per lift are based on supplier lift-sheet footage divided by each item's stock length; rigid conduit notes also ask staff to verify the stock label.</p><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={() => setImportOpen(false)} disabled={importProvided.isPending}>Cancel</Button><Button onClick={importCatalog} disabled={importProvided.isPending} className="bg-[#315e45] text-white" data-testid="button-confirm-import-catalog">{importProvided.isPending ? 'Adding…' : 'Add supplied items'}</Button></div></Modal>}
     {shelvesOpen && <Modal title="Shelves & internal labels" close={() => setShelvesOpen(false)} wide><BarcodeTools items={items.data ?? []} onDirtyChange={setShelfDraftDirty}/></Modal>}
     {bulkImportOpen && <Modal title="Import catalog file" close={() => setBulkImportOpen(false)} wide><CatalogImportDialog existingItems={items.data ?? []} close={() => setBulkImportOpen(false)} onImported={finishBulkImport}/></Modal>}
@@ -1304,6 +1448,35 @@ function CatalogPage() {
       <CatalogBundleFields prefix="item" value={draft.bundleSize} onChange={bundleSize => setDraft({ ...draft, bundleSize })} length={draft.unitLength} inputClassName="form-field"/>
       <label className="text-sm font-semibold sm:col-span-2">ID Notes <span className="font-normal text-[#7b837c]">(recognition details for the count)</span><textarea value={draft.idNotes} onChange={e => setDraft({ ...draft, idNotes: e.target.value })} rows={2} className="form-field resize-y" maxLength={5000} data-testid="input-item-id-notes"/></label>
       <div className="sm:col-span-2"><div className="mb-2 text-sm font-semibold">Item photos <span className="font-normal text-[#7b837c]">(up to 12 images, 10 MB each)</span></div><div className="flex flex-wrap gap-2">{draft.images.map((image, i) => <div key={image} className="relative"><img src={imageUrl(image)} alt={`Catalog item ${i + 1}`} className="h-20 w-24 rounded-md border border-[#dedbd1] object-cover"/><button onClick={() => setDraft({ ...draft, images: draft.images.filter((_, index) => index !== i) })} aria-label={`Remove photo ${i + 1}`} className="absolute -right-2 -top-2 rounded-full bg-[#283b34] p-1 text-white"><X size={12}/></button></div>)}{draft.images.length < 12 && <label className="flex h-20 w-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-[#b8c3b6] text-xs font-semibold text-[#4c6c53] hover:bg-[#edf2e9]"><ImagePlus size={18}/>{busyUpload ? 'Uploading…' : 'Add photo'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busyUpload} onChange={e => { void uploadImage(e.target.files?.[0]); e.currentTarget.value = ''; }} data-testid="input-item-photo"/></label>}</div></div>
+       {editing && <fieldset className="rounded-xl border border-[#d8d6cc] bg-[#f4f2e9] p-4 sm:col-span-2" disabled={layoutBlocked || update.isPending || busyUpload}>
+         <legend className="px-1 text-sm font-bold text-[#35443b]">Catalog group</legend>
+         <p className="mb-3 text-sm leading-5 text-[#69736d]">Save this display change separately. It will not save or discard the item details above.</p>
+         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+           <label className="text-sm font-semibold">Move to group
+             <select value={moveGroupChoice} onChange={event => { setMoveGroupChoice(event.target.value); setLayoutError(''); setGroupMoveNotice(''); }} className="form-field" data-testid="select-item-group">
+               <option value={AUTOMATIC_GROUP}>Automatic grouping</option>
+               {buildCatalogGroups(items.data ?? [], activeLayout)
+                 .filter(group => group.id.startsWith('auto:'))
+                 .map(group => <option key={group.id} value={group.id}>{group.type}</option>)}
+               {activeLayout.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+               <option value={CREATE_GROUP}>Create group…</option>
+             </select>
+           </label>
+           <Button
+             type="button"
+             onClick={saveGroupMove}
+             disabled={layoutBlocked || update.isPending || busyUpload}
+             className="min-h-11 bg-[#315e45] text-white"
+             data-testid="button-save-item-group"
+           >{moveGroupChoice === CREATE_GROUP ? 'Create group and move item' : 'Save group move'}</Button>
+         </div>
+         {moveGroupChoice === CREATE_GROUP && <label className="mt-3 block text-sm font-semibold">New group name
+           <input value={newGroupName} onChange={event => { setNewGroupName(event.target.value); setLayoutError(''); }} className="form-field" maxLength={80} data-testid="input-new-catalog-group"/>
+         </label>}
+         {layoutError && <p role="alert" className="mt-3 text-sm text-[#a13e34]" data-testid="text-item-group-error">{layoutError}</p>}
+         {groupMoveNotice && <p role="status" className="mt-3 text-sm font-semibold text-[#315e45]" data-testid="text-item-group-saved">{groupMoveNotice}</p>}
+         {layoutSave.isPending && <p role="status" className="mt-3 text-sm text-[#69736d]">Saving the Yard catalog layout…</p>}
+       </fieldset>}
       {error && <p className="sm:col-span-2 text-sm text-[#a13e34]" role="alert">{error}</p>}
       <div className="mt-3 flex justify-end gap-2 sm:col-span-2"><Button variant="outline" onClick={closeForm} disabled={saving}>Cancel</Button><Button onClick={save} disabled={saving || create.isPending || update.isPending} className="bg-[#315e45] text-white" data-testid="button-save-item">{saving ? 'Saving…' : editing ? 'Save changes' : 'Add to catalog'}</Button></div>
     </div></Modal>}

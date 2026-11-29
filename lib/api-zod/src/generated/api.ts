@@ -452,6 +452,152 @@ export const GetPipeyardAccessResponse = zod.object({
 
 
 /**
+ * @summary Read the selected Yard's shared catalog display layout
+ */
+export const GetCatalogLayoutHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const getCatalogLayoutResponseRevisionMin = 0;
+
+export const getCatalogLayoutResponseLayoutGroupsItemNameMax = 80;
+
+export const getCatalogLayoutResponseLayoutGroupsMax = 100;
+
+export const getCatalogLayoutResponseLayoutAssignmentsItemGroupIdMax = 100;
+
+export const getCatalogLayoutResponseLayoutAssignmentsMax = 5000;
+
+export const getCatalogLayoutResponseLayoutGroupOrderItemMax = 100;
+
+export const getCatalogLayoutResponseLayoutGroupOrderMax = 110;
+
+export const getCatalogLayoutResponseLayoutItemOrdersItemGroupIdMax = 100;
+
+export const getCatalogLayoutResponseLayoutItemOrdersItemItemIdsMax = 5000;
+
+export const getCatalogLayoutResponseLayoutItemOrdersMax = 110;
+
+
+
+export const GetCatalogLayoutResponse = zod.object({
+  "revision": zod.number().int().min(getCatalogLayoutResponseRevisionMin),
+  "layout": zod.object({
+  "groups": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().min(1).max(getCatalogLayoutResponseLayoutGroupsItemNameMax)
+})).max(getCatalogLayoutResponseLayoutGroupsMax),
+  "assignments": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "groupId": zod.string().max(getCatalogLayoutResponseLayoutAssignmentsItemGroupIdMax).nullable()
+})).max(getCatalogLayoutResponseLayoutAssignmentsMax),
+  "groupOrderMode": zod.enum(['default', 'alphabetical', 'custom']),
+  "groupOrder": zod.array(zod.string().min(1).max(getCatalogLayoutResponseLayoutGroupOrderItemMax)).max(getCatalogLayoutResponseLayoutGroupOrderMax),
+  "itemOrders": zod.array(zod.object({
+  "groupId": zod.string().min(1).max(getCatalogLayoutResponseLayoutItemOrdersItemGroupIdMax),
+  "mode": zod.enum(['default', 'alphabetical', 'custom']),
+  "itemIds": zod.array(zod.string().uuid()).max(getCatalogLayoutResponseLayoutItemOrdersItemItemIdsMax)
+})).max(getCatalogLayoutResponseLayoutItemOrdersMax)
+})
+})
+
+
+/**
+ * Replaces only layout preferences. expectedRevision prevents stale writes; item, group, and membership references are validated in the selected Yard.
+ * @summary Save the selected Yard's shared catalog display layout
+ */
+export const SaveCatalogLayoutHeader = zod.object({
+  "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
+})
+
+export const saveCatalogLayoutBodyExpectedRevisionMin = 0;
+
+export const saveCatalogLayoutBodyLayoutGroupsItemNameMax = 80;
+
+export const saveCatalogLayoutBodyLayoutGroupsMax = 100;
+
+export const saveCatalogLayoutBodyLayoutAssignmentsItemGroupIdMax = 100;
+
+export const saveCatalogLayoutBodyLayoutAssignmentsMax = 5000;
+
+export const saveCatalogLayoutBodyLayoutGroupOrderItemMax = 100;
+
+export const saveCatalogLayoutBodyLayoutGroupOrderMax = 110;
+
+export const saveCatalogLayoutBodyLayoutItemOrdersItemGroupIdMax = 100;
+
+export const saveCatalogLayoutBodyLayoutItemOrdersItemItemIdsMax = 5000;
+
+export const saveCatalogLayoutBodyLayoutItemOrdersMax = 110;
+
+
+
+export const SaveCatalogLayoutBody = zod.object({
+  "expectedRevision": zod.number().int().min(saveCatalogLayoutBodyExpectedRevisionMin),
+  "layout": zod.object({
+  "groups": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().min(1).max(saveCatalogLayoutBodyLayoutGroupsItemNameMax)
+})).max(saveCatalogLayoutBodyLayoutGroupsMax),
+  "assignments": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "groupId": zod.string().max(saveCatalogLayoutBodyLayoutAssignmentsItemGroupIdMax).nullable()
+})).max(saveCatalogLayoutBodyLayoutAssignmentsMax),
+  "groupOrderMode": zod.enum(['default', 'alphabetical', 'custom']),
+  "groupOrder": zod.array(zod.string().min(1).max(saveCatalogLayoutBodyLayoutGroupOrderItemMax)).max(saveCatalogLayoutBodyLayoutGroupOrderMax),
+  "itemOrders": zod.array(zod.object({
+  "groupId": zod.string().min(1).max(saveCatalogLayoutBodyLayoutItemOrdersItemGroupIdMax),
+  "mode": zod.enum(['default', 'alphabetical', 'custom']),
+  "itemIds": zod.array(zod.string().uuid()).max(saveCatalogLayoutBodyLayoutItemOrdersItemItemIdsMax)
+})).max(saveCatalogLayoutBodyLayoutItemOrdersMax)
+})
+})
+
+export const saveCatalogLayoutResponseRevisionMin = 0;
+
+export const saveCatalogLayoutResponseLayoutGroupsItemNameMax = 80;
+
+export const saveCatalogLayoutResponseLayoutGroupsMax = 100;
+
+export const saveCatalogLayoutResponseLayoutAssignmentsItemGroupIdMax = 100;
+
+export const saveCatalogLayoutResponseLayoutAssignmentsMax = 5000;
+
+export const saveCatalogLayoutResponseLayoutGroupOrderItemMax = 100;
+
+export const saveCatalogLayoutResponseLayoutGroupOrderMax = 110;
+
+export const saveCatalogLayoutResponseLayoutItemOrdersItemGroupIdMax = 100;
+
+export const saveCatalogLayoutResponseLayoutItemOrdersItemItemIdsMax = 5000;
+
+export const saveCatalogLayoutResponseLayoutItemOrdersMax = 110;
+
+
+
+export const SaveCatalogLayoutResponse = zod.object({
+  "revision": zod.number().int().min(saveCatalogLayoutResponseRevisionMin),
+  "layout": zod.object({
+  "groups": zod.array(zod.object({
+  "id": zod.string().uuid(),
+  "name": zod.string().min(1).max(saveCatalogLayoutResponseLayoutGroupsItemNameMax)
+})).max(saveCatalogLayoutResponseLayoutGroupsMax),
+  "assignments": zod.array(zod.object({
+  "itemId": zod.string().uuid(),
+  "groupId": zod.string().max(saveCatalogLayoutResponseLayoutAssignmentsItemGroupIdMax).nullable()
+})).max(saveCatalogLayoutResponseLayoutAssignmentsMax),
+  "groupOrderMode": zod.enum(['default', 'alphabetical', 'custom']),
+  "groupOrder": zod.array(zod.string().min(1).max(saveCatalogLayoutResponseLayoutGroupOrderItemMax)).max(saveCatalogLayoutResponseLayoutGroupOrderMax),
+  "itemOrders": zod.array(zod.object({
+  "groupId": zod.string().min(1).max(saveCatalogLayoutResponseLayoutItemOrdersItemGroupIdMax),
+  "mode": zod.enum(['default', 'alphabetical', 'custom']),
+  "itemIds": zod.array(zod.string().uuid()).max(saveCatalogLayoutResponseLayoutItemOrdersItemItemIdsMax)
+})).max(saveCatalogLayoutResponseLayoutItemOrdersMax)
+})
+})
+
+
+/**
  * @summary Search Clerk accounts for Pipeyard administration
  */
 export const searchPipeyardUsersQueryQueryMin = 2;
