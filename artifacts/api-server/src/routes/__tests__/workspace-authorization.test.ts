@@ -26,6 +26,7 @@ test("workspace data and protected images require current membership", { timeout
   const [workspaceA, workspaceB, sharedItemId, privateItemId, otherItemId,
     sharedSessionId, privateSessionId, otherSessionId] =
     Array.from({ length: 8 }, () => randomUUID());
+  const crossYardItemId = randomUUID();
   const owner = `workspace-owner-${randomUUID()}`;
   const member = `workspace-member-${randomUUID()}`;
   const outsider = `workspace-outsider-${randomUUID()}`;
@@ -196,6 +197,43 @@ test("workspace data and protected images require current membership", { timeout
     assert.equal(addSharedItem.status, 201, JSON.stringify(addSharedItem.body));
     assert.ok((await catalogIds(owner, workspaceA)).includes(addSharedItem.body.id));
 
+    await pool.query(
+      `INSERT INTO yard_items
+         (id, user_id, workspace_id, vendor, sku, description, unit_length, images)
+       VALUES ($1, $2, $3, 'Fixture', $4, 'Unreferenced cross-Yard delete target', 10, '{}')`,
+      [crossYardItemId, owner, workspaceB, `CROSS-YARD-${randomUUID()}`],
+    );
+    const catalogRowsBeforeCrossYardDelete = (await pool.query(
+      `SELECT * FROM yard_items
+       WHERE workspace_id IN ($1, $2)
+       ORDER BY id`,
+      [workspaceA, workspaceB],
+    )).rows;
+    assert.ok((await catalogIds(owner, workspaceB)).includes(crossYardItemId));
+    const crossYardDelete = await request(
+      member,
+      `/yard/items/${crossYardItemId}`,
+      "DELETE",
+      undefined,
+      workspaceA,
+    );
+    assert.equal(crossYardDelete.status, 404);
+    assert.ok(
+      (await catalogIds(owner, workspaceB)).includes(crossYardItemId),
+      "the Yard B owner must still see the item after the denied delete",
+    );
+    const catalogRowsAfterCrossYardDelete = (await pool.query(
+      `SELECT * FROM yard_items
+       WHERE workspace_id IN ($1, $2)
+       ORDER BY id`,
+      [workspaceA, workspaceB],
+    )).rows;
+    assert.deepEqual(
+      catalogRowsAfterCrossYardDelete,
+      catalogRowsBeforeCrossYardDelete,
+      "a cross-Yard delete must not change any catalog row",
+    );
+
     const forgedWorkspace = randomUUID();
     assert.equal((await request(outsider, "/yard/items", "GET", undefined, workspaceA)).status, 404);
     assert.equal((await request(outsider, "/yard/items", "GET", undefined, forgedWorkspace)).status, 404);
@@ -284,8 +322,8 @@ test("workspace data and protected images require current membership", { timeout
       await pool.query("DELETE FROM yard_count_sessions WHERE id IN ($1, $2, $3)", [
         sharedSessionId, privateSessionId, otherSessionId,
       ]);
-      await pool.query("DELETE FROM yard_items WHERE id IN ($1, $2, $3)", [
-        sharedItemId, privateItemId, otherItemId,
+      await pool.query("DELETE FROM yard_items WHERE id IN ($1, $2, $3, $4)", [
+        sharedItemId, privateItemId, otherItemId, crossYardItemId,
       ]);
       await pool.query("DELETE FROM yard_image_uploads WHERE object_path = $1", [protectedImage]);
     } finally {
