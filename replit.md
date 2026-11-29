@@ -100,6 +100,12 @@ evidence. Do not manually assign IDs, edit sealed plans, switch tiers, treat a
 timeout as passing, or commit `.local/tasks/` archive state. These local checks
 do not intercept Replit's native Start control or arbitrary Agent edits.
 
+Task copies never sync with main through Git or SSH (git pull, fetch,
+merge, or the subrepl-* remotes). Those remotes are platform-only and
+reject agent connections. Use the platform's update-from-main operation
+if available; otherwise finish the task and let it be applied from its
+card.
+
 New gate reservations, sealed plans, contract snapshots, revision history and
 runner evidence live only under `.local/failure-gate/`; working plans remain
 `.local/tasks/<id>.md`. The entire `.local/` ledger is environment-local, ignored
