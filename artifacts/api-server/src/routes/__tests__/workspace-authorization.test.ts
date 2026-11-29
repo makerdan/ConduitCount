@@ -3,6 +3,144 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
 
+test("a Yard A owner cannot edit a Yard B item using Yard A scope", { timeout: 60000 }, async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for workspace authorization coverage");
+    return;
+  }
+
+  const [{ default: express }, { default: pipeyardRouter }, { pool },
+    { UpdateYardItemForAccountBody }] = await Promise.all([
+    import("express"),
+    import("../pipeyard"),
+    import("@workspace/db"),
+    import("@workspace/api-zod"),
+  ]);
+  const [workspaceA, workspaceB, itemA, itemB] =
+    Array.from({ length: 4 }, () => randomUUID());
+  const ownerA = `workspace-owner-a-${randomUUID()}`;
+  const ownerB = `workspace-owner-b-${randomUUID()}`;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    const auth = Object.assign(
+      () => ({ userId: req.get("x-test-actor") ?? null, tokenType: "session_token" }),
+      { [Symbol.for("@clerk/express.auth")]: true },
+    );
+    Object.assign(req, { auth, log: { error: () => {} } });
+    next();
+  });
+  app.use("/api", pipeyardRouter);
+
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`;
+    const request = async (
+      actor: string, workspaceId: string, path: string, method = "GET", body?: unknown,
+    ) => {
+      const response = await fetch(`${origin}/api${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          "x-test-actor": actor,
+          "x-workspace-id": workspaceId,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(10000),
+      });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) as any : null };
+    };
+    const catalogRows = async () => (await pool.query(
+      "SELECT * FROM yard_items WHERE workspace_id IN ($1, $2) ORDER BY id",
+      [workspaceA, workspaceB],
+    )).rows;
+    const ownerBCatalog = async () => {
+      const result = await request(ownerB, workspaceB, "/yard/items");
+      assert.equal(result.status, 200);
+      return result.body;
+    };
+
+    await pool.query(
+      "INSERT INTO yard_workspaces (id, name) VALUES ($1, 'Edit isolation A'), ($2, 'Edit isolation B')",
+      [workspaceA, workspaceB],
+    );
+    await pool.query(
+      `INSERT INTO yard_workspace_members (workspace_id, user_id, role)
+       VALUES ($1, $3, 'owner'), ($2, $4, 'owner')`,
+      [workspaceA, workspaceB, ownerA, ownerB],
+    );
+    assert.deepEqual((await pool.query(
+      `SELECT workspace_id, user_id, role FROM yard_workspace_members
+       WHERE workspace_id IN ($1, $2) ORDER BY user_id`,
+      [workspaceA, workspaceB],
+    )).rows, [
+      { workspace_id: workspaceA, user_id: ownerA, role: "owner" },
+      { workspace_id: workspaceB, user_id: ownerB, role: "owner" },
+    ], "each owner belongs only to their own Yard");
+    await pool.query(
+      `INSERT INTO yard_items
+         (id, user_id, workspace_id, vendor, sku, description, unit_length, images)
+       VALUES ($1, $3, $5, 'Fixture', 'EDIT-A', 'Yard A control item', 20, '{}'),
+              ($2, $4, $6, 'Fixture', 'EDIT-B', 'Original Yard B item', 10, '{}')`,
+      [itemA, itemB, ownerA, ownerB, workspaceA, workspaceB],
+    );
+
+    const originalCatalog = await ownerBCatalog();
+    assert.equal(originalCatalog.length, 1);
+    assert.equal(originalCatalog[0].id, itemB);
+    assert.equal(originalCatalog[0].description, "Original Yard B item");
+    const before = await catalogRows();
+    assert.equal(before.length, 2);
+    // A schema-valid full edit ensures denial is not caused by malformed input.
+    const editBody = UpdateYardItemForAccountBody.parse({
+      vendor: "Changed vendor",
+      sku: "CHANGED-B",
+      description: "Unauthorized edit",
+      expandedDescription: "Unauthorized expanded description",
+      unitLength: 16,
+      bundleSize: 25,
+      liftSizes: [50, 100],
+      idNotes: "Unauthorized notes",
+      images: [],
+    });
+    const denied = await request(ownerA, workspaceA, `/yard/items/${itemB}`, "PATCH", editBody);
+    assert.equal(denied.status, 404);
+    assert.deepEqual(await ownerBCatalog(), originalCatalog,
+      "the separate Yard B owner must still see all original item values after the denied edit");
+    assert.deepEqual(await catalogRows(), before,
+      "the denied owner edit must leave every catalog row in both Yards unchanged");
+  } finally {
+    try {
+      try {
+        await pool.query("DELETE FROM yard_items WHERE id IN ($1, $2)", [itemA, itemB]);
+      } finally {
+        await pool.query("DELETE FROM yard_workspaces WHERE id IN ($1, $2)", [workspaceA, workspaceB]);
+      }
+      assert.deepEqual((await pool.query(
+        "SELECT id FROM yard_items WHERE id IN ($1, $2) OR workspace_id IN ($3, $4)",
+        [itemA, itemB, workspaceA, workspaceB],
+      )).rows, [], "cleanup must leave no fixture catalog rows");
+      assert.deepEqual((await pool.query(
+        "SELECT id FROM yard_workspaces WHERE id IN ($1, $2)",
+        [workspaceA, workspaceB],
+      )).rows, [], "cleanup must leave no fixture Yards");
+      assert.deepEqual((await pool.query(
+        `SELECT workspace_id FROM yard_workspace_members
+         WHERE workspace_id IN ($1, $2) OR user_id IN ($3, $4)`,
+        [workspaceA, workspaceB, ownerA, ownerB],
+      )).rows, [], "cleanup must leave no fixture memberships");
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  }
+});
+
 test("a Yard A owner cannot delete an unreferenced Yard B item using Yard A scope", { timeout: 60000 }, async (t) => {
   if (!process.env.DATABASE_URL) {
     t.skip("DATABASE_URL is required for workspace authorization coverage");

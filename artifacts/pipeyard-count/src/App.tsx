@@ -107,7 +107,7 @@ const clerkAppearance = {
     socialButtonsBlockButtonText: 'text-[#27333b]', formFieldLabel: 'text-[#34433e]',
     footerActionLink: 'text-[#286446]', footerActionText: 'text-[#66736f]', dividerText: 'text-[#66736f]',
     identityPreviewEditButton: 'text-[#286446]', formFieldSuccessText: 'text-[#286446]',
-    formFieldHintText: 'text-[#66736f]', formFieldErrorText: 'text-[#a84438]',
+    formFieldHintText: 'text-[#66736f]', formFieldInfoText: 'text-[#34433e]', formFieldErrorText: 'text-[#a84438]',
     formFieldInput: 'bg-[#fffefa] text-[#27333b]', formButtonPrimary: 'bg-[#286446] text-white',
     socialButtonsBlockButton: 'border-[#d8d5cb] bg-[#fffefa]', dividerLine: 'bg-[#d8d5cb]',
     alertText: 'text-[#27333b]', main: 'text-[#27333b]'
