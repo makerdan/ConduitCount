@@ -457,7 +457,7 @@ async function validateCountEntryPhotos(
   }
   for (const upload of uploads) {
     if (
-      !(await objectStorageService.verifyUploadedImage(
+      !(await objectStorageService.verifyAndSaveCountEntryImage(
         upload.objectPath,
         upload.size,
         upload.contentType,
@@ -1366,7 +1366,10 @@ router.post(
         }
 
         for (const upload of snapshot.uploads) {
-          const copiedPath = await objectStorageService.copyObjectEntity(upload.objectPath);
+          const countEntry = upload.sessionId && upload.itemId && !upload.photoSetId
+            ? { size: upload.size, contentType: upload.contentType }
+            : undefined;
+          const copiedPath = await objectStorageService.copyObjectEntity(upload.objectPath, countEntry);
           copiedObjectPaths.push(copiedPath);
           imagePaths.set(upload.objectPath, copiedPath);
         }

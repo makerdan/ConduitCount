@@ -294,6 +294,10 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
       userId: imageUploadsTable.userId,
       workspaceId: imageUploadsTable.workspaceId,
       photoSetId: imageUploadsTable.photoSetId,
+      sessionId: imageUploadsTable.sessionId,
+      itemId: imageUploadsTable.itemId,
+      size: imageUploadsTable.size,
+      contentType: imageUploadsTable.contentType,
     })
     .from(imageUploadsTable)
     .where(and(
@@ -321,7 +325,13 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
     if (!(await authorizePipeyardOwner(req, res, upload.userId))) return;
   }
   try {
-    const file = await objectStorageService.getObjectEntityFile(objectPath).catch(async error => {
+    const countEntry = upload.sessionId && upload.itemId && !upload.photoSetId;
+    if (countEntry && !(await objectStorageService.verifyAndSaveCountEntryImage(
+      objectPath, upload.size, upload.contentType,
+    ))) throw new ObjectNotFoundError();
+    const file = countEntry
+      ? await objectStorageService.getCountEntryImage(objectPath)
+      : await objectStorageService.getObjectEntityFile(objectPath).catch(async error => {
       if (!(error instanceof ObjectNotFoundError) || !upload.photoSetId ||
           !isPhotoSetImagePath(objectPath) || reportSessionId) throw error;
       // The editor previews staged photos before saving. A saved reference,
@@ -333,7 +343,13 @@ router.get("/storage/objects/*path", async (req, res): Promise<void> => {
       if (saved) return objectStorageService.getObjectEntityFile(objectPath);
       return objectStorageService.getPhotoSetImagePreview(objectPath);
     });
-    const response = await objectStorageService.downloadObject(file);
+    const response = await objectStorageService.downloadObject(file, 0, {
+      size: upload.size, contentType: upload.contentType,
+    });
+    response.headers.set("Content-Type", upload.contentType);
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    response.headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+    response.headers.set("Cache-Control", "private, no-store");
     if (reportSessionId) {
       const length = Number(response.headers.get("content-length"));
       if (!(length > 0 && length <= MAX_COUNT_ENTRY_PHOTO_BYTES)) {

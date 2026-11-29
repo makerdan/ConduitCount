@@ -13,6 +13,7 @@ import {
   setObjectAclPolicy,
 } from './objectAcl';
 import {
+  MAX_COUNT_ENTRY_PHOTO_BYTES,
   uploadedImageMatchesContent,
 } from './countEntryAttachments';
 
@@ -122,8 +123,39 @@ export class ObjectStorageService {
   async downloadObject(
     file: File,
     cacheTtlSec: number = 3600,
+    image?: { size: number; contentType: string },
   ): Promise<Response> {
     const [metadata] = await file.getMetadata();
+    if (image) {
+      if (metadata.contentEncoding || metadata.contentType !== image.contentType ||
+          Number(metadata.size) !== image.size || image.size < 12 ||
+          image.size > MAX_COUNT_ENTRY_PHOTO_BYTES) throw new ObjectNotFoundError();
+      // Buffer only a bounded image. Validate the bytes actually returned, not
+      // a separate header read that could race a replayed staging PUT.
+      const chunks: Buffer[] = [];
+      let length = 0;
+      const stream = file.createReadStream();
+      for await (const chunk of stream) {
+        const bytes = Buffer.from(chunk);
+        length += bytes.length;
+        if (length > image.size || length > MAX_COUNT_ENTRY_PHOTO_BYTES) {
+          stream.destroy();
+          throw new ObjectNotFoundError();
+        }
+        chunks.push(bytes);
+      }
+      const bytes = Buffer.concat(chunks);
+      if (!uploadedImageMatchesContent(image.size, image.contentType, length, bytes)) {
+        throw new ObjectNotFoundError();
+      }
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": image.contentType,
+        "Content-Length": String(length),
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+      } });
+    }
     const aclPolicy = await getObjectAclPolicy(file);
     const isPublic = aclPolicy?.visibility === 'public';
 
@@ -317,8 +349,30 @@ export class ObjectStorageService {
   // staging key has a browser grant; the saved key is create-once, including
   // across failed or concurrent save attempts.
   async verifyAndSavePhotoSetImage(path: string, size: number, contentType: string): Promise<boolean> {
+    return this.verifyAndSaveImage(photoSetStagingPath(path), path, size, contentType);
+  }
+
+  private countEntryImagePath(path: string): string {
+    if (!/^\/objects\/uploads\/[a-zA-Z0-9/_-]+$/.test(path) || path.includes("..")) {
+      throw new ObjectNotFoundError();
+    }
+    return path.replace("/objects/uploads/", "/objects/count-entry-images/");
+  }
+
+  async getCountEntryImage(path: string): Promise<File> {
+    return this.getObjectEntityFile(this.countEntryImagePath(path));
+  }
+
+  // Keep the existing logical attachment path/API contract, but resolve saved
+  // bytes in a separate namespace that never receives a browser write grant.
+  // Also freezes legacy attachments safely on their next save or read.
+  async verifyAndSaveCountEntryImage(path: string, size: number, contentType: string): Promise<boolean> {
+    return this.verifyAndSaveImage(path, this.countEntryImagePath(path), size, contentType);
+  }
+
+  private async verifyAndSaveImage(stagingPath: string, path: string, size: number, contentType: string): Promise<boolean> {
     const { bucketName, objectName } = this.privateObjectLocation(path);
-    const staging = this.privateObjectLocation(photoSetStagingPath(path)).objectName;
+    const staging = this.privateObjectLocation(stagingPath).objectName;
     const bucket = photoStorageClient.bucket(bucketName);
     const destination = bucket.file(objectName);
     const matches = async (file: File, metadata: { size?: string | number; contentType?: string; contentEncoding?: string }) => {
@@ -386,15 +440,28 @@ export class ObjectStorageService {
     }
   }
 
-  async copyObjectEntity(objectPath: string): Promise<string> {
+  async copyObjectEntity(
+    objectPath: string,
+    countEntry?: { size: number; contentType: string },
+  ): Promise<string> {
+    const copiedPath = `/objects/uploads/${randomUUID()}`;
+    if (countEntry) {
+      // A logical count path points at client-writable staging. Resolve its
+      // approved snapshot (or safely finalize a legacy attachment) before copy.
+      if (!(await this.verifyAndSaveCountEntryImage(objectPath, countEntry.size, countEntry.contentType)) ||
+          !(await this.verifyAndSaveImage(this.countEntryImagePath(objectPath), copiedPath,
+            countEntry.size, countEntry.contentType))) throw new ObjectNotFoundError();
+      // This new key is server-created and never receives a browser PUT grant.
+      // Keep it as the logical upload so existing rollback deletion still works.
+      return copiedPath;
+    }
     const sourceFile = await this.getObjectEntityFile(objectPath);
     const privateObjectDir = this.getPrivateObjectDir();
-    const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
+    const fullPath = `${privateObjectDir}${copiedPath.slice("/objects".length)}`;
     const { bucketName, objectName } = parseObjectPath(fullPath);
     const destinationFile = objectStorageClient.bucket(bucketName).file(objectName);
     await sourceFile.copy(destinationFile);
-    return `/objects/uploads/${objectId}`;
+    return copiedPath;
   }
 
   async deleteObjectEntity(objectPath: string): Promise<void> {

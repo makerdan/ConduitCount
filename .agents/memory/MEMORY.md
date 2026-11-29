@@ -31,3 +31,4 @@
 - [Forced disclosure mounting](forced-disclosure-mounting.md) — Radix forceMount keeps content present even when the trigger reports closed; verify actual visibility.
 - [Validation interruption](validation-interruption.md) — stopping a tracked background shell can bypass the gate supervisor's finalizer and strand a same-boot lock.
 - [SheetJS scan metadata](sheetjs-scan-metadata.md) — OSV may flag official patched releases; compare advisory fix descriptions and report residual warnings explicitly.
+- [Logical photo identities](logical-photo-identities.md) — stable attachment paths do not identify approved storage bytes; copies and exports must resolve scope-aware snapshots.

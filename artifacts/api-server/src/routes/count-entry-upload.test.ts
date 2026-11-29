@@ -146,6 +146,11 @@ test("report image reads require a current saved attachment and current Yard mem
   const paths = ["entry", "area", "set", "unsaved", "wrong-set"].map(name => `/objects/uploads/${name}-${randomUUID()}`);
   const [entry, area, setPhoto, unsaved, wrongSet] = paths;
   const served: string[] = [];
+  t.mock.method(ObjectStorageService.prototype, "verifyAndSaveCountEntryImage", async () => true);
+  t.mock.method(ObjectStorageService.prototype, "getCountEntryImage", async (path: string) => {
+    served.push(path);
+    return path;
+  });
   t.mock.method(ObjectStorageService.prototype, "getObjectEntityFile", async (path: string) => {
     served.push(path);
     return path;

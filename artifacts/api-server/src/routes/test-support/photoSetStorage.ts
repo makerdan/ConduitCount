@@ -15,9 +15,13 @@ export function installPhotoSetStorage(t: TestContext, app: Express, origin: () 
   const grants = new Map<string, string>();
   let generation = 9007199254740993n;
   let loseAcknowledgement = false;
+  let beforeCopy: (() => void) | undefined;
   const originalFetch = globalThis.fetch;
   t.mock.method(ObjectStorageService.prototype, "getPrivateObjectDir", () => `/${bucket}/private`);
   t.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (typeof input === "string" && input.startsWith(`https://storage.googleapis.com/${bucket}/`)) {
+      return originalFetch(`${origin()}/fixture-photo-put/${new URL(input).searchParams.get("fixture")}`, init);
+    }
     if (input !== "http://127.0.0.1:1106/object-storage/signed-object-url") return originalFetch(input, init);
     const grant = JSON.parse(String(init?.body));
     assert.equal(grant.bucket_name, bucket);
@@ -64,6 +68,11 @@ export function installPhotoSetStorage(t: TestContext, app: Express, origin: () 
   t.mock.method(File.prototype, "createReadStream", function (this: File) {
     return Readable.from([get(this).bytes]);
   });
+  t.mock.method(File.prototype, "copy", async function (this: File, destination: File) {
+    assert.equal(destination.bucket.name, bucket);
+    objects.set(destination.name, { ...get(this), generation: String(generation++) });
+    return [destination];
+  });
   t.mock.method(File.prototype, "delete", async function (this: File) {
     assert.equal(this.bucket.name, bucket);
     const stored = objects.get(this.name);
@@ -80,6 +89,9 @@ export function installPhotoSetStorage(t: TestContext, app: Express, origin: () 
     const parts = /^\/o\/([^/]+)\/copyTo\/b\/([^/]+)\/o\/([^/]+)$/.exec(request.uri);
     assert.ok(parts);
     assert.equal(decodeURIComponent(parts[2]!), bucket);
+    const hook = beforeCopy;
+    beforeCopy = undefined;
+    hook?.();
     const source = objects.get(decodeURIComponent(parts[1]!));
     if (!source || request.qs.sourceGeneration !== source.generation) return callback(notFound());
     const destination = decodeURIComponent(parts[3]!);
@@ -92,6 +104,10 @@ export function installPhotoSetStorage(t: TestContext, app: Express, origin: () 
   return {
     loseNextPutAcknowledgement() { loseAcknowledgement = true; },
     removeSavedPhoto(path: string) { objects.delete(path.replace("/objects/", "private/")); },
+    beforeNextCopy(hook: () => void) { beforeCopy = hook; },
+    overwrite(path: string, bytes: Buffer, contentType = "image/png") {
+      objects.set(path.replace("/objects/", "private/"), { bytes, contentType, generation: String(generation++) });
+    },
   };
 }
 
