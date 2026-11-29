@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
+import { approveHostedProfileFixture } from './fixtures/approve-hosted-profile-user.mjs';
 import {
   assertTestAndCleanupOutcome,
   cleanupClerkTestUserByEmail,
@@ -205,6 +206,11 @@ test('real signed-in Clerk profile and security controls work on desktop and mob
     await verificationPrepared;
     await page.getByRole('textbox', { name: 'Enter verification code' }).pressSequentially('424242');
     await page.waitForFunction(() => Boolean(window.Clerk?.user?.id));
+
+    // Approval is now required before this pre-existing profile/security suite
+    // can exercise the approved-user portal. The lifecycle API itself is
+    // covered against isolated identities/database in account-lifecycle.test.ts.
+    await approveHostedProfileFixture(page, email);
 
     const portalResponse = page.waitForResponse(response =>
       new URL(response.url()).pathname === '/api/yard/sessions' &&

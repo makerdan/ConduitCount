@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation, useRoute } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { filterAdminCatalogItems } from './lib/admin-catalog';
+import { AdminAccountLifecycle } from './components/admin-account-lifecycle';
 import { CatalogBundleDetails, CatalogBundleFields } from './components/catalog-bundle-details';
 import { bundleSizeError, parseBundleSize } from './lib/catalog-bundles';
 import {
@@ -134,27 +135,7 @@ function AdminFrame({ userId, selected, children, title }: { userId: string; sel
 }
 
 function AdminAccounts({ onSelect }: { onSelect: (account: PipeyardAccount) => void }) {
-  const [query, setQuery] = useState('');
-  const enabled = query.trim().length >= 2;
-  const searchParams = { query: query.trim() || '  ' };
-  const results = useSearchPipeyardUsers(searchParams, { query: { enabled, queryKey: getSearchPipeyardUsersQueryKey(searchParams) } });
-  return <div className="min-h-[100dvh] bg-[#f0efe8] text-[#26332f]">
-      <header className="flex min-h-[76px] flex-wrap items-center justify-between gap-3 bg-[#202f2d] px-5 sm:px-9"><Link href="/" className="brand text-xl font-bold text-[#f7f2e7]" data-testid="link-admin-brand">pipeyard<span className="text-[#e4ae58]">.</span><span className="mono ml-3 text-[10px] font-normal uppercase tracking-[.15em] text-[#a6b2aa]">admin</span></Link><nav className="flex flex-wrap gap-2"><Link href="/admin/analytics" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/20 px-3 text-sm font-semibold text-[#d0d8d1] hover:bg-white/10" data-testid="link-admin-analytics"><BarChart3 size={16}/>Global activity</Link><Link href="/sessions" className="inline-flex min-h-11 items-center text-sm font-semibold text-[#d0d8d1] hover:text-white" data-testid="link-exit-admin">Personal Yard</Link></nav></header>
-    <main className="yard-grid min-h-[calc(100dvh-76px)] px-4 py-10 sm:px-8 sm:py-16"><div className="mx-auto max-w-[960px]">
-      <div className="mb-9 max-w-2xl"><p className="mono text-xs uppercase tracking-[.17em] text-[#55705e]">Verified role · administrator</p><h1 className="brand mt-3 text-4xl font-bold leading-tight sm:text-5xl">Choose A Yard.</h1><p className="mt-4 max-w-xl text-base leading-7 text-[#68736c]">Search server-managed Pipeyard accounts, then inspect one customer’s catalog or count history. Every change is scoped to the selected account.</p></div>
-      <section className="overflow-hidden rounded-2xl border border-[#d9d6cc] bg-[#fbfaf6] shadow-sm">
-        <div className="border-b border-[#e4e1d8] p-5 sm:p-7"><label className="block text-sm font-bold">Find an account<input value={query} onChange={e => setQuery(e.target.value)} placeholder="Name, email or Clerk user ID" className={`${field} mt-2 min-h-12 pl-11`} data-testid="input-admin-account-search"/><Search size={17} className="pointer-events-none relative -mt-[34px] ml-3 text-[#788079]"/></label><p className="mt-3 text-xs text-[#7b827b]">Enter at least two characters. Results and account details come from the Pipeyard server.</p></div>
-        <div className="divide-y divide-[#e7e4dc]">
-          {!enabled ? <div className="px-6 py-9 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#e8ede5] text-[#315e45]"><UserRound size={21}/></div><p className="mt-3 font-bold">Search for a customer account</p><p className="mt-1 text-sm text-[#7b827b]">The result list will appear here.</p></div> :
-            results.isLoading ? <div className="space-y-3 p-6"><div className="h-16 animate-pulse rounded-lg bg-[#eae8df]"/><div className="h-16 animate-pulse rounded-lg bg-[#eae8df]"/></div> :
-            results.isError ? <div className="p-6 text-sm text-[#7d352d]" role="alert" data-testid="status-admin-search-error">Account search is unavailable. Refine the search or try again.</div> :
-            results.data?.length ? results.data.map(account => <button key={account.userId} onClick={() => onSelect(account)} className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-[#f4f3ec] sm:px-7" data-testid={`button-select-account-${account.userId}`}><span className="flex min-w-0 items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e6eee5] text-sm font-bold text-[#315e45]">{(account.name || account.email || '?').slice(0, 1).toUpperCase()}</span><span className="min-w-0"><span className="block truncate font-bold">{account.name || 'Unnamed account'}</span><span className="mt-1 block truncate text-sm text-[#737d75]">{account.email}</span><span className="mono mt-1 block truncate text-[10px] text-[#92978f]">{account.userId}</span></span></span><ChevronRight size={18} className="shrink-0 text-[#738078]"/></button>) :
-            <p className="px-6 py-9 text-center text-sm text-[#778078]" data-testid="empty-admin-search">No Pipeyard account matched that search.</p>}
-        </div>
-      </section>
-      <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#e2d6ba] bg-[#f5efdf] p-4 text-sm text-[#695b3c]"><AlertTriangle size={17} className="mt-0.5 shrink-0"/><p>Changes here affect the selected customer’s inventory. Confirm carefully before deleting items, sessions or count lines.</p></div>
-    </div></main>
-  </div>;
+  return <AdminAccountLifecycle onSelect={onSelect}/>;
 }
 
 type Draft = { vendor: string; sku: string; description: string; expandedDescription: string; unitLength: 10 | 16 | 20 | ''; liftSizes: string; bundleSize: string; idNotes: string; images: string[] };

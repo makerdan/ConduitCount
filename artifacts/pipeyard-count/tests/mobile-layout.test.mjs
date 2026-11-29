@@ -87,6 +87,8 @@ function responseFor(url) {
     return analyticsData(Number(new URL(url).searchParams.get('days') || 30));
   }
   if (path === '/api/yard/admin/users') return [account];
+  if (path === '/api/yard/admin/account-lifecycle') return { accounts: [{ ...account, status: 'pending', version: 1, protectedAdministrator: false }], nextOffset: null };
+  if (path === '/api/yard/admin/account-lifecycle/layout-account') return { account: { ...account, status: 'pending', version: 1, protectedAdministrator: false }, history: [], historyLimited: false };
   if (path === '/api/yard/admin/users/layout-account') return account;
   if (path === '/api/yard/items') return [item, itemWithoutExpandedDescription];
   if (path === '/api/yard/items/supplied') return [];
@@ -449,11 +451,12 @@ test('mobile pages and overlays fit narrow/short viewports', { timeout: 240_000 
           await dialogChecks('button-save-session-areas');
 
           await go('/admin');
-          await page.getByRole('heading', { name: 'Choose A Yard.', exact: true }).waitFor();
-          await id('input-admin-account-search').fill('customer');
-          await id('button-select-account-layout-account').waitFor();
+          await page.getByRole('heading', { name: 'Account decisions.', exact: true }).waitFor();
+          await id('input-lifecycle-search').fill('customer');
+          await id('button-lifecycle-account-layout-account').waitFor();
           await noPageOverflow(page);
-          await click(id('button-select-account-layout-account'));
+          await click(id('button-lifecycle-account-layout-account'));
+          await click(id('button-inspect-account'));
           await id('button-admin-add-item').waitFor();
           await page.getByRole('heading', { name: 'Account Catalog', exact: true }).waitFor();
           assert.deepEqual(await page.getByRole('navigation', { name: 'Admin Navigation', exact: true }).getByRole('link').allTextContents(), [

@@ -5,6 +5,69 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type AccountStatus = typeof AccountStatus[keyof typeof AccountStatus];
+
+
+export const AccountStatus = {
+  pending: 'pending',
+  active: 'active',
+  rejected: 'rejected',
+  banned: 'banned',
+  deleted: 'deleted',
+} as const;
+
+export interface AccountState {
+  status: AccountStatus;
+  /** @minimum 1 */
+  version: number;
+}
+
+export type AccountDirectoryEntry = AccountState & {
+  userId: string;
+  email: string;
+  name: string;
+  protectedAdministrator: boolean;
+};
+
+export interface AccountDirectory {
+  accounts: AccountDirectoryEntry[];
+  /** @nullable */
+  nextOffset: number | null;
+}
+
+export type AccountModerationInputAction = typeof AccountModerationInputAction[keyof typeof AccountModerationInputAction];
+
+
+export const AccountModerationInputAction = {
+  approve: 'approve',
+  reject: 'reject',
+  ban: 'ban',
+  delete: 'delete',
+  restore: 'restore',
+} as const;
+
+export interface AccountModerationInput {
+  action: AccountModerationInputAction;
+  /** @minimum 1 */
+  expectedVersion: number;
+}
+
+export interface AccountAction {
+  id: string;
+  actorId: string;
+  action: string;
+  fromStatus: AccountStatus;
+  toStatus: AccountStatus;
+  version: number;
+  createdAt: string;
+}
+
+export interface AccountLifecycleDetail {
+  account: AccountDirectoryEntry;
+  history: AccountAction[];
+  historyLimited: boolean;
+}
+
 export interface YardShelf {
   id: string;
   name: string;
@@ -1082,6 +1145,31 @@ export type CountRevisionParameter = string;
  * Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
  */
 export type WorkspaceIdParameter = string;
+
+export type ListAccountLifecycleParams = {
+/**
+ * @maxLength 200
+ */
+query?: string;
+status?: ListAccountLifecycleStatus;
+/**
+ * @minimum 0
+ * @maximum 1000000
+ */
+offset?: number;
+};
+
+export type ListAccountLifecycleStatus = typeof ListAccountLifecycleStatus[keyof typeof ListAccountLifecycleStatus];
+
+
+export const ListAccountLifecycleStatus = {
+  all: 'all',
+  pending: 'pending',
+  active: 'active',
+  rejected: 'rejected',
+  banned: 'banned',
+  deleted: 'deleted',
+} as const;
 
 export type SearchPipeyardUsersParams = {
 /**

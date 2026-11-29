@@ -15,6 +15,62 @@ tags:
   - name: storage
     description: Protected image uploads
 paths:
+  /account/status:
+    get:
+      operationId: getAccountStatus
+      responses:
+        "200":
+          description: Caller application access status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountState" }
+        "401": { description: Authentication required }
+        "503": { description: Access status unavailable }
+  /yard/admin/account-lifecycle:
+    get:
+      operationId: listAccountLifecycle
+      parameters:
+        - { name: query, in: query, schema: { type: string, maxLength: 200, default: "" } }
+        - { name: status, in: query, schema: { type: string, enum: [all, pending, active, rejected, banned, deleted], default: pending } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 } }
+      responses:
+        "200":
+          description: Filtered Clerk page including pre-login signups
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountDirectory" }
+        "403": { description: Global administrator required }
+        "503": { description: Provider or status store unavailable }
+  /yard/admin/account-lifecycle/{userId}:
+    parameters:
+      - { name: userId, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }
+    get:
+      operationId: getAccountLifecycle
+      responses:
+        "200":
+          description: Status and latest moderation history
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountLifecycleDetail" }
+        "403": { description: Global administrator required }
+        "503": { description: Provider or status store unavailable }
+    post:
+      operationId: moderateAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountModerationInput" }
+      responses:
+        "200":
+          description: Committed account state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountState" }
+        "400": { description: Invalid request }
+        "403": { description: Forbidden or protected target }
+        "409": { description: Invalid transition or stale version }
+        "503": { description: Provider or status store unavailable }
   /yard/maps:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
@@ -1318,6 +1374,56 @@ components:
       description: Select a workspace the signed-in user belongs to; omitted requests use the user's private yard.
       schema: { type: string, format: uuid }
   schemas:
+    AccountStatus:
+      type: string
+      enum: [pending, active, rejected, banned, deleted]
+    AccountState:
+      type: object
+      required: [status, version]
+      properties:
+        status: { $ref: "#/components/schemas/AccountStatus" }
+        version: { type: integer, minimum: 1 }
+    AccountDirectoryEntry:
+      allOf:
+        - { $ref: "#/components/schemas/AccountState" }
+        - type: object
+          required: [userId, email, name, protectedAdministrator]
+          properties:
+            userId: { type: string }
+            email: { type: string }
+            name: { type: string }
+            protectedAdministrator: { type: boolean }
+    AccountDirectory:
+      type: object
+      required: [accounts, nextOffset]
+      properties:
+        accounts: { type: array, items: { $ref: "#/components/schemas/AccountDirectoryEntry" } }
+        nextOffset: { type: [integer, "null"] }
+    AccountModerationInput:
+      type: object
+      additionalProperties: false
+      required: [action, expectedVersion]
+      properties:
+        action: { type: string, enum: [approve, reject, ban, delete, restore] }
+        expectedVersion: { type: integer, minimum: 1 }
+    AccountAction:
+      type: object
+      required: [id, actorId, action, fromStatus, toStatus, version, createdAt]
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        action: { type: string }
+        fromStatus: { $ref: "#/components/schemas/AccountStatus" }
+        toStatus: { $ref: "#/components/schemas/AccountStatus" }
+        version: { type: integer }
+        createdAt: { type: string }
+    AccountLifecycleDetail:
+      type: object
+      required: [account, history, historyLimited]
+      properties:
+        account: { $ref: "#/components/schemas/AccountDirectoryEntry" }
+        history: { type: array, items: { $ref: "#/components/schemas/AccountAction" } }
+        historyLimited: { type: boolean }
     YardShelf:
       type: object
       required: [id, name, barcode, retired]

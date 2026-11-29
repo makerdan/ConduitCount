@@ -1,4 +1,5 @@
 import { assertYardWriteAllowed, getSelectedYard } from "./yard-selection";
+import { assertAccountRequestAllowed, denyAccountAccess } from "./account-access";
 import { apiProcessOperation, processStatusReason, processTraceHeader, rememberProcessReceipt, traceApiRequest, type ProcessTrace } from "./process-trace";
 
 export type CustomFetchOptions = RequestInit & {
@@ -331,6 +332,7 @@ export async function customFetch<T = unknown>(
   options: CustomFetchOptions = {},
 ): Promise<T> {
   input = applyBaseUrl(input);
+  assertAccountRequestAllowed(resolveUrl(input));
   const { responseType = "auto", processTrace, headers: headersInit, ...init } = options;
   const operation = apiProcessOperation(resolveUrl(input));
   const requestTrace = traceApiRequest(operation, processTrace);
@@ -398,6 +400,7 @@ export async function customFetch<T = unknown>(
   // Auth may have awaited while a storage notification opened the choice dialog.
   if (isYardWrite) assertWriteAllowed();
   requestTrace("request");
+  assertAccountRequestAllowed(resolveUrl(input));
   let response: Response;
   try { response = await fetch(input, { ...init, method, headers }); }
   catch (error) {
@@ -413,12 +416,17 @@ export async function customFetch<T = unknown>(
 
   if (!response.ok) {
     const errorData = await parseErrorBody(response, method);
+    const code = getStringField(errorData, "code");
+    if (code === "account_access_denied" || code === "account_access_unavailable") {
+      denyAccountAccess({ status: getStringField(errorData, "status"), unavailable: code === "account_access_unavailable" });
+    }
     const error = new ApiError(response, errorData, requestInfo);
     rememberProcessReceipt(error, response.status, requestId);
     throw error;
   }
 
   try {
+    assertAccountRequestAllowed(resolveUrl(input));
     const value = await parseSuccessBody(response, responseType, requestInfo);
     rememberProcessReceipt(value, response.status, requestId);
     return value as T;

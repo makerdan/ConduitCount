@@ -62,6 +62,7 @@ import { calculateCountEntryPieces, countAfterBundleToggle, filterUncountedSessi
 import { canMoveToCountLocation, countDraftKey, countLocationItemKey, nextNumberedAreaName, orderCountLocations, type CountLocationKind, type CountMode } from '@/lib/count-areas';
 import { PhotoPileCounter } from '@/components/PhotoPileCounter';
 import { PhotoReviewPage } from '@/pages/photo-review';
+import { AccountStatusBoundary } from '@/components/account-status-boundary';
 import { CountPhotoCapture } from '@/components/CountPhotoCapture';
 import { SessionYardMap } from '@/components/session-yard-map';
 import type { PhotoPinDraft } from '@/lib/photo-pin-location';
@@ -174,6 +175,7 @@ function ClerkRoutes() {
     routerReplace={(to) => setLocation(stripBase(to), { replace: true })}>
     <QueryClientProvider client={queryClient}>
       <CacheInvalidator/>
+      <AccountStatusBoundary>
       <YardSelectionBoundary/>
       <Switch>
         <Route path="/" component={HomeRedirect}/>
@@ -194,6 +196,7 @@ function ClerkRoutes() {
         <Route path="/admin/:userId/sessions/:sessionId" component={ProtectedAdmin}/>
         <Route component={NotFound}/>
       </Switch>
+      </AccountStatusBoundary>
     </QueryClientProvider>
   </ClerkProvider>;
 }

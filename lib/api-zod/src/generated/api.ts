@@ -8,6 +8,107 @@
 import * as zod from 'zod';
 
 
+
+
+
+export const GetAccountStatusResponse = zod.object({
+  "status": zod.enum(['pending', 'active', 'rejected', 'banned', 'deleted']),
+  "version": zod.number().int().min(1)
+})
+
+
+export const listAccountLifecycleQueryQueryDefault = ``;
+export const listAccountLifecycleQueryQueryMax = 200;
+
+export const listAccountLifecycleQueryStatusDefault = `pending`;
+export const listAccountLifecycleQueryOffsetDefault = 0;
+export const listAccountLifecycleQueryOffsetMin = 0;
+export const listAccountLifecycleQueryOffsetMax = 1000000;
+
+
+
+export const ListAccountLifecycleQueryParams = zod.object({
+  "query": zod.coerce.string().max(listAccountLifecycleQueryQueryMax).default(listAccountLifecycleQueryQueryDefault),
+  "status": zod.enum(['all', 'pending', 'active', 'rejected', 'banned', 'deleted']).default(listAccountLifecycleQueryStatusDefault),
+  "offset": zod.coerce.number().int().min(listAccountLifecycleQueryOffsetMin).max(listAccountLifecycleQueryOffsetMax).default(listAccountLifecycleQueryOffsetDefault)
+})
+
+
+
+
+export const ListAccountLifecycleResponse = zod.object({
+  "accounts": zod.array(zod.object({
+  "status": zod.enum(['pending', 'active', 'rejected', 'banned', 'deleted']),
+  "version": zod.number().int().min(1)
+}).and(zod.object({
+  "userId": zod.string(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "protectedAdministrator": zod.boolean()
+}))),
+  "nextOffset": zod.number().int().nullable()
+})
+
+
+export const getAccountLifecyclePathUserIdMax = 200;
+
+
+
+export const GetAccountLifecycleParams = zod.object({
+  "userId": zod.coerce.string().min(1).max(getAccountLifecyclePathUserIdMax)
+})
+
+
+
+
+export const GetAccountLifecycleResponse = zod.object({
+  "account": zod.object({
+  "status": zod.enum(['pending', 'active', 'rejected', 'banned', 'deleted']),
+  "version": zod.number().int().min(1)
+}).and(zod.object({
+  "userId": zod.string(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "protectedAdministrator": zod.boolean()
+})),
+  "history": zod.array(zod.object({
+  "id": zod.string(),
+  "actorId": zod.string(),
+  "action": zod.string(),
+  "fromStatus": zod.enum(['pending', 'active', 'rejected', 'banned', 'deleted']),
+  "toStatus": zod.enum(['pending', 'active', 'rejected', 'banned', 'deleted']),
+  "version": zod.number().int(),
+  "createdAt": zod.string()
+})),
+  "historyLimited": zod.boolean()
+})
+
+
+export const moderateAccountPathUserIdMax = 200;
+
+
+
+export const ModerateAccountParams = zod.object({
+  "userId": zod.coerce.string().min(1).max(moderateAccountPathUserIdMax)
+})
+
+
+
+
+export const ModerateAccountBody = zod.object({
+  "action": zod.enum(['approve', 'reject', 'ban', 'delete', 'restore']),
+  "expectedVersion": zod.number().int().min(1)
+})
+
+
+
+
+export const ModerateAccountResponse = zod.object({
+  "status": zod.enum(['pending', 'active', 'rejected', 'banned', 'deleted']),
+  "version": zod.number().int().min(1)
+})
+
+
 export const GetYardMapsHeader = zod.object({
   "X-Workspace-Id": zod.string().uuid().optional().describe('Select a workspace the signed-in user belongs to; omitted requests use the user\'s private yard.')
 })

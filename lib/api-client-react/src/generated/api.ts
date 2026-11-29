@@ -20,6 +20,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AccountDirectory,
+  AccountLifecycleDetail,
+  AccountModerationInput,
+  AccountState,
   BarcodeInput,
   BarcodeMatch,
   CatalogEditRejection,
@@ -54,6 +58,7 @@ import type {
   ImageUploadUrl,
   ImportSuppliedCatalogParams,
   ImportSuppliedCatalogResult,
+  ListAccountLifecycleParams,
   ListCountSessionsParams,
   ListYardItemsParams,
   MyYardWorkspaceInvitation,
@@ -115,6 +120,309 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetAccountStatusUrl = () => {
+
+
+
+
+  return `/api/account/status`
+}
+
+export const getAccountStatus = async ( options?: Parameters<typeof customFetch>[1]): Promise<AccountState> => {
+
+  return customFetch<AccountState>(getGetAccountStatusUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAccountStatusQueryKey = () => {
+    return [
+    `/api/account/status`
+    ] as const;
+    }
+
+
+export const getGetAccountStatusQueryOptions = <TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAccountStatusQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountStatus>>> = ({ signal }) => getAccountStatus({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAccountStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountStatus>>>
+export type GetAccountStatusQueryError = ErrorType<void>
+
+
+
+export function useGetAccountStatus<TData = Awaited<ReturnType<typeof getAccountStatus>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAccountStatusQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListAccountLifecycleUrl = (params?: ListAccountLifecycleParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/yard/admin/account-lifecycle?${stringifiedParams}` : `/api/yard/admin/account-lifecycle`
+}
+
+export const listAccountLifecycle = async (params?: ListAccountLifecycleParams, options?: Parameters<typeof customFetch>[1]): Promise<AccountDirectory> => {
+
+  return customFetch<AccountDirectory>(getListAccountLifecycleUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAccountLifecycleQueryKey = (params?: ListAccountLifecycleParams,) => {
+    return [
+    `/api/yard/admin/account-lifecycle`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListAccountLifecycleQueryOptions = <TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(params?: ListAccountLifecycleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAccountLifecycleQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAccountLifecycle>>> = ({ signal }) => listAccountLifecycle(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAccountLifecycleQueryResult = NonNullable<Awaited<ReturnType<typeof listAccountLifecycle>>>
+export type ListAccountLifecycleQueryError = ErrorType<void>
+
+
+
+export function useListAccountLifecycle<TData = Awaited<ReturnType<typeof listAccountLifecycle>>, TError = ErrorType<void>>(
+ params?: ListAccountLifecycleParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAccountLifecycleQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetAccountLifecycleUrl = (userId: string,) => {
+
+
+
+
+  return `/api/yard/admin/account-lifecycle/${userId}`
+}
+
+export const getAccountLifecycle = async (userId: string, options?: Parameters<typeof customFetch>[1]): Promise<AccountLifecycleDetail> => {
+
+  return customFetch<AccountLifecycleDetail>(getGetAccountLifecycleUrl(userId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAccountLifecycleQueryKey = (userId: string,) => {
+    return [
+    `/api/yard/admin/account-lifecycle/${userId}`
+    ] as const;
+    }
+
+
+export const getGetAccountLifecycleQueryOptions = <TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAccountLifecycleQueryKey(userId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAccountLifecycle>>> = ({ signal }) => getAccountLifecycle(userId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAccountLifecycleQueryResult = NonNullable<Awaited<ReturnType<typeof getAccountLifecycle>>>
+export type GetAccountLifecycleQueryError = ErrorType<void>
+
+
+
+export function useGetAccountLifecycle<TData = Awaited<ReturnType<typeof getAccountLifecycle>>, TError = ErrorType<void>>(
+ userId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAccountLifecycle>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAccountLifecycleQueryOptions(userId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getModerateAccountUrl = (userId: string,) => {
+
+
+
+
+  return `/api/yard/admin/account-lifecycle/${userId}`
+}
+
+export const moderateAccount = async (userId: string,
+    accountModerationInput: AccountModerationInput, options?: Parameters<typeof customFetch>[1]): Promise<AccountState> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<AccountState>(getModerateAccountUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(accountModerationInput)
+  }
+);}
+
+
+
+
+
+export const getModerateAccountMutationKey = () => ['moderateAccount'] as const;
+
+export const getModerateAccountMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moderateAccount>>, TError,ModerateAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof moderateAccount>>, TError,ModerateAccountMutationVariables, TContext> => {
+
+const mutationKey = getModerateAccountMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof moderateAccount>>, ModerateAccountMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  moderateAccount(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ModerateAccountMutationResult = NonNullable<Awaited<ReturnType<typeof moderateAccount>>>
+    export type ModerateAccountMutationBody = BodyType<AccountModerationInput>
+    export type ModerateAccountMutationError = ErrorType<void>
+    export type ModerateAccountMutationVariables = {userId: string;data: BodyType<AccountModerationInput>}
+
+    export const useModerateAccount = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof moderateAccount>>, TError,ModerateAccountMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof moderateAccount>>,
+        TError,
+        ModerateAccountMutationVariables,
+        TContext
+      > => {
+      return useMutation(getModerateAccountMutationOptions(options));
+    }
 
 export const getGetYardMapsUrl = () => {
 
